@@ -693,14 +693,18 @@ interface StoandlControl : DBusInterface {
      *  `failed:<code> <message>`, `off:`, `notfound:` or `error:`. Blocks. Acts for the user. */
     fun PluginInvoke(plugin: String, action: String, argsJson: String): String
 
-    /** The permissions [app] (name or uuid) asked for or was given: `key\tstatus\tkind\tlabel\tlastUsedMs`.
+    /** The permissions [app] (name or uuid) asked for or was given:
+     *  `key\tstatus\tkind\tlabel\tlastUsedMs\treason\trequired`.
      *  status is the effective one: granted / denied (decided), auto (undecided, allowed by the policy), waiting
-     *  (undecided, must ask) or blocked (refused regardless); kind ∈ {read, write, exfiltrating}. */
+     *  (undecided, must ask) or blocked (refused regardless); kind ∈ {read, write, exfiltrating, dangerous}
+     *  (dangerous is asked even under the Never policy). reason is the app's own (one line, may be empty);
+     *  required ∈ {required, optional, ""}, "" when the app doesn't say (not the same as optional). */
     fun PermList(app: String): List<String>
 
     /** Requests waiting for an answer, from every installed app:
-     *  `appUuid\tappName\tkey\tlabel\trequestedAtMs\trunning\tseen` (running, seen ∈ {true, false}; only
-     *  running apps' unseen requests are prompted; seen = put off with `later`). Re-read on
+     *  `appUuid\tappName\tkey\tlabel\trequestedAtMs\trunning\tseen\treason\trequired` (running, seen ∈
+     *  {true, false}; only running apps' unseen requests are prompted, and a prompt outlives its app by up to
+     *  5 min; seen = put off with `later`; reason and required as in [PermList]). Re-read on
      *  [PermissionRequestsChanged]. */
     fun PermPending(): List<String>
 

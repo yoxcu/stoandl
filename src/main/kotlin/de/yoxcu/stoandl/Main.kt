@@ -3124,7 +3124,12 @@ private fun ctlPerms(rest: List<String>) {
             withControl { control ->
                 val rows = control.PermList(app).map { it.split('\t') }
                 if (rows.isEmpty()) println("No permissions recorded for '$app' (or no such app)")
-                rows.forEach { r -> println("%-8s %-13s %s  (%s)".format(r.getOrElse(1) { "" }, r.getOrElse(2) { "" }, r.getOrElse(3) { "" }, r.getOrElse(0) { "" })) }
+                rows.forEach { r ->
+                    // required / optional where the app says (empty: it doesn't, which isn't optional).
+                    val tag = r.getOrElse(6) { "" }.takeIf { it.isNotEmpty() }?.let { "  [$it]" }.orEmpty()
+                    println("%-8s %-13s %s  (%s)%s".format(r.getOrElse(1) { "" }, r.getOrElse(2) { "" }, r.getOrElse(3) { "" }, r.getOrElse(0) { "" }, tag))
+                    r.getOrElse(5) { "" }.takeIf { it.isNotEmpty() }?.let { println("%-8s %-13s %s".format("", "", it)) }
+                }
             }
         }
         "allow", "deny", "reset" -> {

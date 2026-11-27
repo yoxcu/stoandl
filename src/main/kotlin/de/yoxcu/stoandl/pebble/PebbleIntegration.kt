@@ -782,11 +782,13 @@ class PebbleIntegration(
         PermissionPrompter(
             scope = scope,
             libPebble = libPebble,
+            permissionRows = jvm.appPermissions.allFlow(),
             appName = { uuid -> allApps(libPebble).firstOrNull { it.properties.id == uuid }?.properties?.title },
             allowed = { alertsAllow { c -> c.alertsPermissions } },
             appNamePlacement = { config.notificationAppName },
             desktopPrompt = { summary, body, actions, onAction -> sendDesktopPrompt(summary, body, actions, onAction = onAction) },
             closeDesktop = ::closeDesktopNotification,
+            waitUntil = { deadlineMs -> delayUntilWallClock(deadlineMs, wakeups()) },
         ).start()
         sleepGuard?.start()
         startTransferKeepAwake()

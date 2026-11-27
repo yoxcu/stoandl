@@ -810,13 +810,15 @@ val GUI_CONFIG_FIELDS: List<ConfigField> = listOf(
         "Data and actions from this device that apps can use",
         help = "Lets watchapps use built-in plugins (weather, music, calendar, phone, watch settings), plugins an " +
             "app brings, and those extensions offer. Also turns on app permissions. Off by default: no plugin " +
-            "code runs and nothing is fetched.",
+            "code runs and nothing is fetched. While off, apps can't use the watch microphone (audio streams, " +
+            "local capture on PebbleOS 4.43+).",
         egress = "only the hosts you allow apps to reach") { it.pluginsEnabled },
     combo("plugins.permission_policy", S_PLUGINS, "Ask before using data",
         "When an app has to ask you before it may use a permission",
         help = "When data could leave asks before every action and before anything that can send data off this " +
             "device, but lets an app without a companion app or internet access read without asking. Always also " +
-            "asks before every read. Never grants whatever would need asking; only what you denied stays denied.",
+            "asks before every read. Never grants whatever would need asking; only what you denied stays denied. " +
+            "Never still asks for notifications (dangerous).",
         requires = "plugins.enabled=true", choices = listOf(
         ConfigChoice("When data could leave", "ask_if_exfiltrating") {
             it.pluginsPermissionPolicy == StoandlConfig.PermissionPolicyMode.ASK_IF_EXFILTRATING },

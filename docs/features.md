@@ -1263,6 +1263,22 @@ No new settings: nothing is asked or sent that wasn't before — closed apps are
 putting off is always the user's own action. Off-device: `PluginsTest`; GUI smoke (`stoandl-smoke: perms`).
 _Implemented — to be tested ([TESTING.md §5.48m–q](../TESTING.md))._
 
+### App permissions: reasons, required, dangerous; prompts that outlive their app
+
+A manifest's reason for each permission and whether the app needs it (**required** / **optional**; nothing
+when it doesn't say) reach `perms list`, the desktop prompt (`• label — reason`, required ones marked) and the
+GUI's Permissions dialog (the reason under the label, a Required / Optional chip, "<app> needs these to work"
+while a required one waits or is denied); the request banners carry the reason too. Notifications are the
+**dangerous** kind: asked even under the Never policy, and marked in the dialog. A prompt from an app that stops
+while the request still waits (a watchface's PKJS, a plugin read) stays up on the watch and the desktop until 5
+minutes after it was posted, as upstream's request notifier does, and goes at once when the request is answered
+or put off; answering one of several no longer re-alerts, and an answer sets only what is still undecided. A list
+too long for the watch's 512-byte body ends in "and N more — answer in stoandl" with no Allow on the wrist. With
+plugins off, the watch microphone stays refused: audio streams, and on PebbleOS 4.43+ the local capture the watch
+grants per app from the AppDB permissions word (capability bit 27; the health bits in it aren't acted on by
+released firmware). No new settings. Off-device: `PluginsTest`, `PermissionPrompterTest`; GUI smoke
+(`stoandl-smoke: perms`). _Implemented — to be tested ([TESTING.md §5.85](../TESTING.md))._
+
 ### Ask Claude (assistant extension)
 
 Ask Claude a question from the wrist with your own Anthropic API key: reply to an "Ask Claude"

@@ -8,7 +8,8 @@ import io.rebble.libpebblecommon.database.dao.LockerAppPermissionDao
 import io.rebble.libpebblecommon.database.entity.LockerAppPermission
 import io.rebble.libpebblecommon.permissions.AppPermissionStatus
 import io.rebble.libpebblecommon.permissions.PermissionKind
-import io.rebble.libpebblecommon.permissions.PermissionRegistry
+import io.rebble.libpebblecommon.permissions.PluginDefinedPermission
+import io.rebble.libpebblecommon.permissions.permissionKind
 import io.rebble.libpebblecommon.permissions.PermissionStatus
 import io.rebble.libpebblecommon.permissions.domainOf
 import io.rebble.libpebblecommon.permissions.fileScopeOf
@@ -116,32 +117,33 @@ internal class PluginControl(
         if (r.ok) "ok:${r.text.orEmpty().clean()}" else "failed:${r.code.orEmpty()} ${r.message.orEmpty()}".clean()
     }
 
-    /** `key\tstatus\tkind\tlabel\tlastUsedMs` for each permission [app] asked for or was decided, with the
-     *  effective status (see [effectiveStatus]). */
+    /** `key\tstatus\tkind\tlabel\tlastUsedMs\treason\trequired` for each permission [app] asked for or was
+     *  decided, with the effective status (see [effectiveStatus]) and the app's own words (see [declarationColumns]). */
     fun permissions(app: Uuid): List<String> = runBlocking {
         val rows = permissionDao()?.getByAppUuid(app) ?: return@runBlocking emptyList()
         // Null until the app's pbw has been read: then libpebble3 can't say yet, and every row reads as blocked.
         val statuses = libPebble()?.appPermissionStatuses(app)?.first().orEmpty()
-        val defined = pluginLabels()
+        val defined = pluginDefinitions()
+        val labels = defined.mapValues { (_, d) -> d.label }
         permissionRecords(rows, statuses).map { (r, status) ->
-            listOf(r.permission, status, kindLabel(r.permission), labelOf(r.permission, defined), (r.lastUsedAtMs ?: 0L).toString())
-                .joinToString("\t")
+            (listOf(r.permission, status, kindLabel(r.permission, defined), labelOf(r.permission, labels).clean(),
+                (r.lastUsedAtMs ?: 0L).toString()) + declarationColumns(r)).joinToString("\t")
         }
     }
 
     /** Requests waiting for an answer from every installed app, running or not:
-     *  `appUuid\tappName\tkey\tlabel\trequestedAtMs\trunning\tseen`. */
+     *  `appUuid\tappName\tkey\tlabel\trequestedAtMs\trunning\tseen\treason\trequired`. */
     fun pending(): List<String> = runBlocking {
         val lp = libPebble() ?: return@runBlocking emptyList()
         val rows = permissionDao()?.allFlow()?.first() ?: return@runBlocking emptyList()
         val running = lp.activePermissionRequests().first().map { it.appUuid }.toSet()
         val statuses = rows.filter { it.granted == null }.map { it.appUuid }.distinct()
             .associateWith { lp.appPermissionStatuses(it).first().orEmpty() }
-        val defined = pluginLabels()
+        val defined = pluginDefinitions().mapValues { (_, d) -> d.label }
         pendingRequests(rows, statuses, running).map { r ->
-            listOf(r.row.appUuid.toString(), (appName(r.row.appUuid) ?: r.row.appUuid.toString()).clean(), r.row.permission,
-                labelOf(r.row.permission, defined), r.row.requestedAtMs.toString(), r.running.toString(),
-                (r.row.seenAtMs != null).toString()).joinToString("\t")
+            (listOf(r.row.appUuid.toString(), (appName(r.row.appUuid) ?: r.row.appUuid.toString()).clean(), r.row.permission,
+                labelOf(r.row.permission, defined).clean(), r.row.requestedAtMs.toString(), r.running.toString(),
+                (r.row.seenAtMs != null).toString()) + declarationColumns(r.row)).joinToString("\t")
         }
     }
 
@@ -187,10 +189,26 @@ internal class PluginControl(
         if (e.code == PluginErrors.TIMEOUT) "error:${plugin.name} gave no data within ${READ_TIMEOUT_MS / 1000} s"
         else "error:${plugin.name}: ${e.code} ${e.message}".clean()
 
-    private suspend fun pluginLabels(): Map<String, String> =
-        libPebble()?.pluginPermissions()?.first()?.mapValues { (_, d) -> d.label } ?: emptyMap()
+    private suspend fun pluginDefinitions(): Map<String, PluginDefinedPermission> =
+        libPebble()?.pluginPermissions()?.first() ?: emptyMap()
+}
 
-    private fun String.clean() = replace('\t', ' ').replace('\n', ' ')
+/** One line of a tab-separated record: app-supplied text (names, reasons) may hold tabs and line breaks. */
+private fun String.clean() = replace('\t', ' ').replace('\r', ' ').replace('\n', ' ')
+
+/**
+ * The `reason\trequired` columns both permission records end in, from the app's manifest as libpebble3 recorded
+ * it on the row (and hands on in `AppPermissionStatus`): why it wants it, and `required` / `optional`, or ``
+ * where the app doesn't say (which is not the same as optional). A row still blocked keeps its words too.
+ */
+internal fun declarationColumns(row: LockerAppPermission): List<String> =
+    listOf(row.reason.orEmpty().clean().trim(), requiredWord(row.required))
+
+/** [LockerAppPermission.required] in a record: `required`, `optional`, or `` when the app doesn't say. */
+internal fun requiredWord(required: Boolean?): String = when (required) {
+    true -> "required"
+    false -> "optional"
+    null -> ""
 }
 
 /**
@@ -227,8 +245,10 @@ internal fun pendingRequests(
     .sortedBy { it.requestedAtMs }
     .map { PendingRequest(it, it.appUuid in running) }
 
-private fun kindLabel(key: String): String =
-    PermissionRegistry[permissionOf(key)]?.kind?.name?.lowercase() ?: PermissionKind.Write.name.lowercase()
+/** `read`, `write`, `exfiltrating` or `dangerous` (asked even under the Never policy); a plugin's own permission
+ *  has the kind it declares. */
+internal fun kindLabel(key: String, pluginDefined: Map<String, PluginDefinedPermission> = emptyMap()): String =
+    (permissionKind(key, pluginDefined) ?: PermissionKind.Write).name.lowercase()
 
 /** A permission key in words: `Internet/api.example.com` → "Send data to api.example.com". */
 internal fun labelOf(key: String, pluginDefined: Map<String, String> = emptyMap()): String {

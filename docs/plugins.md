@@ -11,7 +11,13 @@ Off by default: `plugins.enabled = false` (`stoandl daemon set plugins.enabled t
 Settings → Plugins). While it is off no plugin code runs and nothing is fetched for one (upstream removed
 this switch in `bf66a5be`; the fork keeps it). Turning it on also turns on **app permissions** for every
 watchapp's PKJS: its XHRs (every redirect hop) and `WebSocket`s then need the app's network permission,
-and an app's microphone audio stream (refused while plugins are off) its microphone permission.
+and the watch microphone its microphone permission. While plugins are off every permission is allowed
+**except the watch microphone**: an app's microphone audio stream is refused, and so is local microphone
+capture on PebbleOS 4.43+ (`mic_capture_*`, SDK 111), which the watch itself grants per app from a
+permissions word stoandl sends with the app (AppDB, protocol capability bit 27): with plugins off it is
+always 0. Once Allowed, a capturing app works without a reinstall (only the word is re-sent), and `perms
+deny` takes it back. The same word carries health bits (enforced / granted), which no released firmware
+acts on yet.
 
 ## What provides plugins
 
@@ -28,9 +34,19 @@ When an app needs an answer, stoandl asks on the **watch** (a notification with 
 **desktop** (a notification with the same buttons) unless `alerts.permissions = false`; the GUI's Apps
 page shows the request too, and so does `stoandl perms`. Until answered, the app is refused. When apps
 have to ask is `plugins.permission_policy` (`ask_if_exfiltrating` by default: only when the data could
-leave this machine).
+leave this machine). One kind is asked whatever the policy, even Never: **dangerous** permissions, today
+your notifications (`Notifications`).
 
-Only a running app's requests are prompted. A request from an app that has since closed stays waiting:
+A manifest can say why it wants each permission and whether the app needs it to work (**required**) or
+only for a feature (**optional**). The desktop prompt, `perms list` and the GUI show the reason and the
+tag; an app that says neither shows no tag (that's not the same as optional). A required permission is
+asked the first time the app runs; an optional one waits until the app uses it.
+
+Only a running app's requests are prompted. The prompt outlives its app by a little: one from an app that
+stopped (a watchface's PKJS, a plugin read, often running for a second) stays up on the watch and the
+desktop until 5 minutes after it appeared, and answering it there still decides it. It goes at once when
+answered elsewhere or put off. A prompt lists every request on the desktop; on the watch, a list too long
+for it ends in "and N more — answer in stoandl" and offers only Deny. A request from an app that has since closed stays waiting:
 `stoandl perms` lists it (`[not running]`), and the GUI shows it as a banner and a badge on the app's
 Permissions button. **Later** (`perms later`) stops asking about a request without deciding it: no more
 prompts or banners, the app stays refused, and the app's permission page still offers Allow / Deny.
@@ -42,7 +58,7 @@ internet for an app that declares its domains).
 
 ```sh
 stoandl perms                       # requests waiting for an answer (every app, running or not)
-stoandl perms list Stocks           # what an app asked for, with its effective status
+stoandl perms list Stocks           # what an app asked for, with its effective status, reason and tag
 stoandl perms allow Stocks Internet/query1.finance.yahoo.com
 stoandl perms reset Stocks Location # back to undecided (and asked again)
 stoandl perms later Stocks          # stop asking about Stocks' waiting requests for now

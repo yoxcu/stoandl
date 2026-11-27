@@ -8,6 +8,8 @@ import de.yoxcu.stoandl.ext.extensionPluginUuid
 import de.yoxcu.stoandl.secret.FileSecretStore
 import io.rebble.libpebblecommon.database.entity.LockerAppPermission
 import io.rebble.libpebblecommon.permissions.AppPermissionStatus
+import io.rebble.libpebblecommon.permissions.PermissionKind
+import io.rebble.libpebblecommon.permissions.PluginDefinedPermission
 import io.rebble.libpebblecommon.permissions.PermissionStatus
 import io.rebble.libpebblecommon.plugin.CellGenerations
 import io.rebble.libpebblecommon.plugin.Connections
@@ -164,6 +166,19 @@ class PluginsTest {
                 "LegacyPebbleKit" to "blocked", "Location" to "auto"),
             permissionRecords(rows, statuses).map { (r, s) -> r.permission to s },
         )
+    }
+
+    @Test
+    fun `a record ends in the app's reason and whether it needs it, empty where it doesn't say`() {
+        val declared = LockerAppPermission(appA, "Location", null, requestedAtMs = 0, reason = "Local\tweather\nand tides  ", required = true)
+        assertEquals(listOf("Local weather and tides", "required"), declarationColumns(declared))
+        assertEquals(listOf("", "optional"), declarationColumns(declared.copy(reason = null, required = false)))
+        assertEquals(listOf("", ""), declarationColumns(row(appA, "Location")), "no word from the app is not optional")
+        assertEquals("dangerous", kindLabel("Notifications"))
+        assertEquals("dangerous", kindLabel("Notifications/org.kde.neochat"))
+        assertEquals("read", kindLabel("Location"))
+        assertEquals("exfiltrating", kindLabel("abc:SendIt", mapOf("abc:SendIt" to PluginDefinedPermission(
+            "abc:SendIt", appA, "Sender", "Send it", PermissionKind.Exfiltrating))), "a plugin's own kind")
     }
 
     @Test
