@@ -2,8 +2,8 @@
   "name": "assistant",
   "cmd": "./stoandl-assistant",
   "author": "stoandl",
-  "version": "1.2.1",
-  "description": "Ask Claude from your wrist: voice or presets, answers as notifications or in the Assistant app; dictated to-dos go to your to-do list.",
+  "version": "1.3.0",
+  "description": "Ask Claude from your wrist: voice or presets, answers as notifications or in the Assistant app; to-dos, timers, reminders, notes, your watch's data and actions.",
   "requiresConfig": true,
   "watchapps": ["assistant.pbw"],
   "config": {
@@ -18,7 +18,12 @@
     "base_url": "https://api.anthropic.com",
     "system_prompt_extra": "",
     "language": "",
-    "speak": "always"
+    "speak": "always",
+    "tools.watch_data": "true",
+    "tools.watch_actions": "false",
+    "tools.reminders": "true",
+    "tools.reply": "false",
+    "notes_dir": ""
   },
   "configSchema": [
     {"key": "api_key", "type": "string", "label": "Anthropic API key", "secret": true, "required": true},
@@ -33,6 +38,21 @@
     {"key": "base_url", "type": "string", "label": "API base URL"},
     {"key": "language", "type": "string", "label": "Reply language (e.g. German; empty = the language you speak)"},
     {"key": "speak", "type": "enum", "label": "Read answers aloud on the watch speaker (needs text to speech: Settings → Voice)", "options": ["always", "on_request", "off"]},
+    {"key": "tools.watch_data", "type": "bool", "label": "Answer from your watch's data",
+     "description": "Weather, calendar, music and more from stoandl's plugins, read when a question needs them",
+     "help": "Claude can read the sources of stoandl's plugins (Settings → Apps & plugins → Plugins must be on). What it reads goes to Anthropic with the question, like the question itself."},
+    {"key": "tools.watch_actions", "type": "bool", "label": "Let Claude run watch actions",
+     "description": "Pause the music, skip a track…: each one asked on the watch first",
+     "help": "Claude can ask for a plugin's action; the watch shows a Do it / Cancel card and nothing happens without Do it. stoandl trusts the extension, so this card is your only say. The list of actions goes to Anthropic with each question."},
+    {"key": "tools.reminders", "type": "bool", "label": "Timers and reminders",
+     "description": "\"Remind me in 10 minutes…\" puts a pin on the watch that buzzes then",
+     "help": "A timeline pin with a reminder, on the watch only (stoandl's addReminder). Without a time, \"remind me to…\" stays a to-do."},
+    {"key": "tools.reply", "type": "bool", "label": "Reply to the notification on screen",
+     "description": "Open the Assistant app over a message and say \"reply on my way\"",
+     "help": "Needs PebbleOS 4.40 or later and stoandl's Settings → Notifications → Tell stoandl what's on screen. The reply goes through the notification's own app, as a wrist reply does, and the answer says whose notification it was. The title of that notification goes to Anthropic."},
+    {"key": "notes_dir", "type": "string", "label": "Notes folder (empty = no notes)",
+     "description": "\"Note: …\" is appended to a Markdown file per day here, such as ~/Notes",
+     "help": "Each note goes under a ## HH:MM heading in YYYY-MM-DD.md, on this device only."},
     {"key": "system_prompt_extra", "type": "string", "label": "Extra instructions (no #)"}
   ]
 }

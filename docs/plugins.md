@@ -146,6 +146,11 @@ stoandl plugins log Stocks           # what Stocks had plugins do (newest first,
 stoandl config Stocks               # an app's own settings page (it can talk to its plugin while open)
 ```
 
+The CLI and the GUI read and invoke as the host, without an app's permission checks; so do extensions,
+through `listPlugins`, `readPlugin` and `invokePlugin` ([extensions.md](extensions.md#listplugins-readplugin-invokeplugin-the-plugins-as-the-host)),
+which the [assistant](assistant.md#tools) uses to answer from these sources and, confirmed on the wrist, run
+their actions.
+
 The official app's example plugins (stocks, met-weather, hue, …) can be packed into `.pbw`s without the
 Pebble SDK with upstream's `scripts/pack-plugin-pbw.py`.
 

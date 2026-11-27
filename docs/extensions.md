@@ -390,6 +390,55 @@ Answered asynchronously, within the daemon's HTTP timeout (45 s at most). Go hel
 due, note, cb)`; Python: `ext.add_todo(title, due, note, on_result)`. The [assistant](assistant.md) uses it
 for "don't let me forget …" and sends the due with its offset, so the day it reads out is the one saved.
 
+### listPlugins, readPlugin, invokePlugin (the plugins, as the host)
+
+```jsonc
+// ext -> host (requests)
+{"jsonrpc":"2.0","id":71,"method":"listPlugins","params":{}}
+{"jsonrpc":"2.0","id":71,"result":{"plugins":[{"uuid":"<music plugin uuid>","kind":"builtin","name":"Music",
+  "description":"What is playing on the phone, …",
+  "sources":[{"category":"music","item":"track","properties":["title","artist","album","playing","artwork"],"multiple":false}],
+  "actions":[{"name":"set_playing","description":"Resume or pause playback.","parameters":{…},"targets":["music/track/playing"]}]}]}}
+// plugin (a uuid) and properties are optional: the user's preferred plugin for the source, every property
+{"jsonrpc":"2.0","id":72,"method":"readPlugin","params":{"category":"weather","item":"location","properties":["name","temperature"]}}
+{"jsonrpc":"2.0","id":72,"result":{"envelope":{"pluginUuid":"…","instances":[{"instanceId":"…","properties":{"name":{"shortText":{"text":"Berlin"}}, …}}]}}}
+{"jsonrpc":"2.0","id":73,"method":"invokePlugin","params":{"plugin":"<music plugin uuid>","action":"set_playing","args":{"on":false}}}
+{"jsonrpc":"2.0","id":73,"result":{"ok":true,"text":"Paused"}}
+{"jsonrpc":"2.0","id":73,"result":{"ok":false,"code":"PLUGIN_UNAVAILABLE","message":"…"}}   // the plugin's failure
+{"jsonrpc":"2.0","id":72,"error":{"message":"off"}}                                  // plugins.enabled is off
+{"jsonrpc":"2.0","id":72,"error":{"message":"notfound: no plugin serves weather/x"}}
+```
+
+The same reads and actions as the CLI's `stoandl plugins read|invoke` and the GUI (D-Bus `PluginRead` /
+`PluginInvoke`), made as the host: an installed extension is trusted like them, so the permission checks a
+watchapp faces don't apply, and **asking the user before an action is the extension's job** (the assistant
+shows a Do it / Cancel card on the wrist and invokes nothing without Do it). They inherit `plugins.enabled`:
+off, every call is the error `off`. A read waits up to 15 s for the plugin's first data; the log names the
+caller (`PluginRead weather/location from Weather (for extension assistant)`), and an action is logged by
+name with only its argument names. Answered asynchronously. Go helpers: `Ext.ListPlugins(cb)`,
+`Ext.ReadPlugin(category, item, plugin, properties, cb)`, `Ext.InvokePlugin(plugin, action, args, cb)`;
+Python: `ext.list_plugins`, `ext.read_plugin`, `ext.invoke_plugin`. The [assistant](assistant.md#tools) reads
+sources for questions ("what's the weather tomorrow") and runs actions ("pause the music") with them.
+
+### addReminder (a pin that buzzes)
+
+```jsonc
+// ext -> host (request); at is an ISO-8601 instant with an offset or Z, note is optional
+{"jsonrpc":"2.0","id":81,"method":"addReminder","params":{"title":"Take the cake out","at":"2026-11-27T15:40:00+01:00","note":"200 °C"}}
+{"jsonrpc":"2.0","id":81,"result":{"itemId":"5f0c…"}}                                     // the pin's uuid
+{"jsonrpc":"2.0","id":81,"error":{"message":"addReminder: at '2026-11-27T15:40' is not an ISO-8601 instant with an offset"}}
+{"jsonrpc":"2.0","id":81,"error":{"message":"addReminder: at '…' has passed"}}               // more than a minute ago
+```
+
+A timeline pin at `at` with a reminder at the same moment (`ext/ExtReminders.kt`), through libpebble3's
+timeline like the weather pins: the watch buzzes then, and the pin stays in the timeline. Both sit under the
+watch's Reminders data source, so the timeline names them "Reminders" and the popup offers Dismiss (no
+Snooze, as for the watch's own reminders). The uuid comes from the extension's name, the title and the
+moment, so the same reminder sent again replaces itself. A local time without an offset is refused, since the
+extension and the daemon need not share a zone; a timer is `at` = now + its duration. Nothing is written
+anywhere but the watch (no calendar, no to-do list: for that, `addTodo`). Go helper: `Ext.AddReminder(title,
+at, note, cb)`; Python: `ext.add_reminder(title, at, note, on_result)`.
+
 ### synthesize (text to speech for the extension's watchapp)
 
 ```jsonc

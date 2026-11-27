@@ -300,6 +300,10 @@ func (s *syncBuf) lines() []map[string]any {
 
 func newTestAssistant(t *testing.T, f *fakeAPI, cfg map[string]string) (*assistant, *syncBuf) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	// A test's host that doesn't answer listPlugins costs a question this long, not 2 s.
+	old := catalogWait
+	t.Cleanup(func() { catalogWait = old })
+	catalogWait = 20 * time.Millisecond
 	out := &syncBuf{}
 	e := NewExt()
 	e.out = bufio.NewWriter(out)

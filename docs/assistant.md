@@ -8,7 +8,9 @@ three parts (daemon, extension, watchapp) is
 [PROTOCOL.md](../examples/extensions/assistant/PROTOCOL.md).
 
 Nothing is sent anywhere until you install it, enable it and set a key. The only egress is
-`api.anthropic.com` (or your `base_url`). Web search is a separate opt-in.
+`api.anthropic.com` (or your `base_url`). Web search is a separate opt-in. Besides your question, what the
+[tools](#tools) read goes there too: plugin data Claude asks for, the list of plugins and their actions, and the
+title of a notification you reply to.
 
 ## Two ways to ask
 
@@ -53,6 +55,50 @@ the network, though: in a dead zone Claude can't be reached at all.
 Every question carries the small `add_todo` tool definition (a few hundred input tokens). A to-do costs one
 request: Claude writes the confirmation into the tool call, and the turn is kept as that text, the due
 filled in. The dates of the coming week add about a hundred input tokens to each question.
+
+## Tools
+
+Besides to-dos and web search, Claude can use these, each behind a setting (the extension's settings form in
+the GUI, or its `config`). Like `add_todo`, every one but the first takes one request: Claude writes its answer
+into the call, the tool runs here, and the answer says what was done. The turn is kept as that text.
+
+- **Your watch's data** (`tools.watch_data`, on): "what's the weather tomorrow", "what's playing", "when is my
+  next meeting". Claude reads one of stoandl's [plugin](plugins.md) sources (built in: weather, calendar,
+  music, phone state, watch settings; also those of `.pbw`s and extensions) through the daemon's `readPlugin`,
+  as the host, and answers from it in a second request, instead of searching the web. The sources are listed
+  in the tool's description (fetched from the daemon at most once a minute); the data comes as compact JSON,
+  one reading per property, every time series keyed by local wall-clock time ("Friday 2026-11-27 14:00",
+  the place's own offset for a weather location) so Claude quotes times instead of computing them (as
+  upstream's `ModelTimeRendering`); icons and images are left out. Needs plugins on in stoandl (**Settings →
+  Apps & plugins → Plugins**); with them off the tool isn't offered. At most three such rounds per question.
+- **Watch actions** (`tools.watch_actions`, off): "pause the music", "next track". Claude picks a plugin action
+  from the list in the tool's description; the watch then shows a card with Claude's question as its title
+  ("Pause the music?") and **Do it** / **Cancel**. Only Do it runs it (the daemon's `invokePlugin`); Cancel, or
+  no press within 45 s, answers "Not done." and nothing happens. The daemon trusts the extension, so this card
+  is your only say.
+- **Timers and reminders** (`tools.reminders`, on): "set a 10 minute timer for the tea", "remind me in half an
+  hour to take the cake out", "remind me at 5 to call Alice". A timeline pin with a reminder that buzzes then
+  (the daemon's `addReminder`, on the watch only; the pin sits under the watch's Reminders, which offers
+  Dismiss but no Snooze). A timer is now plus its duration (at most 24 h), the answer naming the end time; a
+  reminder at a clock time is read from the Days line like a to-do's due, its day and time said by the
+  extension, and one that has passed isn't set. "Remind me to buy milk" without a time stays a to-do.
+- **Notes** (`notes_dir`, empty = off): "note: the parking spot is C4". The note is appended, as Markdown under
+  a `## HH:MM` heading, to `YYYY-MM-DD.md` in that folder (made 0700, the file 0600), a file per day as a
+  notes app's daily notes keep them; nothing leaves the phone. With notes on, "note: …" is no longer a to-do.
+- **Reply to the notification on screen** (`tools.reply`, off): open the Assistant app over a message (Quick
+  Launch while the notification is open) and say "reply on my way". The reply goes to the notification the
+  watch showed when the app opened, through its own app as a wrist Reply would (the daemon's
+  `replyToDisplayed`), and the answer names it: "Replied to Alice: On my way". Offered only in the app (on an
+  answer card the card itself is what's on screen); a reply that lands on one of Claude's own cards is dropped
+  and said so. Needs PebbleOS 4.40 or later and stoandl's **Settings → Notifications → Tell stoandl what's on
+  screen** (`notification.window_state`); without it the answer is "No notification was on the watch …".
+
+Each tool on adds its definition to every question's input tokens (about a hundred each; the sources and
+actions lists a few hundred more, depending on the plugins).
+
+Not done here (upstream's Index agent has them): sending a new message to someone (`send_message`; it would
+need one extension, such as Matrix, to offer sending to another), and reminders by place (a GeoClue
+geofence).
 
 ## Reading answers aloud
 
@@ -113,6 +159,11 @@ the daemon moves it into the secret store at the next start and deletes the line
 | `base_url` | `https://api.anthropic.com` | For a proxy. |
 | `language` | (empty) | Reply language, e.g. `German`. Empty: the language you spoke, which a misheard question can flip (Parakeet guesses the language itself). |
 | `speak` | `always` | `always`, `on_request` (Hold Down only) or `off`: read answers aloud on the watch speaker (above). |
+| `tools.watch_data` | `true` | Claude may read stoandl's plugin sources ([Tools](#tools)); what it reads goes to Anthropic. |
+| `tools.watch_actions` | `false` | Claude may run plugin actions, each confirmed on the watch. |
+| `tools.reminders` | `true` | Timers and reminders as timeline pins. |
+| `tools.reply` | `false` | Reply to the notification on screen when the app opened (needs `notification.window_state`). |
+| `notes_dir` | (empty) | Folder for notes (`YYYY-MM-DD.md`); empty: no notes. |
 | `system_prompt_extra` | (empty) | Appended to the built-in prompt (Pebble screen: answer first, 1–3 sentences, at most 40 words, plain text, longer only when asked). |
 
 ## Conversations and history
@@ -161,10 +212,15 @@ A to-do that can't be saved shows why instead of the confirmation: "No to-do lis
 saved), "Couldn't save the to-do: that time has passed" (a due before now; nothing is saved), "Couldn't save the to-do: …" (the daemon's reason, or no answer within 30 s), "this stoandl is too
 old for to-dos" (a daemon without `addTodo`).
 
+A tool that can't do its job says why instead: "Plugins are off: …", "Couldn't set the reminder: that time has
+passed", "Couldn't do that: <the plugin's message>", "Couldn't save the note: <error>", or "this stoandl is too old
+for it" (a daemon without the method). While a tool waits on the daemon or on the wrist, the 20 s and 60 s
+limits are paused; a read's second request gets them afresh.
+
 No text within 20 s, or a network error, gives `Claude: no answer`; a request is capped at 60 s (any text
 by then is shown, marked cut). HTTP 401/403 → `key rejected`; 429/529/overloaded → `busy`; a refusal →
 `Claude declined`; other API errors → `Claude: error <status>` with the API's message. Only one question
 runs at a time: a new one cancels the running one. While a question runs the extension holds a short
 logind sleep block (`keepAwake`, at most 60 s), so a phone doesn't suspend mid-answer.
 
-_Implemented — to be tested ([TESTING.md §5.50](../TESTING.md); to-dos §5.76)._
+_Implemented — to be tested ([TESTING.md §5.50](../TESTING.md); to-dos §5.76; tools §5.94)._

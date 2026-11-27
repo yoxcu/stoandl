@@ -266,11 +266,7 @@ func (e *Ext) Synthesize(text, language string, cb func(blocks [][]byte, ms int,
 		params["language"] = language
 	}
 	e.requestE("synthesize", params, func(res map[string]any) {
-		if failure, failed := res["error"]; failed {
-			msg, _ := failure.(map[string]any)["message"].(string)
-			if msg == "" {
-				msg = "synthesize failed"
-			}
+		if msg := errorMessage(res, "synthesize failed"); msg != "" {
 			cb(nil, 0, msg)
 			return
 		}
@@ -305,11 +301,7 @@ func (e *Ext) AddTodo(title, due, note string, cb func(status, problem, err stri
 		params["note"] = note
 	}
 	e.requestE("addTodo", params, func(res map[string]any) {
-		if failure, failed := res["error"]; failed {
-			msg, _ := failure.(map[string]any)["message"].(string)
-			if msg == "" {
-				msg = "addTodo failed"
-			}
+		if msg := errorMessage(res, "addTodo failed"); msg != "" {
 			cb("", "", msg)
 			return
 		}
@@ -332,17 +324,139 @@ func (e *Ext) ReplyToDisplayed(text string, at time.Time, cb func(result, title,
 		if cb == nil {
 			return
 		}
-		if failure, failed := res["error"]; failed {
-			msg, _ := failure.(map[string]any)["message"].(string)
-			if msg == "" {
-				msg = "replyToDisplayed failed"
-			}
+		if msg := errorMessage(res, "replyToDisplayed failed"); msg != "" {
 			cb("", "", msg)
 			return
 		}
 		result, _ := res["result"].(string)
 		title, _ := res["title"].(string)
 		cb(result, title, "")
+	}, true)
+}
+
+// errorMessage is the message of an error reply, or "" for a result.
+func errorMessage(res map[string]any, fallback string) string {
+	failure, failed := res["error"]
+	if !failed {
+		return ""
+	}
+	if m, ok := failure.(map[string]any); ok {
+		if msg, _ := m["message"].(string); msg != "" {
+			return msg
+		}
+	}
+	return fallback
+}
+
+// PluginSource is one source a plugin serves, as ListPlugins reports it.
+type PluginSource struct {
+	Category   string   `json:"category"`
+	Item       string   `json:"item"`
+	Properties []string `json:"properties"`
+	Multiple   bool     `json:"multiple"`
+}
+
+// PluginAction is one action a plugin offers; Parameters is its arguments' JSON Schema.
+type PluginAction struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	Parameters  json.RawMessage `json:"parameters,omitempty"`
+	Targets     []string        `json:"targets"`
+	Destructive bool            `json:"destructive"`
+}
+
+// PluginInfo is one plugin of the host's (built in, from a .pbw, or another extension's).
+type PluginInfo struct {
+	UUID        string         `json:"uuid"`
+	Kind        string         `json:"kind"`
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	Sources     []PluginSource `json:"sources"`
+	Actions     []PluginAction `json:"actions"`
+}
+
+// ListPlugins lists the host's plugins with their sources and actions. cb gets them, or err: "off" (the
+// host's plugins.enabled is off) or what went wrong. A host older than it answers "method not found: listPlugins".
+func (e *Ext) ListPlugins(cb func(plugins []PluginInfo, err string)) {
+	e.requestE("listPlugins", map[string]any{}, func(res map[string]any) {
+		if msg := errorMessage(res, "listPlugins failed"); msg != "" {
+			cb(nil, msg)
+			return
+		}
+		var out []PluginInfo
+		raw, _ := json.Marshal(res["plugins"])
+		if err := json.Unmarshal(raw, &out); err != nil {
+			cb(nil, "listPlugins: "+err.Error())
+			return
+		}
+		cb(out, "")
+	}, true)
+}
+
+// ReadPlugin reads one source (category/item) as the host, from the plugin the user prefers for it unless
+// plugin (a uuid) names another; properties narrows it ("" or nil: all). cb gets the SourceEnvelope's JSON
+// ({pluginUuid, validUntilMs?, instances: [{instanceId, properties: {name: {shape: payload}}}]}), or err:
+// "off" (plugins.enabled is off), "notfound: …", "error: …". Waits up to 15 s for the plugin's data.
+func (e *Ext) ReadPlugin(category, item, plugin string, properties []string, cb func(envelope json.RawMessage, err string)) {
+	params := map[string]any{"category": category, "item": item}
+	if plugin != "" {
+		params["plugin"] = plugin
+	}
+	if len(properties) > 0 {
+		params["properties"] = properties
+	}
+	e.requestE("readPlugin", params, func(res map[string]any) {
+		if msg := errorMessage(res, "readPlugin failed"); msg != "" {
+			cb(nil, msg)
+			return
+		}
+		raw, _ := json.Marshal(res["envelope"])
+		cb(raw, "")
+	}, true)
+}
+
+// InvokePlugin runs a plugin's action as the host. The host trusts the extension: ask the user first (a
+// confirmation on the wrist) for anything they didn't do themselves. cb gets ok and the plugin's text, or
+// !ok with its code and message, or err: "off", "notfound: …", "error: …".
+func (e *Ext) InvokePlugin(plugin, action string, args map[string]any, cb func(ok bool, text, code, err string)) {
+	params := map[string]any{"plugin": plugin, "action": action}
+	if args != nil {
+		params["args"] = args
+	}
+	e.requestE("invokePlugin", params, func(res map[string]any) {
+		if msg := errorMessage(res, "invokePlugin failed"); msg != "" {
+			cb(false, "", "", msg)
+			return
+		}
+		ok, _ := res["ok"].(bool)
+		text, _ := res["text"].(string)
+		if !ok {
+			text, _ = res["message"].(string)
+		}
+		code, _ := res["code"].(string)
+		cb(ok, text, code, "")
+	}, true)
+}
+
+// AddReminder puts a timeline pin titled title on the watch with a reminder that buzzes at at; note, if
+// set, is its body. The same title and moment replace the same pin. cb gets the pin's itemID, or err (an
+// at in the past, no watch state yet). A timer is AddReminder(title, time.Now().Add(d), …). A host older
+// than it answers "method not found: addReminder".
+func (e *Ext) AddReminder(title string, at time.Time, note string, cb func(itemID, err string)) {
+	params := map[string]any{"title": title, "at": at.Format(time.RFC3339)}
+	if note != "" {
+		params["note"] = note
+	}
+	e.requestE("addReminder", params, func(res map[string]any) {
+		if cb == nil {
+			return
+		}
+		if msg := errorMessage(res, "addReminder failed"); msg != "" {
+			cb("", msg)
+			return
+		}
+		itemID, _ := res["itemId"].(string)
+		cb(itemID, "")
 	}, true)
 }
 

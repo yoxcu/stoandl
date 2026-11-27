@@ -33,6 +33,9 @@ at its default.
 - **Watchapp:** launch Assistant; dictation starts at once and the answer streams in.
 - **To-dos:** say "don't let me forget to …"; Claude saves it in stoandl's to-do list (`calendar.todos`,
   Settings → Calendar → To-do list), with the due time you said.
+- **Tools:** "what's the weather tomorrow" (stoandl's plugin data), "set a 10 minute timer", "remind me at 5
+  to …" (a pin that buzzes), "note: …" (with `notes_dir`), and, when turned on, "pause the music" (asked on
+  the watch first) and "reply on my way" in the app over a notification. See docs/assistant.md → Tools.
 - **Read aloud** (Pebble Time 2 and 2 Duo): once text to speech is set up in stoandl (Settings → Voice),
   answers in the app are spoken on the watch speaker (`speak = always`, the default; silent in Quiet
   Time). Hold Down reads the answer on screen, or stops; Select stops it before you speak.
@@ -53,7 +56,8 @@ go vet ./... && go test -race ./...
 ```
 
 The tests run offline: an `httptest` fake of the streaming Messages endpoint drives the request code,
-the notification path, the watchapp chunk stream and the speech stream. `stoandl_ext.go` is a copy of
+the notification path, the watchapp chunk stream, the speech stream and the tools (a fake daemon answers
+their requests). `stoandl_ext.go` is a copy of
 [`../stoandl_ext.go`](../stoandl_ext.go), and `watchapp/src/c/stoandl_speaker.{c,h}` are copies of
 [`../watchlib/`](../watchlib/); keep them identical (`TestVendoredCopies` checks).
 

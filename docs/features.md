@@ -1461,6 +1461,21 @@ same single request (Claude's `add_todo` call carries the confirmation it speaks
 extension method `addTodo`, and keeps a to-do the server can't take now until a later calendar sync sends
 it. Also `stoandl calendar todo`. [assistant.md → To-dos](assistant.md#to-dos).
 
+_Implemented — to be tested ([TESTING.md §5.94](../TESTING.md)):_ **tools like Core's Index agent.** Claude
+answers "what's the weather tomorrow" from stoandl's plugin sources (`read_watch_data`: the daemon's new
+extension method `readPlugin`, the result rendered with every time series keyed by local time as upstream's
+`ModelTimeRendering`, then a second request), runs plugin actions such as "pause the music" only after **Do
+it** on a wrist card (`run_watch_action` → `invokePlugin`; off by default), sets timers and reminders as
+timeline pins that buzz (`set_timer`, `set_reminder` → the new `addReminder`), appends notes to a Markdown
+file per day (`add_note`, with `notes_dir`), and replies to the notification the Assistant app was opened over
+(`reply_to_notification` → `replyToDisplayed`; off by default, needs `notification.window_state`). Each is a
+setting in the extension's form (`tools.*`, `notes_dir`), so the GUI shows them with no QML change.
+`listPlugins`, `readPlugin` and `invokePlugin` act as the host and inherit `plugins.enabled`; the host
+trusts the extension, so the wrist confirmation is the extension's. Deferred: sending new messages (needs
+extension-to-extension routing) and reminders by place. Off-device: `ExtPluginCallsTest`, `ExtRemindersTest`,
+the assistant's `tools_test.go`. [assistant.md → Tools](assistant.md#tools),
+[extensions.md](extensions.md#listplugins-readplugin-invokeplugin-the-plugins-as-the-host).
+
 ### Missed-notification catch-up
 
 A reconnecting watch also gets the notifications posted while it was disconnected. This covers Mode A

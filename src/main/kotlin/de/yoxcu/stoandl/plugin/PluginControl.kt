@@ -34,7 +34,12 @@ import kotlinx.coroutines.runBlocking
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import kotlin.uuid.Uuid
 
 private val log = KotlinLogging.logger {}
@@ -44,6 +49,20 @@ private const val READ_TIMEOUT_MS = 15_000L
 
 /** A plugin as stoandl lists it: built into the daemon, shipped in a .pbw, or served by an extension. */
 enum class PluginKind { BUILTIN, PBW, EXTENSION }
+
+/**
+ * What an extension reaches of the plugins (`listPlugins`, `readPlugin`, `invokePlugin`), as the host: an
+ * installed extension is trusted like the CLI, so a watchapp's permission checks don't apply, and asking the
+ * user before an action is the extension's job. Each answer is `ok:<payload>` or `off:` / `notfound:` /
+ * `notready:` / `error:` (and `failed:` for an action), as for the D-Bus methods. Each call blocks.
+ */
+interface HostPluginAccess {
+    /** The plugins, their sources and their actions as a JSON array: `ok:[…]`. */
+    fun catalog(): String
+    fun read(category: String, item: String, preferredPlugin: String?, properties: List<String>? = null,
+             forWhom: String = "the CLI/GUI"): String
+    fun invoke(pluginUuid: String, action: String, argsJson: String, forWhom: String = "the CLI/GUI"): String
+}
 
 /** Implemented by the plugins extensions serve, so the list can tell them apart. */
 interface ExtensionBackedPlugin {
@@ -72,7 +91,7 @@ internal class PluginControl(
     private val permissionDao: () -> LockerAppPermissionDao?,
     private val appName: (Uuid) -> String?,
     private val enabled: () -> Boolean,
-) {
+) : HostPluginAccess {
     private val json = Json { encodeDefaults = false; explicitNulls = false }
 
     /** `uuid\tkind\tname\tdescription\tsources\tactions\tpreferredFor` per plugin (sources as `category/item`
@@ -91,14 +110,55 @@ internal class PluginControl(
         }
     }
 
-    /** One envelope of `category/item` as JSON: `ok:<json>`, `off:`, `notfound:` or `error:`. Blocks. */
-    fun read(category: String, item: String, preferredPlugin: String?): String = runBlocking {
+    /** Every plugin as `{uuid, kind, name, description, sources: [{category, item, properties, multiple}],
+     *  actions: [{name, description?, parameters?, targets?, destructive?}]}`, in [list]'s order. */
+    override fun catalog(): String {
+        if (libPebble() == null) return "notready:no watch daemon state yet"
+        if (!enabled()) return "off:plugins are off (plugins.enabled)"
+        val all = plugins().sortedWith(compareBy({ kindOf(it).ordinal }, { it.name.lowercase() }))
+        return "ok:" + buildJsonArray {
+            all.forEach { p ->
+                addJsonObject {
+                    put("uuid", p.pluginUuid.toString())
+                    put("kind", kindOf(p).name.lowercase())
+                    put("name", p.name)
+                    put("description", p.description)
+                    putJsonArray("sources") {
+                        p.sources.forEach { s ->
+                            s.items.forEach { item ->
+                                addJsonObject {
+                                    put("category", s.category); put("item", item)
+                                    putJsonArray("properties") { s.properties.keys.forEach { add(it) } }
+                                    put("multiple", s.supportsMultiple)
+                                }
+                            }
+                        }
+                    }
+                    putJsonArray("actions") {
+                        p.actions.forEach { a ->
+                            addJsonObject {
+                                put("name", a.name)
+                                if (a.description.isNotBlank()) put("description", a.description)
+                                a.parameters?.let { put("parameters", it) }
+                                if (a.targets.isNotEmpty()) putJsonArray("targets") { a.targets.forEach { add(it) } }
+                                if (a.destructive) put("destructive", true)
+                            }
+                        }
+                    }
+                }
+            }
+        }.toString()
+    }
+
+    /** One envelope of `category/item` as JSON: `ok:<json>`, `off:`, `notfound:` or `error:`. Blocks. Only
+     *  [properties] when given (those the source declares). */
+    override fun read(category: String, item: String, preferredPlugin: String?, properties: List<String>?, forWhom: String): String = runBlocking {
         val lp = libPebble() ?: return@runBlocking "notready:no watch daemon state yet"
         if (!enabled()) return@runBlocking "off:plugins are off (plugins.enabled)"
         val plugin = sourcePlugin(lp, category, item, preferredPlugin?.takeIf { it.isNotBlank() })
             ?: return@runBlocking "notfound:no plugin serves $category/$item"
-        log.info { "PluginRead $category/$item from ${plugin.name} (for the CLI/GUI)" }
-        when (val update = lp.read(PluginCaller.Host(), plugin, category, item, timeout = READ_TIMEOUT_MS.milliseconds)) {
+        log.info { "PluginRead $category/$item from ${plugin.name} (for $forWhom)" }
+        when (val update = lp.read(PluginCaller.Host(), plugin, category, item, properties, READ_TIMEOUT_MS.milliseconds)) {
             is SourceUpdate.Data -> "ok:" + json.encodeToString(SourceEnvelope.serializer(), update.envelope)
             is SourceUpdate.Error -> readError(plugin, update)
         }
@@ -106,7 +166,7 @@ internal class PluginControl(
 
     /** Invoke [action] of [pluginUuid] with [argsJson]: `ok:<text>`, `failed:<code> <message>`, `off:`,
      *  `notfound:` or `error:`. Blocks. */
-    fun invoke(pluginUuid: String, action: String, argsJson: String): String = runBlocking {
+    override fun invoke(pluginUuid: String, action: String, argsJson: String, forWhom: String): String = runBlocking {
         val lp = libPebble() ?: return@runBlocking "notready:no watch daemon state yet"
         if (!enabled()) return@runBlocking "off:plugins are off (plugins.enabled)"
         val all = lp.getAllPlugins()
@@ -119,7 +179,7 @@ internal class PluginControl(
         } catch (e: Exception) {
             return@runBlocking "error:arguments are not a JSON object: ${e.message}"
         }
-        log.info { "PluginInvoke ${plugin.name}.$action (for the CLI/GUI)" }
+        log.info { "PluginInvoke ${plugin.name}.$action (for $forWhom)" }
         val r: ActionResult = lp.invoke(PluginCaller.Host(), plugin, action, args)
         if (r.ok) "ok:${r.text.orEmpty().clean()}" else "failed:${r.code.orEmpty()} ${r.message.orEmpty()}".clean()
     }

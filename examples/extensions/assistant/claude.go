@@ -173,6 +173,8 @@ type askRequest struct {
 	// tool, earlier turns as plain text. Its answer is stored as text only, so the conversation itself
 	// keeps one tool set (lookupTool) and stays append-only.
 	Searching bool
+	// Tools are the tools offered besides add_todo and web_lookup (tools.go).
+	Tools toolSet
 }
 
 // lookupTool stands in for web search in every regular request. The server web search tool's own
@@ -208,13 +210,17 @@ type todoInput struct {
 	Lang         string `json:"lang"`
 }
 
-func todoToolParam() anthropic.BetaToolUnionParam {
+// todoToolParam is add_todo's definition; with notes, "note: ..." goes to add_note instead.
+func todoToolParam(notes bool) anthropic.BetaToolUnionParam {
+	examples := "(\"don't let me forget to call the garage tomorrow\", \"remind me to buy milk\", \"note: ...\")"
+	if notes {
+		examples = "(\"don't let me forget to call the garage tomorrow\", \"remind me to buy milk\")"
+	}
 	return anthropic.BetaToolUnionParam{OfTool: &anthropic.BetaToolParam{
 		Name: todoTool,
 		Description: anthropic.String("Save a to-do in the user's to-do list. Call it, before writing any answer text, " +
-			"when the user wants something noted, remembered or added to their to-dos (\"don't let me forget to " +
-			"call the garage tomorrow\", \"remind me to buy milk\", \"note: ...\"); once per separate to-do. " +
-			"Never call it for a question."),
+			"when the user wants something noted, remembered or added to their to-dos " + examples + "; once per " +
+			"separate to-do. Never call it for a question."),
 		InputSchema: anthropic.BetaToolInputSchemaParam{
 			Properties: map[string]any{
 				"title": map[string]any{"type": "string", "description": "The to-do as a short imperative in the " +
@@ -270,7 +276,7 @@ func (r askRequest) params() anthropic.BetaMessageNewParams {
 	}
 	switch {
 	case !r.Searching:
-		p.Tools = []anthropic.BetaToolUnionParam{todoToolParam()}
+		p.Tools = r.Tools.params()
 		if r.WebSearch {
 			p.Tools = append(p.Tools, lookupToolParam())
 		}
@@ -455,9 +461,12 @@ type askResult struct {
 type streamHooks struct {
 	Text      func(delta string)
 	Searching func()
-	// Todo saves one to-do Claude asked for and returns the text to show for it.
-	Todo func(ctx context.Context, in todoInput) string
+	// Tool runs one tool call of Claude's (add_todo and those of tools.go) and returns what it did.
+	Tool func(ctx context.Context, c toolCall) toolOutcome
 }
+
+// maxToolRounds caps the requests that hand read_watch_data results back to Claude for one question.
+const maxToolRounds = 3
 
 // runAsk streams one answer from Claude. It enforces the 20 s first-text and 60 s total limits,
 // re-sends on pause_turn, and checks stop_reason before reading content. ctx is cancelled with a
@@ -476,6 +485,7 @@ func runAsk(parent context.Context, client anthropic.Client, req askRequest, hoo
 	var text strings.Builder
 	var content []json.RawMessage
 	gap := false // a non-text block came after the last text
+	rounds := 0  // requests that carried tool results
 
 	for resend := 0; ; resend++ {
 		stream := client.Beta.Messages.NewStreaming(ctx, params)
@@ -582,24 +592,49 @@ func runAsk(parent context.Context, client anthropic.Client, req askRequest, hoo
 				}
 				continue
 			}
-			if todos := todoCalls(msg); len(todos) > 0 && hooks.Todo != nil {
+			if calls := localToolCalls(msg); len(calls) > 0 && hooks.Tool != nil {
+				// The tools wait on the daemon and the wrist, not on the API: neither limit runs meanwhile.
 				firstTimer.Stop()
-				for _, in := range todos {
-					say := hooks.Todo(ctx, in)
-					if text.Len() > 0 {
-						say = "\n\n" + say
+				capTimer.Stop()
+				if !anyDataCall(calls) || rounds == maxToolRounds {
+					// One request: each tool's text is the answer (a read past the cap gives none).
+					for _, c := range calls {
+						say := hooks.Tool(ctx, c).Say
+						if say == "" {
+							continue
+						}
+						if text.Len() > 0 {
+							say = "\n\n" + say
+						}
+						text.WriteString(say)
+						if hooks.Text != nil {
+							hooks.Text(say)
+						}
 					}
-					text.WriteString(say)
-					if hooks.Text != nil {
-						hooks.Text(say)
-					}
+					res.Text = text.String()
+					res.Content = textOnly(res.Text)
+					return res
 				}
-				res.Text = text.String()
-				res.Content = textOnly(res.Text)
-				return res
+				// A read: every call's result goes back to Claude, which answers from it.
+				results := make([]anthropic.BetaContentBlockParamUnion, 0, len(calls))
+				for _, c := range calls {
+					o := hooks.Tool(ctx, c)
+					results = append(results, anthropic.NewBetaToolResultBlock(c.ID, o.Result, o.IsError))
+				}
+				if ctx.Err() != nil {
+					res.Err = classify(ctx.Err(), context.Cause(ctx))
+					return res
+				}
+				rounds++
+				params.Messages = append(params.Messages, msg.ToParam(), anthropic.NewBetaUserMessage(results...))
+				content = nil
+				gap = text.Len() > 0
+				capTimer.Reset(requestTimeout)
+				firstTimer.Reset(firstTextTimeout)
+				continue
 			}
 		}
-		if req.Searching {
+		if req.Searching || rounds > 0 {
 			res.Content = textOnly(res.Text)
 			return res
 		}
@@ -617,19 +652,14 @@ func callsLookup(msg anthropic.BetaMessage) bool {
 	return false
 }
 
-// todoCalls are the todoTool calls in msg, in order.
-func todoCalls(msg anthropic.BetaMessage) []todoInput {
-	var out []todoInput
-	for _, b := range msg.Content {
-		if b.Type != "tool_use" || b.Name != todoTool {
-			continue
-		}
-		var in todoInput
-		if json.Unmarshal(b.Input, &in) == nil && strings.TrimSpace(in.Title) != "" {
-			out = append(out, in)
+// anyDataCall: one of calls is read_watch_data, so the round's results go back to Claude.
+func anyDataCall(calls []toolCall) bool {
+	for _, c := range calls {
+		if isDataTool(c.Name) {
+			return true
 		}
 	}
-	return out
+	return false
 }
 
 // textOnly is the stored content for an answer cut off mid-stream: its text alone, since a partial

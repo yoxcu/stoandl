@@ -73,6 +73,27 @@ func errorCard(conv string, turn int, e *askError) Notification {
 	}
 }
 
+// confirmPrefix opens a confirmation card's ExtToken (confirmPrefix + its id).
+const confirmPrefix = "confirm:"
+
+const (
+	actionYes = "yes"
+	actionNo  = "no"
+)
+
+// confirmCard asks before an action Claude wants to run: question as the title, Do it / Cancel.
+func confirmCard(id, question, detail string) Notification {
+	return Notification{
+		Title:     ellipsize(fontSafe(question), titleBytes),
+		Body:      fontSafe(detail),
+		AppName:   cardApp,
+		Actions:   [][2]string{{actionYes, "Do it"}, {actionNo, "Cancel"}},
+		ExtToken:  confirmPrefix + id,
+		ReplaceID: "assistant:confirm:" + id,
+		Urgent:    true,
+	}
+}
+
 // parseMore reads the page number from a "more:<k>" action.
 func parseMore(action string) (int, bool) {
 	if !strings.HasPrefix(action, actionMore) {

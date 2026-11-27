@@ -24,12 +24,14 @@ in a GUI's plugin row. See [`../../docs/extensions.md`](../../docs/extensions.md
 ## Files
 
 - **`stoandl_ext.py`** — a thin helper that wraps the wire protocol (handshake, `notify`, the
-  `on_action`/`on_reply`/`on_dismiss`/`on_displayed`/`on_watch_connected` callbacks, `reply_to_displayed`, and the watchapp verbs
+  `on_action`/`on_reply`/`on_dismiss`/`on_displayed`/`on_watch_connected` callbacks, `reply_to_displayed`,
+  `add_todo`/`add_reminder`, the plugins as the host (`list_plugins`/`read_plugin`/`invoke_plugin`), and the watchapp verbs
   `register_app`/`send_app_message`/`launch_app`/`install_pbw` + `on_app_message`). Ship a copy in your
   extension dir.
 - **`stoandl_ext.go`** — the same helper for Go (`package main`): copy it next to your extension and
   drive it from your own service loop. Used by `matrix/` and `assistant/`. It also has `Synthesize` (the
-  daemon's text to speech) and `SpeakerPump`, which streams the speech to a watchapp.
+  daemon's text to speech), `SpeakerPump`, which streams the speech to a watchapp, and `ListPlugins`,
+  `ReadPlugin`, `InvokePlugin`, `AddReminder`.
 - **`watchlib/stoandl_speaker.{c,h}`** — the watch half of that: copy it into your watchapp's `src/c/` and
   it plays the speech on the watch speaker (Pebble Time 2, 2 Duo; a no-op stub elsewhere). Format and
   API: [`../../docs/speaker-stream.md`](../../docs/speaker-stream.md). Used by `assistant/`.

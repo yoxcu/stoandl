@@ -12,6 +12,7 @@ import de.yoxcu.stoandl.pebble.NotifOwnerRegistry
 import de.yoxcu.stoandl.pebble.NotifRequest
 import de.yoxcu.stoandl.pebble.ReplySpec
 import de.yoxcu.stoandl.pebble.WatchNotifier
+import de.yoxcu.stoandl.plugin.HostPluginAccess
 import de.yoxcu.stoandl.secret.SecretStore
 import de.yoxcu.stoandl.util.ConfFile
 import de.yoxcu.stoandl.util.LenientJson
@@ -112,6 +113,8 @@ class ExtensionManager(
     private val addTodo: suspend (title: String, due: String, note: String) -> TodoWriter.Result = { _, _, _ -> TodoWriter.Result.Off },
     /** Where an extension's plugin (declared in its `initialize` result) is registered and removed. */
     private val pluginHost: ExtensionPluginHost? = null,
+    /** The plugins as the host reaches them, for `listPlugins` / `readPlugin` / `invokePlugin` (PluginControl). */
+    private val pluginAccess: HostPluginAccess? = null,
     /** Where `"secret": true` config fields live (ref [extSecretRef]); never the `config` file. */
     private val secrets: SecretStore,
     /** A logind sleep block for `keepAwake` (SleepGuard.holdAwake in the daemon). */
@@ -198,7 +201,7 @@ class ExtensionManager(
                 onExtensionState?.invoke(name, state)
             },
             notificationImagesOn = notificationImagesOn, transcribe = transcribe, synthesize = synthesize, prepareSynthesize = prepareSynthesize, pluginHost = pluginHost,
-            holdAwake = holdAwake, addTodo = addTodo)
+            holdAwake = holdAwake, addTodo = addTodo, pluginAccess = pluginAccess)
         running[name] = proc
         proc.launch()
         return StartResult.STARTED
@@ -660,6 +663,7 @@ private class ExtensionProcess(
     private val pluginHost: ExtensionPluginHost? = null,
     holdAwake: (String) -> AutoCloseable = { AutoCloseable {} },
     private val addTodo: suspend (title: String, due: String, note: String) -> TodoWriter.Result = { _, _, _ -> TodoWriter.Result.Off },
+    private val pluginAccess: HostPluginAccess? = null,
 ) {
     private val tag = def.name
     // Host → extension requests (readSource, invokeAction) awaiting their reply, by JSON-RPC id. The
@@ -836,6 +840,9 @@ private class ExtensionProcess(
             // Off the read loop: a transcription or a synthesis takes seconds.
             method == "transcribe" -> scope.launch { handleTranscribe(id, params) }
             method == "addTodo" -> scope.launch { handleAddTodo(id, params) }
+            // Off the read loop: a plugin read waits up to 15 s for its first data.
+            method in PLUGIN_CALLS -> scope.launch { handlePluginCall(id, method!!, params) }
+            method == "addReminder" -> scope.launch { handleAddReminder(id, params) }
             // Off the read loop: the owner's reply may be another extension's queue or a D-Bus call.
             method == "replyToDisplayed" -> scope.launch { handleReplyToDisplayed(id, params) }
             method == "synthesize" -> {
@@ -935,6 +942,31 @@ private class ExtensionProcess(
             put("result", replyToDisplayedResult(result))
             (result as? DisplayedNotificationReplyResult.Sent)?.title?.let { put("title", it) }
         }
+    }
+
+    /** `listPlugins` / `readPlugin` / `invokePlugin` ([pluginCallAnswer]): the plugins as the host reaches them.
+     *  The host trusts an installed extension, so asking the user before an action is the extension's job. */
+    private suspend fun handlePluginCall(id: JsonElement?, method: String, params: JsonObject?) {
+        val access = pluginAccess ?: run { replyError(id, "off"); return }
+        when (val a = withContext(Dispatchers.IO) { pluginCallAnswer(method, params, access, def.name) }) {
+            is ExtAnswer.Result -> reply(id) { a.value.forEach { (k, v) -> put(k, v) } }
+            is ExtAnswer.Error -> replyError(id, a.message)
+        }
+    }
+
+    /** `addReminder {title, at, note?}` → `{itemId}`: a timeline pin with a reminder at `at` (an ISO-8601
+     *  instant with an offset), the same pin again for the same title and moment ([extReminder]). */
+    private suspend fun handleAddReminder(id: JsonElement?, params: JsonObject?) {
+        val title = params?.str("title")?.trim().orEmpty()
+        if (title.isEmpty()) { replyError(id, "addReminder: missing title"); return }
+        val at = extReminderAt(params?.str("at"), Clock.System.now())
+            .getOrElse { replyError(id, "addReminder: ${it.message}"); return }
+        val lp = libPebbleRef.get() ?: run { replyError(id, "addReminder: libpebble3 not started"); return }
+        val r = extReminder(def.name, title, at, params?.str("note"))
+        lp.insertOrReplace(r.pin)
+        lp.insertOrReplace(r.reminder)
+        log.info { "[$tag] reminder at $at (${r.pin.itemId})" }
+        reply(id) { put("itemId", r.pin.itemId.toString()) }
     }
 
     /** `transcribe {path, language?}` → `{text}`, or an error `off` / `unavailable: …` / the failure. The
@@ -1115,7 +1147,7 @@ private class ExtensionProcess(
     }
 }
 
-private fun JsonObject.str(key: String): String? = this[key]?.jsonPrimitive?.contentOrNull
+internal fun JsonObject.str(key: String): String? = (this[key] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
 
 /** A `synthesize` answer's result object, or null for an error (its message is the error). */
 internal fun synthesisResult(r: Synthesis): JsonObject? = when (r) {

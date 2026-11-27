@@ -62,6 +62,19 @@ type assistant struct {
 	// no later call was answered, and a stop cancels a call still in flight.
 	synthSent, synthAnswered uint64
 
+	appOpenedAt time.Time // the watchapp's latest HELLO: what reply_to_notification replies to was on screen then
+	// The host's plugins (tools.go pluginCatalog) and when they were listed.
+	catalog   []PluginInfo
+	catalogAt time.Time
+	// Confirmation cards waiting for Do it / Cancel, by id.
+	confirms   map[string]chan bool
+	confirmSeq int
+	// The reply reply_to_notification is sending, until when a reply of that text to the assistant's own
+	// card counts as it, and whether one did.
+	replyGuard      string
+	replyGuardUntil time.Time
+	replySelf       bool
+
 	appMu   sync.Mutex // one AppMessage in flight
 	inbound chan map[string]any
 }
@@ -161,6 +174,10 @@ func (a *assistant) onWatchConnected() {
 }
 
 func (a *assistant) onAction(itemID, tok, action string) {
+	if id, ok := strings.CutPrefix(tok, confirmPrefix); ok {
+		a.answerConfirm(id, action == actionYes)
+		return
+	}
 	if action == actionOpen {
 		a.ext.LaunchApp(appUUID)
 		return
@@ -189,6 +206,10 @@ func (a *assistant) onAction(itemID, tok, action string) {
 }
 
 func (a *assistant) onReply(itemID, tok, text string) {
+	if a.ownReply(text) {
+		a.ext.Logf("reply: dropped a reply to one of the assistant's own cards")
+		return
+	}
 	conv, turn, ok := parseToken(tok)
 	if !ok {
 		conv, turn = "", 0
@@ -262,6 +283,8 @@ func (a *assistant) run(j *job, req askRequest) {
 	if a.cfg.APIKey == "" {
 		res.Err = newAskError(errNoKey, 0, "")
 	} else {
+		req.Tools = a.tools(j.origin)
+		ts := req.Tools
 		res = runAsk(j.ctx, a.client, req, streamHooks{
 			Text: func(d string) {
 				if out := cl.Push(d); out != "" && j.sink != nil {
@@ -273,7 +296,7 @@ func (a *assistant) run(j *job, req askRequest) {
 					j.sink.searching()
 				}
 			},
-			Todo: a.addTodo,
+			Tool: func(ctx context.Context, c toolCall) toolOutcome { return a.runTool(ctx, j, ts, c) },
 		})
 	}
 	if res.Err == nil {

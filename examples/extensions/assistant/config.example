@@ -33,6 +33,20 @@ language =
 # otherwise stoandl's default voice (tts.local_voice) is used. always stays quiet while the watch is in
 # Quiet Time or its speaker is muted.
 speak = always
+# Tools Claude may use besides to-dos and web search (docs/assistant.md → Tools).
+# Read stoandl's plugin sources (weather, calendar, music, …) when a question needs them; what is read goes
+# to Anthropic with the question. Needs plugins on in stoandl (Settings → Apps & plugins → Plugins).
+tools.watch_data = true
+# Run a plugin's action (pause the music, next track, …), each asked on the watch first (Do it / Cancel).
+tools.watch_actions = false
+# Timers and reminders: a timeline pin on the watch that buzzes at the time.
+tools.reminders = true
+# Reply to the notification on screen when the Assistant app was opened over it ("reply on my way").
+# Needs PebbleOS 4.40+ and stoandl's notification.window_state (Settings → Notifications → Tell stoandl what's
+# on screen).
+tools.reply = false
+# Notes ("note: …") are appended to a Markdown file per day (YYYY-MM-DD.md) in this folder; empty: no notes.
+notes_dir =
 # Appended to the built-in system prompt (it cannot contain the character the config parser treats as
 # a comment).
 system_prompt_extra =

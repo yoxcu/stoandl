@@ -728,6 +728,7 @@ class PebbleIntegration(
             synthesize = ttsService::synthesize,
             prepareSynthesize = ttsService::prepare,
             addTodo = ::addTodo,
+            pluginAccess = pluginControl,
             pluginHost = object : ExtensionPluginHost {
                 override fun register(plugin: NativePlugin) {
                     libPebble.registerPlugin(plugin)

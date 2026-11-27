@@ -256,6 +256,7 @@ func (a *assistant) handleApp(m map[string]any) {
 func (a *assistant) hello() {
 	a.mu.Lock()
 	a.appOpen = true
+	a.appOpenedAt = a.now()
 	a.stopSpeechLocked() // a new app instance: the old stream's blocks would start mid-answer
 	if a.replay != nil {
 		a.replay.cancel()

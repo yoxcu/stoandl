@@ -121,6 +121,19 @@ class Extension:
             self._pending[rid] = on_result
         self._send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
 
+    def _request_e(self, method, params, done):
+        """A request whose done(res) also gets an error reply, as {"error": {...}}."""
+        rid = next(self._ids)
+        self._pending[rid] = done
+        self._want_err.add(rid)
+        self._send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
+
+    @staticmethod
+    def _error_of(res, fallback):
+        if "error" not in res:
+            return ""
+        return (res["error"] or {}).get("message") or fallback
+
     def register_app(self, app_uuid):
         """Arm inbound AppMessages from the watchapp `app_uuid` — they arrive via on_app_message."""
         self._request("registerApp", {"uuid": app_uuid})
@@ -166,8 +179,9 @@ class Extension:
         def done(res):
             if not on_result:
                 return
-            if "error" in res:
-                on_result("", "", (res["error"] or {}).get("message", "addTodo failed"))
+            err = self._error_of(res, "addTodo failed")
+            if err:
+                on_result("", "", err)
             else:
                 on_result(res.get("status", ""), res.get("problem", ""), "")
         params = {"title": title}
@@ -175,10 +189,7 @@ class Extension:
             params["due"] = due
         if note:
             params["note"] = note
-        rid = next(self._ids)
-        self._pending[rid] = done
-        self._want_err.add(rid)
-        self._send({"jsonrpc": "2.0", "id": rid, "method": "addTodo", "params": params})
+        self._request_e("addTodo", params, done)
 
     def reply_to_displayed(self, text, at=None, on_result=None):
         """Reply text to the notification the watch showed at `at` (a datetime with a zone, default now),
@@ -188,17 +199,70 @@ class Extension:
         def done(res):
             if not on_result:
                 return
-            if "error" in res:
-                on_result("", "", (res["error"] or {}).get("message", "replyToDisplayed failed"))
+            err = self._error_of(res, "replyToDisplayed failed")
+            if err:
+                on_result("", "", err)
             else:
                 on_result(res.get("result", ""), res.get("title", ""), "")
         params = {"text": text}
         if at is not None:
             params["at"] = at.isoformat()
-        rid = next(self._ids)
-        self._pending[rid] = done
-        self._want_err.add(rid)
-        self._send({"jsonrpc": "2.0", "id": rid, "method": "replyToDisplayed", "params": params})
+        self._request_e("replyToDisplayed", params, done)
+
+    def list_plugins(self, on_result):
+        """List the host's plugins: on_result(plugins, err) gets a list of {uuid, kind, name, description,
+        sources: [{category, item, properties, multiple}], actions: [{name, description?, parameters?,
+        targets?, destructive?}]}, or err ("off": the host's plugins.enabled is off)."""
+        def done(res):
+            err = self._error_of(res, "listPlugins failed")
+            on_result(None if err else res.get("plugins", []), err)
+        self._request_e("listPlugins", {}, done)
+
+    def read_plugin(self, category, item, on_result, plugin=None, properties=None):
+        """Read one source (category/item) as the host, from the plugin the user prefers for it unless plugin
+        (a uuid) names another. on_result(envelope, err) gets the SourceEnvelope dict ({pluginUuid,
+        instances: [{instanceId, properties}]}), or err ("off", "notfound: …", "error: …"). Up to 15 s."""
+        params = {"category": category, "item": item}
+        if plugin:
+            params["plugin"] = plugin
+        if properties:
+            params["properties"] = list(properties)
+        def done(res):
+            err = self._error_of(res, "readPlugin failed")
+            on_result(None if err else res.get("envelope"), err)
+        self._request_e("readPlugin", params, done)
+
+    def invoke_plugin(self, plugin, action, args=None, on_result=None):
+        """Run a plugin's action as the host. The host trusts the extension: ask the user first for anything
+        they didn't do themselves. on_result(ok, text, code, err): ok and the plugin's text, or not ok with its
+        code and message, or err ("off", "notfound: …", "error: …")."""
+        params = {"plugin": plugin, "action": action}
+        if args is not None:
+            params["args"] = args
+        def done(res):
+            if not on_result:
+                return
+            err = self._error_of(res, "invokePlugin failed")
+            if err:
+                on_result(False, "", "", err)
+            elif res.get("ok"):
+                on_result(True, res.get("text", ""), "", "")
+            else:
+                on_result(False, res.get("message", ""), res.get("code", ""), "")
+        self._request_e("invokePlugin", params, done)
+
+    def add_reminder(self, title, at, note="", on_result=None):
+        """A timeline pin titled title with a reminder at `at` (a datetime with a zone); note is its body. The
+        same title and moment replace the same pin. on_result(item_id, err)."""
+        params = {"title": title, "at": at.isoformat()}
+        if note:
+            params["note"] = note
+        def done(res):
+            if not on_result:
+                return
+            err = self._error_of(res, "addReminder failed")
+            on_result("" if err else res.get("itemId", ""), err)
+        self._request_e("addReminder", params, done)
 
     def install_pbw(self, path, on_result=None):
         """Sideload a .pbw onto the watch. on_result(bool) receives success."""

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +22,12 @@ type config struct {
 	SystemExtra string
 	Language    string
 	Speak       string
+	// The tools Claude may call besides add_todo and web_lookup (tools.go).
+	WatchData    bool   // read_watch_data: the plugins' sources (weather, calendar, music, …)
+	WatchActions bool   // run_watch_action: the plugins' actions, each confirmed on the wrist
+	Reminders    bool   // set_timer, set_reminder: timeline pins that buzz
+	Reply        bool   // reply_to_notification: the notification on screen when the app opened
+	NotesDir     string // add_note appends to a Markdown file here; "" offers no add_note
 }
 
 const (
@@ -48,6 +56,12 @@ func parseConfig(m map[string]string) config {
 		SystemExtra: strings.TrimSpace(m["system_prompt_extra"]),
 		Language:    strings.TrimSpace(m["language"]),
 		Speak:       get("speak", speakAlways),
+
+		WatchData:    get("tools.watch_data", "true") != "false",
+		WatchActions: get("tools.watch_actions", "false") == "true",
+		Reminders:    get("tools.reminders", "true") != "false",
+		Reply:        get("tools.reply", "false") == "true",
+		NotesDir:     expandHome(strings.TrimSpace(m["notes_dir"])),
 	}
 	switch c.Speak {
 	case speakAlways, speakOnRequest, speakOff:
@@ -60,6 +74,16 @@ func parseConfig(m map[string]string) config {
 		c.Effort = "low"
 	}
 	return c
+}
+
+// expandHome expands a leading ~ (the daemon expands ~ and %h in the config file, a manifest default not).
+func expandHome(p string) string {
+	if p == "~" || strings.HasPrefix(p, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			return filepath.Join(home, strings.TrimPrefix(p, "~"))
+		}
+	}
+	return p
 }
 
 func atoi(s string, def, min, max int) int {
