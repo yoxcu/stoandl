@@ -665,7 +665,8 @@ val GUI_CONFIG_FIELDS: List<ConfigField> = listOf(
     combo("voice.fallback_backend", S_STT, "Second engine",
         "Tried when the first isn't ready, fails or is too slow",
         help = "Also used when the first hears nothing. The watch waits 14 s for a dictation, so with a second " +
-            "engine the first gets 7 of them.",
+            "engine the first gets 7 of them. On PebbleOS 4.47 or later the watch waits again while the second " +
+            "engine runs, so each gets the full time.",
         requires = "voice.backend!=Off", egress = STT_EGRESS, choices = engineChoices("None") { it.voiceFallbackBackend }),
     combo("tts.backend", S_TTS, "Text to speech",
         "Read assistant answers aloud on the watch speaker",

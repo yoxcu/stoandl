@@ -28,7 +28,13 @@ The other direction, reading text aloud, is [Text to speech](#text-to-speech) be
 back each other up. It runs after the first engine, on the same audio, when that one isn't ready (no model
 downloaded, no URL), fails, is unreachable, hears nothing, or doesn't answer within its share of the time.
 Like the official app's speech router, a dictation's first engine gets the 14 s minus 7 s kept for the
-fallback, which also gets whatever the first didn't use; a file transcription keeps 7 s of its minute. When
+fallback, which also gets whatever the first didn't use; a file transcription keeps 7 s of its minute.
+PebbleOS 4.47 and later take a *service retry* for a dictation (the session setup says so, flags bit 1): when
+the first engine gives up, stoandl tells the watch which kind of engine it retries with (a model on the
+phone for local and custom-command engines, a network service for HTTP). The watch restarts its result timer
+and shows that it is retrying, so the first engine gets the 14 s less half a second to send the retry, and
+the fallback another full 14 s. The log then says `retrying with <engine> (watch timer restarted)`. D-Bus
+`Transcribe`, extensions and older firmware keep the 7 s split. When
 both fail, the watch shows the fallback's error ("No internet connection" when it was unreachable); when the
 first heard nothing and the fallback fails, it says "Missed that". With a fallback set, `stoandl voice`
 shows both (`ready — local Parakeet v3 then http http://…`), or the fallback alone when the first isn't

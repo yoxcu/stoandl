@@ -25,8 +25,9 @@ class VoiceBackends(
     fun current(): SpeechToText? {
         val c = configStore.current()
         val primary = backend(c.voiceBackend, c) ?: return null
-        val fallback = fallbackKind(c)?.let { backend(it, c) } ?: return primary
-        return FallbackStt(primary, fallback)
+        val kind = fallbackKind(c) ?: return primary
+        val fallback = backend(kind, c) ?: return primary
+        return FallbackStt(primary, fallback, fallbackOffline = kind != VoiceBackend.HTTP)
     }
 
     /**

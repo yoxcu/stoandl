@@ -743,8 +743,9 @@ while plugins are on, refused for a host the app's network permission doesn't co
 usage), the watch microphone's audio as `audiostream` events (while plugins are on and the app holds the microphone
 permission; the daemon's libspeex decodes it), and
 `Pebble.permissions.query()`, which answers without asking. Every XHR redirect hop is now checked against the
-app's network permission before it is followed, and https→http is never followed. Off-device: fork
-`GraalJsRunnerTest`. _Implemented — to be tested ([TESTING.md 5.77j–l](../TESTING.md))._
+app's network permission before it is followed, and https→http is never followed. A `WebSocket` whose
+handshake is redirected fails (`onerror`, then `onclose`), as in a browser, so it never reaches a host the
+check didn't see. Off-device: fork `GraalJsRunnerTest`. _Implemented — to be tested ([TESTING.md 5.77j–l](../TESTING.md))._
 
 ### Several language packs on the watch
 
@@ -1080,6 +1081,12 @@ _Implemented — to be tested ([TESTING §5.46l](../TESTING.md)):_ a fallback en
 none by default) answers when the first one isn't ready, fails, hears nothing or runs out of time. As in the
 official app, the first engine then gets 7 of the 14 seconds the watch waits and the fallback the rest; file
 transcriptions (`stoandl voice test`, voice notes) fall back too.
+
+_Implemented — to be tested ([TESTING §5.79](../TESTING.md)):_ on PebbleOS 4.47 and later a watch dictation
+no longer splits the time: when the first engine gives up, stoandl tells the watch it retries with the second
+(a model on this device, or a network service), the watch restarts its wait and shows that it is retrying, and
+each engine gets the full time. The Reminders app's voice sessions (a kind stoandl can't serve) are refused
+with "unavailable" instead of the watch waiting out its timeout.
 
 _Implemented — to be tested ([TESTING §5.46m–o](../TESTING.md)):_ NVIDIA Canary 180M flash
 (`canary-180m`, run by transcribe.cpp's `transcribe-cli`) as a local model for English, German, Spanish and

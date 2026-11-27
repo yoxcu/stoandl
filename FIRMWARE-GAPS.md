@@ -260,6 +260,13 @@ a `Flow`. Rather than re-publicise upstream declarations on every bump, stoandl 
   `AppPermissions`, `NetworkGate`, voice and the locker, so `plugins.enabled = false` keeps its meaning. The
   verbatim unknown HRM code, the `minFirmware` gates and the Quick Launch action gates (Toggle Touch, Clear
   Notifications) stay too.
+- **Fork-only protocol.** PebbleOS 4.47's dictation service retry (voice message `0x04`, setup flags bit 1)
+  is the fork's alone: upstream had none at `de47e36f`. It lives in `ServiceRetryMessage` (`packets/Voice.kt`),
+  `SessionSetupRequest.serviceRetry` and `voice/DictationServiceRetry.kt`, an internal context element
+  around `TranscriptionProvider.transcribe`, whose signature stays upstream's. If upstream adds its own, take
+  upstream's packet and keep `DictationServiceRetry` as the daemon's door to it. Next to it, `VoiceService`
+  refuses a session type it can't serve (0x03 NLP) instead of throwing, and `WebSocketManager` dials on a
+  no-redirect copy of the shared client.
 - **No longer refreshed by a bump.** The language-pack catalog. Upstream deleted the in-tree list (`7cf80230`),
   and the daemon's `src/main/resources/language-packs.json` is a frozen copy whose `_origin` key names the
   commit. Fetching upstream's server manifest instead would be new egress, so it would need an opt-in key.
@@ -356,7 +363,9 @@ hook conflicts (the dominant part), one mechanical actual per new expect, one `J
 **Offer upstream** (each would shrink the commonMain delta):
 - `holdDisconnected`, `missedNotificationCatchUpMs`, `hostSuspending` and `WatchLinkActivity`;
 - the datalog `itemType` default;
-- the PPoG resend and resync.
+- the PPoG resend and resync;
+- the dictation service retry, the voice session refusal and the WebSocket handshake that never follows a
+  redirect.
 
 ---
 

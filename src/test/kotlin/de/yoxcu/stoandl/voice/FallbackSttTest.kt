@@ -4,14 +4,17 @@ import de.yoxcu.stoandl.config.ConfigStore
 import de.yoxcu.stoandl.config.StoandlConfig
 import de.yoxcu.stoandl.config.StoandlConfig.VoiceBackend
 import de.yoxcu.stoandl.secret.FileSecretStore
+import io.rebble.libpebblecommon.voice.DictationServiceRetry
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -37,7 +40,7 @@ class FallbackSttTest {
     }
 
     private val audio = SttAudio.Pcm16(ShortArray(16), 16_000)
-    private fun router(p: SpeechToText, f: SpeechToText) = FallbackStt(p, f) { now }
+    private fun router(p: SpeechToText, f: SpeechToText, fallbackOffline: Boolean = false) = FallbackStt(p, f, fallbackOffline) { now }
     private fun run(p: SpeechToText, f: SpeechToText, budget: Long = 14_000) =
         runBlocking { router(p, f).transcribe(audio, "de", budget) }
 
@@ -113,8 +116,46 @@ class FallbackSttTest {
                 delay(60_000); return SttOutcome.Text("never")
             }
         }
-        val o = FallbackStt(stuck, Fake("http") { SttOutcome.Text("hello") }).transcribe(audio, "de", 400)
+        val o = FallbackStt(stuck, Fake("http") { SttOutcome.Text("hello") }, fallbackOffline = false).transcribe(audio, "de", 400)
         assertEquals(SttOutcome.Text("hello"), o)
+    }
+
+    // --- PebbleOS 4.47+: the watch restarts its timer on a service retry ----------------------------
+
+    /** What the watch was told, and the clock then. */
+    private val announced = mutableListOf<Pair<Boolean, Long>>()
+    private val retry = DictationServiceRetry { offline -> announced += offline to now }
+
+    private fun runWithRetry(p: SpeechToText, f: SpeechToText, fallbackOffline: Boolean, budget: Long = 14_000) =
+        runBlocking { withContext(retry) { router(p, f, fallbackOffline).transcribe(audio, "de", budget) } }
+
+    @Test
+    fun `with the watch's retry the primary gets nearly the whole deadline and the fallback a fresh one`() {
+        val primary = Fake("http", 2_000) { SttOutcome.Unreachable("no route to host") }
+        val fallback = Fake("local", 3_000) { SttOutcome.Text("hello") }
+        assertEquals(SttOutcome.Text("hello"), runWithRetry(primary, fallback, fallbackOffline = true))
+        assertEquals(listOf(14_000L - RETRY_SEND_MARGIN_MS), primary.budgets)
+        assertEquals(listOf(14_000L), fallback.budgets)
+        // Once, after the primary gave up and before the fallback ran: a model on the phone.
+        assertEquals(listOf(true to 2_000L), announced)
+    }
+
+    @Test
+    fun `a primary that runs out of time is retried too, and an online fallback is announced as such`() {
+        val primary = Fake("local", 20_000) { SttOutcome.Text("too late") }
+        val fallback = Fake("http") { SttOutcome.Text("hello") }
+        assertEquals(SttOutcome.Text("hello"), runWithRetry(primary, fallback, fallbackOffline = false))
+        assertEquals(listOf(14_000L), fallback.budgets)
+        assertEquals(listOf(false to 14_000L - RETRY_SEND_MARGIN_MS), announced)
+    }
+
+    @Test
+    fun `no retry is announced when the primary answers or the fallback isn't ready`() {
+        val fallback = Fake("local") { SttOutcome.Text("other") }
+        assertEquals(SttOutcome.Text("hello"), runWithRetry(Fake("http") { SttOutcome.Text("hello") }, fallback, true))
+        runWithRetry(Fake("http") { SttOutcome.Failed("500") }, Fake("local", notReady = "no model") { SttOutcome.Text("") }, true)
+        assertTrue(announced.isEmpty())
+        assertTrue(fallback.budgets.isEmpty())
     }
 
     // --- VoiceBackends: config → router, VoiceStatus ---------------------------------------------
@@ -136,6 +177,8 @@ class FallbackSttTest {
         val r = assertIs<FallbackStt>(backends(VoiceBackend.COMMAND, VoiceBackend.HTTP).current())
         assertIs<CommandStt>(r.primary)
         assertIs<HttpStt>(r.fallback)
+        assertFalse(r.fallbackOffline)
+        assertTrue(assertIs<FallbackStt>(backends(VoiceBackend.HTTP, VoiceBackend.COMMAND).current()).fallbackOffline)
     }
 
     @Test
