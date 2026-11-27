@@ -2572,9 +2572,12 @@ class PebbleIntegration(
         // ExtensionsChanged: the manager pokes us on enable/disable/restart/install/uninstall (incl. CLI).
         extensionManager.onChanged = { emit(StoandlControl.ExtensionsChanged(STOANDL_OBJECT_PATH)) }
         // PluginsChanged / PermissionRequestsChanged: pokes over libpebble3's flows (the registry's built-ins
-        // + locker plugins, and the pending permission requests).
-        combine(libPebble.nativePlugins(), libPebble.getAllLockerUuids(), libPebble.config) { native, uuids, cfg ->
-            "${cfg.watchConfig.enablePlugins}|${native.size}|${uuids.size}"
+        // + locker plugins and the preferred plugin per source, PluginList's preferredFor, which a plugins.preferred
+        // edit moves; and the pending permission requests).
+        combine(
+            libPebble.nativePlugins(), libPebble.getAllLockerUuids(), libPebble.config, libPebble.preferredSourcePlugins,
+        ) { native, uuids, cfg, preferred ->
+            "${cfg.watchConfig.enablePlugins}|${native.size}|${uuids.size}|$preferred"
         }
             .distinctUntilChanged()
             .drop(1)

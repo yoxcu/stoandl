@@ -64,11 +64,13 @@ change, so the choice is in `stoandl.conf` and goes with `backup`/`restore`.
 
 `weather/location`'s choice also decides where the watch's **Weather app and timeline pins** come from, as in the
 official app: each sync reads the plugin once (45 s at most; it learns the places from
-`preferences/weather_location`) and sends its forecast for every place it has (converted to the watch's
+`preferences/weather_location`, published before the read) and sends its forecast for every place it has (converted to the watch's
 temperature unit, wind to mph: the v3 record, and the v4 days, hours, UV, wind, humidity and UTC offset it
 gives). A place it lacks, or one whose instance misses the current temperature and `condition_code` or two
 complete days (`daily_high`, `daily_low`, `daily_condition_code`, `daily_sunrise`, `daily_sunset`), and every
-place when the read fails, comes from Open-Meteo as before. The log's `Weather updated` line names the source of
+place when the read fails, comes from Open-Meteo as before. Which places it has is known only once it answers, so every place, an
+Open-Meteo one too, waits for the read: a plugin that is slow or never answers holds each sync's push up to
+those 45 s. The log's `Weather updated` line names the source of
 each place. The built-in Weather plugin can't be the provider (it serves what weather sync wrote, so choosing it
 means Open-Meteo); an app asking it by name then gets the provider's forecast as weather sync sent it. Weather sync itself still needs
 `weather.enabled`; the plugin's own requests go under its network permission.

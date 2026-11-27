@@ -31,8 +31,8 @@ import io.rebble.libpebblecommon.weather.WeatherType
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -103,7 +103,7 @@ data class WeatherPlace(
  * that libpebble3 sends only to a watch advertising them (Time 2, Round 2). With [backlightSunTimes] the main
  * place's sunrise and sunset also become the watch's night-backlight times ([sunTimesFor]).
  */
-class WeatherSync(
+class WeatherSync internal constructor(
     private val libPebble: LibPebble,
     parentScope: CoroutineScope,
     private val locations: List<WeatherLocation>,
@@ -142,6 +142,8 @@ class WeatherSync(
         weatherProvider(libPebble.preferredSourcePlugins.value, libPebble.getAllPlugins())
     },
     private val readProvider: suspend (PluginMetadata) -> ProviderWeather? = { libPebble.readProviderWeather(it) },
+    // A place's Open-Meteo forecast (unit: °F when true); null = [fetchAt]. Tests pass their own.
+    private val fetchForecast: (suspend (WeatherPlace, Boolean) -> LocationForecast)? = null,
 ) {
     /** The places the last sync forecast for, in the watch's order (the current location first); empty before the
      *  first sync and after [stop]. */
@@ -265,21 +267,25 @@ class WeatherSync(
      * were successfully populated. A location whose fetch fails is sent as [WeatherLocationData.WeatherLocationDataFailed]
      * so its last-known data on the watch is preserved (rather than wiped) on transient network errors.
      *
-     * With a weather plugin chosen ([provider]) it is read once, beside the GPS fix and the DE's places, and its
+     * With a weather plugin chosen ([provider]) it is read once, after the GPS fix and the DE's places are
+     * resolved and published ([places]: the plugin learns them from `preferences/weather_location`), and its
      * instance answers each place it has ([placeForecast]); a place it lacks, or every place when the read fails,
-     * is fetched from Open-Meteo as without one.
+     * is fetched from Open-Meteo as without one. Which places it has is known only once it answers, so every
+     * place then waits for the read (45 s at most) before its Open-Meteo fetch, and the push for every place.
      */
     suspend fun syncNow(): Int = syncMutex.withLock {
-        val tasks = mutableListOf<Deferred<LocationForecast>>()
         val prefs = watchPrefsNow()
         val fahrenheit = weatherFahrenheit(prefs, libPebble.healthSettings.first().imperialUnits, firmware())
         val now = Clock.System.now()
         val phoneOffsetMin = TimeZone.currentSystemDefault().offsetAt(now).totalSeconds / 60
-        // Started once the places are published below (the plugin learns them from preferences/weather_location);
-        // a place awaiting it first starts it.
+
+        // The chosen plugin reads the places from the Preferences plugin, so its read starts only once this sync's
+        // are published (below), whichever place's task asks for it first.
+        val placesPublished = CompletableDeferred<Unit>()
         val chosen = provider()
         val fromProvider = chosen?.let { plugin ->
-            scope.async(start = CoroutineStart.LAZY) {
+            scope.async {
+                placesPublished.await()
                 try {
                     readProvider(plugin)
                 } catch (e: CancellationException) {
@@ -292,67 +298,63 @@ class WeatherSync(
         }
         suspend fun forecast(place: WeatherPlace, fallback: suspend () -> LocationForecast) =
             placeForecast(fromProvider?.await(), place, fahrenheit, now, phoneOffsetMin, fallback)
+        suspend fun fromOpenMeteo(place: WeatherPlace, latitude: Double, longitude: Double) =
+            runCatching { openMeteo(place, latitude, longitude, fahrenheit) }
+                .getOrElse {
+                    log.warn { "Weather fetch failed for ${if (place.current) "current location" else place.name}: ${it.message}" }
+                    failedForecast(place.key, place.name, place.current)
+                }
 
-        // GPS current location first, so it sorts to the top of the watch's Weather app (and is the
-        // primary location for timeline pins).
-        val position = gpsPosition
-        // Without a fix the current location keeps the name and coordinates it last had.
-        var currentPlace = places.value.firstOrNull { it.current }
-            ?: WeatherPlace(currentLocationKey, gpsFallbackName, null, null, current = true)
-        if (position != null) {
+        val results = try {
+            val tasks = mutableListOf<Deferred<LocationForecast>>()
+            // GPS current location first, so it sorts to the top of the watch's Weather app (and is the
+            // primary location for timeline pins).
+            val position = gpsPosition
+            // Without a fix the current location keeps the name and coordinates it last had.
+            val lastCurrent = places.value.firstOrNull { it.current }
+                ?: WeatherPlace(currentLocationKey, gpsFallbackName, null, null, current = true)
             // A retry (the last sync failed somewhere) forecasts at the last position without asking GeoClue.
             val retry = !lastSyncOk
-            tasks += scope.async {
-                // Sticky, so the forecast and its name only change when the phone has moved.
-                val coords = position.resolve(retry)
-                if (coords == null) {
-                    // No fix yet: send a "failed" marker so the entry's last-known data is preserved
-                    // on the watch rather than wiped (unless the chosen plugin still has the place).
-                    log.info { "GPS enabled but no fix yet — keeping last-known current location" }
-                    forecast(currentPlace) { failedForecast(currentLocationKey, gpsFallbackName, isCurrentLocation = true) }
-                } else {
-                    val (lat, lon) = coords
-                    val name = (if (reverseGeocodeEnabled) nominatim.nameAt(lat, lon) else null) ?: gpsFallbackName
-                    currentPlace = WeatherPlace(currentLocationKey, name, lat, lon, current = true)
-                    forecast(currentPlace) {
-                        runCatching { fetchAt(currentLocationKey, name, lat, lon, isCurrentLocation = true, fahrenheit = fahrenheit) }
-                            .getOrElse {
-                                log.warn { "Weather fetch failed for current location: ${it.message}" }
-                                failedForecast(currentLocationKey, name, isCurrentLocation = true)
-                            }
+            val located = position?.let { p ->
+                scope.async {
+                    // Sticky, so the forecast and its name only change when the phone has moved.
+                    p.resolve(retry)?.let { (lat, lon) ->
+                        val name = (if (reverseGeocodeEnabled) nominatim.nameAt(lat, lon) else null) ?: gpsFallbackName
+                        WeatherPlace(currentLocationKey, name, lat, lon, current = true)
                     }
                 }
             }
-        }
-
-        // Manual locations plus any imported from the DE/command source, de-duplicated by name.
-        val deLocations = runCatching { extraLocations?.invoke() ?: emptyList() }
-            .getOrElse { log.warn { "Importing DE locations failed: ${it.message}" }; emptyList() }
-        val fixed = (locations + deLocations).distinctBy { it.name.lowercase() }
-        val fixedPlaces = fixed.map { WeatherPlace(keyFor(it.name), it.name, it.latitude, it.longitude, current = false) }
-        fixed.zip(fixedPlaces).forEach { (location, place) ->
-            tasks += scope.async {
-                forecast(place) {
-                    runCatching { fetchAt(place.key, location.name, location.latitude, location.longitude, isCurrentLocation = false, fahrenheit = fahrenheit) }
-                        .getOrElse {
-                            log.warn { "Weather fetch failed for ${location.name}: ${it.message}" }
-                            failedForecast(place.key, location.name, isCurrentLocation = false)
-                        }
+            if (located != null) tasks += scope.async {
+                val fix = located.await()
+                if (fix?.latitude == null || fix.longitude == null) {
+                    // No fix yet: send a "failed" marker so the entry's last-known data is preserved
+                    // on the watch rather than wiped (unless the chosen plugin still has the place).
+                    log.info { "GPS enabled but no fix yet — keeping last-known current location" }
+                    forecast(lastCurrent) { failedForecast(currentLocationKey, gpsFallbackName, isCurrentLocation = true) }
+                } else {
+                    forecast(fix) { fromOpenMeteo(fix, fix.latitude, fix.longitude) }
                 }
             }
-        }
-        fun placesNow() = listOfNotNull(currentPlace.takeIf { position != null }) + fixedPlaces
-        // The chosen plugin reads the places from the Preferences plugin, so it must have them before it is read:
-        // the first sync of an instance has published none yet.
-        if (fromProvider != null) {
-            if (places.value.isEmpty()) publishedPlaces.value = placesNow()
-            fromProvider.start()
-        }
 
-        val results = tasks.awaitAll()
-        // No place asked for it (none configured): don't leave the read running.
-        fromProvider?.cancel()
-        publishedPlaces.value = placesNow()
+            // Manual locations plus any imported from the DE/command source, de-duplicated by name.
+            val deLocations = runCatching { extraLocations?.invoke() ?: emptyList() }
+                .getOrElse { log.warn { "Importing DE locations failed: ${it.message}" }; emptyList() }
+            val fixed = (locations + deLocations).distinctBy { it.name.lowercase() }
+            val fixedPlaces = fixed.map { WeatherPlace(keyFor(it.name), it.name, it.latitude, it.longitude, current = false) }
+            fixed.zip(fixedPlaces).forEach { (location, place) ->
+                tasks += scope.async { forecast(place) { fromOpenMeteo(place, location.latitude, location.longitude) } }
+            }
+
+            // Every sync publishes its places, the moved current location and a new DE place included.
+            val currentPlace = located?.let { it.await() ?: lastCurrent }
+            publishedPlaces.value = listOfNotNull(currentPlace) + fixedPlaces
+            // No place: nothing to read for.
+            if (tasks.isNotEmpty()) placesPublished.complete(Unit)
+            tasks.awaitAll()
+        } finally {
+            // Every task awaits the read, so it is over by now unless there was no place or a task failed.
+            fromProvider?.cancel()
+        }
         val populated = results.count { it.appData is WeatherLocationData.WeatherLocationDataPopulated }
         // Nothing fetched (a 503, no network): leave the watch's Weather app on the last forecast rather than
         // replacing it with empty entries; the retry below fills it in.
@@ -424,6 +426,11 @@ class WeatherSync(
         libPebble.setWatchPref(WatchPreference(set, sunset.toLong()))
         log.info { "Night backlight: sunrise ${clockText(sunrise)}, sunset ${clockText(sunset)} (${primary.name})" }
     }
+
+    /** [place]'s forecast from Open-Meteo, at [latitude], [longitude] ([fetchForecast] in a test). */
+    private suspend fun openMeteo(place: WeatherPlace, latitude: Double, longitude: Double, fahrenheit: Boolean) =
+        fetchForecast?.invoke(place, fahrenheit)
+            ?: fetchAt(place.key, place.name, latitude, longitude, isCurrentLocation = place.current, fahrenheit = fahrenheit)
 
     private fun failedForecast(key: Uuid, name: String, isCurrentLocation: Boolean) =
         LocationForecast(WeatherLocationData.WeatherLocationDataFailed(key), name, isCurrentLocation, emptyList())

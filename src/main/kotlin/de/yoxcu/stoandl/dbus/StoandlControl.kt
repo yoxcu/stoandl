@@ -706,7 +706,8 @@ interface StoandlControl : DBusInterface {
     /** Installed plugins while `plugins.enabled` is on (empty while off), one record each:
      *  `uuid\tkind\tname\tdescription\tsources\tactions\tpreferredFor`. kind ∈ {builtin, pbw, extension}; sources
      *  are `category/item`, comma-separated; actions are names, comma-separated; preferredFor the sources this
-     *  plugin is chosen for (`plugins.preferred`), comma-separated. Re-read on [PluginsChanged]. */
+     *  plugin is chosen for (`plugins.preferred`), comma-separated. Re-read on [PluginsChanged], which a change of
+     *  either fires. */
     fun PluginList(): List<String>
 
     /** One reading of the source `category/item`, preferably from [plugin] (a uuid; empty = any plugin that
@@ -845,7 +846,8 @@ interface StoandlControl : DBusInterface {
     class ExtensionsChanged(path: String) : DBusSignal(path)
 
     /** Poke: the set of plugins changed (plugins switched on/off, a plugin pbw installed or removed, an
-     *  extension's plugin came or went). Re-call [PluginList]. */
+     *  extension's plugin came or went), or a source's preferred plugin did (`plugins.preferred`). Re-call
+     *  [PluginList]. */
     class PluginsChanged(path: String) : DBusSignal(path)
 
     /** Poke: the requests waiting for an answer (or whether they're put off or their app runs) changed.

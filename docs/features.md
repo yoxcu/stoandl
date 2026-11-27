@@ -916,12 +916,14 @@ subscribe to a source several plugins serve; stoandl writes it over libpebble3's
 change (only where it differs), so it lives in `stoandl.conf` and survives backup and restore. GUI: Apps & Faces →
 Plugins → *Preferred plugins*, a picker per source two or more plugins serve (Automatic, or a plugin by name);
 `stoandl plugins list` names what each plugin is preferred for (`PluginList`'s new `preferredFor` column). Each
-weather sync reads the chosen plugin once (45 s at most, beside the GPS fix; it learns the places from
-`preferences/weather_location`) and builds each place it has from its instance (`weather/PluginWeather.kt`, from
+weather sync reads the chosen plugin once (45 s at most, after the GPS fix; it learns the places from
+`preferences/weather_location`, published before the read) and builds each place it has from its instance (`weather/PluginWeather.kt`, from
 upstream's `PluginWeather.kt`): the v3 record and the v4 days, hours, UV, wind (to mph), feels-like, humidity and
 UTC offset, in the watch's unit (°F converted), and the pins' days. A place it lacks, an instance without the
 current temperature, condition and two complete days, or a failed read falls back to Open-Meteo; the log's
-`Weather updated` line names each place's source. The built-in Weather plugin can't be chosen as the provider.
+`Weather updated` line names each place's source. Every place waits for the read (which places the plugin has is
+known only once it answers), so a slow plugin delays the push up to 45 s. Choosing the built-in Weather plugin
+means Open-Meteo: it serves what weather sync wrote.
 No new egress: weather sync stays under `weather.enabled`, the plugin's requests under its network permission, and
 the key needs `plugins.enabled`. Off-device: `PluginWeatherTest`, `WeatherProviderTest`, `PreferredSourcesTest`,
 `ConfigSchemaTest`, `ServiceForConfigKeyTest`; GUI smoke (`stoandl-smoke: preferred …`). _Implemented — to be
