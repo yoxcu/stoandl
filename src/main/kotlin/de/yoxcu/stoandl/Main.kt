@@ -50,6 +50,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
 import kotlin.system.exitProcess
 
 // Lazy: initialising it would configure logback, and main() first picks the CLI's configuration.
@@ -3125,7 +3126,9 @@ private fun printDataUsage(rows: List<List<String>>, days: Int) {
     println("App traffic in $period (sent + received; mobile = over a cellular connection):")
     fun long(r: List<String>, i: Int) = r.getOrNull(i)?.toLongOrNull() ?: 0L
     fun total(r: List<String>) = long(r, 5) + long(r, 6)
-    fun mobile(bytes: Long, mobile: Long) = if (mobile > 0 && bytes > 0) ", ${mobile * 100 / bytes}% mobile" else ""
+    // At least 1% when any went over cellular, as the GUI's DataUsage.line() shows it.
+    fun mobile(bytes: Long, mobile: Long) =
+        if (mobile > 0 && bytes > 0) ", ${maxOf(1, (mobile * 100.0 / bytes).roundToInt())}% mobile" else ""
     // Records come heaviest app first, each app's permissions together.
     rows.groupBy { it.getOrElse(0) { "" } }.values.forEach { app ->
         val bytes = app.sumOf(::total)

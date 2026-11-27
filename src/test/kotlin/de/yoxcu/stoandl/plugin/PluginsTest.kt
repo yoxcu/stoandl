@@ -17,6 +17,7 @@ import io.rebble.libpebblecommon.permissions.byApp
 import io.rebble.libpebblecommon.plugin.CellGenerations
 import io.rebble.libpebblecommon.plugin.Connections
 import io.rebble.libpebblecommon.plugin.IconPixelSize
+import io.rebble.libpebblecommon.plugin.PluginMetadata
 import io.rebble.libpebblecommon.plugin.SourceUpdate
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
@@ -226,6 +227,23 @@ class PluginsTest {
             ),
             actionLogRecords(rows, { if (it == appA) "Stocks" else null }) { if (it == weather) "Weather" else null },
         )
+    }
+
+    @Test
+    fun `the action log names plugins with plugins off, a disabled built-in and a pbw's from the locker`() {
+        val weather = Uuid.parse("00000000-0000-0000-0001-000000000002")
+        val music = Uuid.parse("00000000-0000-0000-0001-000000000003")
+        val gone = Uuid.parse("11111111-2222-3333-4444-555555555555")
+        fun meta(uuid: Uuid, name: String) = PluginMetadata(uuid, name, "", emptyList(), emptyList())
+        val natives = listOf(meta(weather, "Weather"), meta(music, "Music"))
+        val locker = mapOf(appA to "Stocks", appB to "Hue")
+        // Plugins off: the registry lists nothing, yet every row still has its plugin's name.
+        val off = pluginNames(live = emptyList(), natives = natives, locker = locker)
+        assertEquals(listOf("Weather", "Music", "Hue", null), listOf(weather, music, appB, gone).map { off[it] })
+        // On, the registry's own name wins over the locker title.
+        assertEquals("Hue lights", pluginNames(listOf(meta(appB, "Hue lights")), natives, locker)[appB])
+        val rows = listOf(PluginActionLogEntity(atMs = 1, appUuid = appA, pluginUuid = weather, action = "refresh", args = "", error = null))
+        assertEquals(listOf("1\t$appA\tStocks\t$weather\tWeather\trefresh\t\t"), actionLogRecords(rows, locker::get, off::get))
     }
 
     @Test

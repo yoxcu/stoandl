@@ -449,7 +449,7 @@ class PebbleIntegration(
         libPebble = { libPebbleRef.get() },
         plugins = { jvmOrNull()?.plugins().orEmpty() },
         permissionDao = { jvmOrNull()?.appPermissions },
-        appName = { uuid -> libPebbleRef.get()?.let { lp -> allApps(lp).firstOrNull { it.properties.id == uuid }?.properties?.title } },
+        appNames = { libPebbleRef.get()?.let { lp -> allApps(lp).associate { it.properties.id to it.properties.title } }.orEmpty() },
         enabled = { configStore.current().pluginsEnabled },
     )
     // One HTTP client for the network calendar sources (iCal feeds + CalDAV), built lazily the first

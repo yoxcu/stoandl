@@ -19,7 +19,7 @@ document is the contract between the daemon and any out-of-process front-end.
 > gdbus introspect --session --dest de.yoxcu.stoandl --object-path /de/yoxcu/stoandl
 > ```
 >
-> A live introspection should show the 123 methods below **plus 11 signals** (see
+> A live introspection should show the 125 methods below **plus 11 signals** (see
 > [Eleven signals](#eleven-signals-augment-polling-no-properties)) and no properties.
 
 ## Service summary
@@ -30,7 +30,7 @@ document is the contract between the daemon and any out-of-process front-end.
 | **Bus name** | `de.yoxcu.stoandl` |
 | **Object path** | `/de/yoxcu/stoandl` |
 | **Interface** | `de.yoxcu.stoandl.Control` |
-| **Methods** | 122 |
+| **Methods** | 125 |
 | **Signals** | **11** — `WatchesChanged`, `FirmwareProgress`, `LockerChanged`, `LanguageProgress`, `ExtensionsChanged`, `ExtensionStateChanged`, `PluginsChanged`, `PermissionRequestsChanged`, `CalendarsChanged`, `ConfigChanged`, `TaskChanged` (reactive layer on top of the poll methods) |
 | **Properties** | **0** |
 | **Activation** | **not** D-Bus-activated — a systemd **user** service ([`packaging/stoandl.service`](../packaging/stoandl.service); also OpenRC via `packaging/stoandl.openrc`). There is no `dbus-1/services/*.service` activation file — a caller that finds the name unowned must start/`enable` the service itself. |
@@ -96,7 +96,7 @@ the public control API — callers never invoke it; BlueZ does.
 
 ### Type signatures
 
-Six types appear across the 123 methods and the signals:
+Six types appear across the 125 methods and the signals:
 
 | Kotlin | D-Bus sig | Plain language |
 |---|---|---|

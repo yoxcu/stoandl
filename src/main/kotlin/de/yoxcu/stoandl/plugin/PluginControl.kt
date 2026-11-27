@@ -83,16 +83,19 @@ fun kindOf(p: Plugin): PluginKind = when (p) {
  * such call is logged.
  *
  * [plugins] is the registry's instances (`JvmLibPebble.plugins()`): libpebble3's public listing only has
- * [PluginMetadata], which can't tell a pbw's plugin from a built-in or an extension's.
+ * [PluginMetadata], which can't tell a pbw's plugin from a built-in or an extension's. [appNames] is every locker
+ * entry's title by uuid, one locker read per call: a reply that names many apps reads it once.
  */
 internal class PluginControl(
     private val libPebble: () -> LibPebble?,
     private val plugins: () -> List<Plugin>,
     private val permissionDao: () -> LockerAppPermissionDao?,
-    private val appName: (Uuid) -> String?,
+    private val appNames: () -> Map<Uuid, String>,
     private val enabled: () -> Boolean,
 ) : HostPluginAccess {
     private val json = Json { encodeDefaults = false; explicitNulls = false }
+
+    private fun appName(app: Uuid): String? = appNames()[app]
 
     /** `uuid\tkind\tname\tdescription\tsources\tactions\tpreferredFor` per plugin (sources as `category/item`
      *  and actions as names, comma-separated; preferredFor the sources it is the user's choice for,
@@ -207,8 +210,9 @@ internal class PluginControl(
         val statuses = rows.filter { it.granted == null }.map { it.appUuid }.distinct()
             .associateWith { lp.appPermissionStatuses(it).first().orEmpty() }
         val defined = pluginDefinitions().mapValues { (_, d) -> d.label }
+        val names = appNames()
         pendingRequests(rows, statuses, running).map { r ->
-            (listOf(r.row.appUuid.toString(), (appName(r.row.appUuid) ?: r.row.appUuid.toString()).clean(), r.row.permission,
+            (listOf(r.row.appUuid.toString(), (names[r.row.appUuid] ?: r.row.appUuid.toString()).clean(), r.row.permission,
                 labelOf(r.row.permission, defined).clean(), r.row.requestedAtMs.toString(), r.running.toString(),
                 (r.row.seenAtMs != null).toString()) + declarationColumns(r.row)).joinToString("\t")
         }
@@ -252,15 +256,17 @@ internal class PluginControl(
      *  whether plugins are on or off. */
     fun dataUsage(days: Int): List<String> = runBlocking {
         val lp = libPebble() ?: return@runBlocking emptyList()
-        usageRecords(lp.appDataUsage(usageDays(days)).first().byApp(), appName)
+        usageRecords(lp.appDataUsage(usageDays(days)).first().byApp(), appNames()::get)
     }
 
     /** What apps had plugins do, newest first, only [app]'s if set:
-     *  `atMs\tappUuid\tappName\tpluginUuid\tpluginName\taction\targs\terror`. Kept while plugins are off. */
+     *  `atMs\tappUuid\tappName\tpluginUuid\tpluginName\taction\targs\terror`. Kept while plugins are off, and
+     *  so are the plugins' names (see [pluginNames]). */
     fun actionLog(app: Uuid?): List<String> = runBlocking {
         val lp = libPebble() ?: return@runBlocking emptyList()
-        val names = plugins().associate { it.pluginUuid to it.name }
-        actionLogRecords(lp.pluginActionLog(callerUuid = app).first(), appName) { names[it] }
+        val apps = appNames()
+        val names = pluginNames(plugins().map { it.metadata }, lp.nativePlugins().first(), apps)
+        actionLogRecords(lp.pluginActionLog(callerUuid = app).first(), apps::get, names::get)
     }
 
     /** What answers a read of [category]/[item]: [preferred] (a uuid) if it serves it, else libpebble3's
@@ -296,6 +302,14 @@ internal fun usageRecords(apps: List<AppDataUsageSummary>, appName: (Uuid) -> St
                 p.sentBytes.toString(), p.receivedBytes.toString(), p.mobileBytes.toString()).joinToString("\t")
         }
     }
+
+/**
+ * Each plugin's name for the action log, which outlives the plugin being on: the registry's [live] plugins
+ * (empty while plugins are off), else the [natives] (every built-in and extension plugin, disabled ones too), else
+ * the [locker] title (a pbw's plugin, on or off). A pbw since removed has none and shows its uuid.
+ */
+internal fun pluginNames(live: List<PluginMetadata>, natives: List<PluginMetadata>, locker: Map<Uuid, String>): Map<Uuid, String> =
+    locker + natives.associate { it.pluginUuid to it.name } + live.associate { it.pluginUuid to it.name }
 
 /** [rows] (newest first) as `PluginActionLog` records; an app or plugin with no name shows its uuid. */
 internal fun actionLogRecords(
