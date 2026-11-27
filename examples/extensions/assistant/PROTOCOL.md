@@ -175,7 +175,7 @@ All cards use `appName: "Claude"`.
 
 | Card | itemId (`ReplaceID` → uuid5) | title | body | actions | reply | extToken |
 |---|---|---|---|---|---|---|
-| **Anchor** "Ask Claude" | `assistant:anchor` (stable) | `Ask Claude` | `Reply to ask by voice or pick a question.` | `app` "Open app" (only if the watchapp is installed, i.e. always with the bundled .pbw) | label `Ask`, canned = `presets` | `anchor` |
+| **Anchor** "Ask Claude" | `assistant:anchor` (stable until dismissed, see Dismissed cards) | `Ask Claude` | `Reply to ask by voice or pick a question.` | `app` "Open app" (only if the watchapp is installed, i.e. always with the bundled .pbw) | label `Ask`, canned = `presets` | `anchor` |
 | **Answer**, page 1 | `assistant:<conv>:<turn>:1` | question cut to ≤ 64 B UTF-8 (`…` when cut) | page 1 | `more:2` "More (2/N)" when N > 1 | label `Reply`, canned = `followups` | `<conv>:<turn>` |
 | **Answer**, page k | `assistant:<conv>:<turn>:<k>` | same | page k | `more:<k+1>` "More (k+1/N)" when k < N | same | same |
 | **Error** | `assistant:<conv>:<turn>:err` | `Claude: <short>` (B8) | one-line hint (B8) | none | label `Reply`, canned = `["Retry"]` | `<conv>:<turn>` |
@@ -185,6 +185,7 @@ Rules:
 - **More.** `onAction(action="more:<k>")` posts page k as its own card. The stable itemIds mean pressing More twice doesn't duplicate.
 - **Vibration.** Page 1 and error cards use the default vibe. More pages and anchor re-sends use `vibe: "None"`.
 - **Anchor upkeep.** Send it on `OnInitialize` when the watch is connected, and on `onWatchConnected` when `state.json`'s `anchorSentAt` is missing or older than 20 h. Write `anchorSentAt` after the send. `Open app` calls `launchApp(APP_UUID)`.
+- **Dismissed cards.** The anchor and the speech card (C9) are re-sent under one id. With the watch setting *Sync Notification Dismissals* (PebbleOS 4.46+) the firmware drops an itemId re-sent after a dismiss, so `onDismiss` of one moves it to `<id>:<n>` (the n-th dismiss, kept in `state.json`'s `cardGen`), and its next send shows again. A dismissed anchor comes back at its next upkeep send, not at once.
 - **Origin.** A question from a notification (`onReply`) always answers as notification cards, even if the app is open.
 
 ### B6. History and state files
@@ -192,7 +193,7 @@ Rules:
 | File | Path | Mode | Content |
 |---|---|---|---|
 | history | `${XDG_STATE_HOME:-~/.local/state}/stoandl/assistant/history.json` | dir 0700, file 0600, written atomically (tmp + rename) | below |
-| state | same dir, `state.json` | 0600 | `{"anchorSentAt": <unix s>}` (always persisted, holds nothing sensitive) |
+| state | same dir, `state.json` | 0600 | `{"anchorSentAt": <unix s>, "cardGen": {"assistant:anchor": <n>, …}}` (always persisted, holds nothing sensitive) |
 
 These files are outside `~/.config/stoandl`, so `stoandl backup` never includes them.
 
@@ -407,7 +408,7 @@ is the shared format, sender and receiver contract.
 | Synthesis | `synthesize{text, language, format:"pebble-adpcm"}` per sentence, one call at a time; sentence N+1 is asked for while N is sent. `language` is `de` or `en` from `language` (German, Deutsch, de, de-AT … / English, en, en-GB …), else omitted. No answer in 30 s counts as `unavailable`, and `always` then reads nothing unasked until a later `synthesize` is answered (a stoandl without text to speech never answers). |
 | Warm-up | `speak=always`, the latest CAPS has speaker and not muted, and the daemon hasn't gone silent: HELLO, ASK and PRESET send `prepareSynthesize{language}`, so the daemon loads the voice while the user dictates and the answer is on its way, not on the first sentence. |
 | Stream | One `SpeakerPump` per reading, set to the SPK_DATA and SPK_RING of the latest HELLO: several blocks per message, paced to the watch's ring, END after the last sentence (a 1.1.0 app: one block per message, a 6 KB ring). The pump is told the reading's expected length (the audio of the sentences synthesised so far, plus the characters still to come at their measured ms per character, 65 before the first) and sets PLAY once the watch holds enough for the rest to arrive in time; the previous reading's link rate is its first guess. A synthesis error mid-way ends the stream with what was sent. One log line per reading: `speak: <Report>`. |
-| Errors | On SPEAK with nothing sent yet: `off` → card `Text to speech is off` / `Turn it on in stoandl: Settings → Voice.`; `busy` → `Text to speech is busy`; `unavailable: <why>` → `Text to speech unavailable` / `<why>`; then an ABORT, which clears the watch's `Speaking...`. Card itemId `assistant:speech` (`ReplaceID`), urgent. An unasked (`always`) reading fails silently, since text to speech is off by default. |
+| Errors | On SPEAK with nothing sent yet: `off` → card `Text to speech is off` / `Turn it on in stoandl: Settings → Voice.`; `busy` → `Text to speech is busy`; `unavailable: <why>` → `Text to speech unavailable` / `<why>`; then an ABORT, which clears the watch's `Speaking...`. Card itemId `assistant:speech` (`ReplaceID`; a new one after a dismiss, B5 Dismissed cards), urgent. An unasked (`always`) reading fails silently, since text to speech is off by default. |
 | Stop | ASK, PRESET, CANCEL, NEW_CONV, STOP_SPEAK, HELLO (a new app instance), BYE and a failed send stop the pump. If the app is still open, an ABORT follows when blocks went out, or when the reading was asked for (SPEAK) and no other reading replaced it, so the watch's `Speaking...` clears. |
 | Sleep | `keepAwake{why:"reading an answer aloud"}` to the end of the stream, renewed before each 60 s hold expires, 120 s at most. It starts with the first `synthesize` once the daemon has answered one before, otherwise with the first answered sentence, so a daemon that never answers holds off no suspend. |
 | Watch | Hold Down sets `Speaking...` at once; the receiver's on-change callback clears it when the stream ends, is aborted, stalls (35 s without a message) or is ignored (it began during dictation or under a modal window). |

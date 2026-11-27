@@ -3,8 +3,9 @@ package de.yoxcu.stoandl.calls
 import de.yoxcu.stoandl.contacts.ContactResolver
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.rebble.libpebblecommon.calls.SystemCallFilter
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -15,15 +16,18 @@ import kotlinx.coroutines.withTimeoutOrNull
  * a missed one still becomes a timeline pin.
  *
  * Outside Do Not Disturb every call rings. In it a call rings when an [allow] entry names it: an entry with
- * digits and phone punctuation only is a number, matched on its last digits ([ContactResolver.sameNumber]);
+ * digits and phone punctuation only is a number, matched on its last digits ([ContactResolver.sameNumber];
+ * a short number or caller, under nine digits, only on all of them);
  * any other entry is a contact's name, matched without case against the name [contacts] gives the number.
  * The whole answer is bounded by [timeoutMs]: a slow one lets the call ring, as a phone would rather ring
- * than swallow a call.
+ * than swallow a call. The contact lookup runs on [scope], since a file read doesn't stop for a cancel: the
+ * bound holds, and a lookup cut short still loads the index for the next call.
  */
 internal class DndCallFilter(
     private val isDnd: suspend () -> Boolean,
     private val allow: () -> List<String>,
     private val contacts: ContactResolver,
+    private val scope: CoroutineScope,
     private val timeoutMs: Long = CHECK_TIMEOUT_MS,
 ) : SystemCallFilter {
     private val log = KotlinLogging.logger {}
@@ -40,11 +44,12 @@ internal class DndCallFilter(
 
     private suspend fun listed(number: String): Boolean {
         val entries = allow().map { it.trim() }.filter { it.isNotEmpty() }
-        if (entries.any { isNumber(it) && ContactResolver.sameNumber(it, number) }) return true
+        if (entries.any { isNumber(it) && ContactResolver.sameNumber(it, number, shortIsSuffix = false) }) return true
         val names = entries.filterNot(::isNumber)
         if (names.isEmpty()) return false
         // The first lookup can read every vCard.
-        val name = runInterruptible(Dispatchers.IO) { contacts.resolve(number) }?.trim() ?: return false
+        val lookup = scope.async(Dispatchers.IO) { runCatching { contacts.resolve(number) }.getOrNull() }
+        val name = lookup.await()?.trim() ?: return false
         return names.any { it.equals(name, ignoreCase = true) }
     }
 

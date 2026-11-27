@@ -17,7 +17,7 @@ import kotlin.test.assertTrue
 class HostDndReaderTest {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
-    private class Backend(val read: () -> Boolean?) : HostDndBackend {
+    private class Backend(override val fallback: Boolean = false, val read: () -> Boolean?) : HostDndBackend {
         val reads = AtomicInteger()
         var closed = false
         override val name = "test"
@@ -52,6 +52,28 @@ class HostDndReaderTest {
         assertFalse(reader.isOn())
         assertEquals(2, made.size)
         assertTrue(made[0].closed, "the old backend is closed")
+    }
+
+    @Test
+    fun `a fallback picked while the preferred server was down gives way to it`() = runBlocking {
+        // Plasma at boot: plasmashell isn't on the bus yet, so detection lands on GNOME's key ("off").
+        var now = 0L
+        var kdeUp = false
+        val gnome = mutableListOf<Backend>()
+        val reader = HostDndReader(scope, detect = {
+            if (kdeUp) Backend { true } else Backend(fallback = true) { false }.also { gnome += it }
+        }, now = { now })
+        assertFalse(reader.isOn())
+        kdeUp = true
+        now = 30_000
+        assertFalse(reader.isOn(), "no detection within the minute")
+        assertEquals(1, gnome.size)
+        now = 61_000
+        assertTrue(reader.isOn(), "the KDE server answers once it is up")
+        assertTrue(gnome[0].closed, "the fallback is closed")
+        now = 200_000
+        assertTrue(reader.isOn())
+        assertEquals(1, gnome.size, "a preferred backend that answers is kept")
     }
 
     @Test

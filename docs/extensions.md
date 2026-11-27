@@ -243,6 +243,8 @@ remembers a dismissed item: a `notify` re-sent with the same stable `itemId` aft
 wrist, or through `closeNotification`) is dropped, not shown again. That suits an id per message (the Matrix
 extension's `ReplaceID` is the event id, so a replayed or late-decrypted event stays dismissed); an extension
 that folds follow-ups into one item must send what comes after a dismiss under a new id, or it never shows.
+The assistant's standing "Ask Claude" card and its speech card are such items: `onDismiss` moves each to its
+next id (`<id>:<n>`, kept in its `state.json`).
 
 While this device is in Do Not Disturb, an extension's notification is marked silent like a desktop one (unless
 `urgent`): the watch's Respect Phone Do Not Disturb delivers it quietly, `notification.respect_dnd` drops it on

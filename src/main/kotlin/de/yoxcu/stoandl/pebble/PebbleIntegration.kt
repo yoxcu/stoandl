@@ -660,7 +660,7 @@ class PebbleIntegration(
             // Backs MissedCallSyncer with our ModemManager-fed log so missed calls become timeline pins.
             callLog = { missedCallLog },
             // Which calls ring through Do Not Disturb (call.dnd_allow), asked only while the watch respects it.
-            callFilter = { DndCallFilter(hostDnd::isOn, { configStore.current().callDndAllow }, contactResolver) },
+            callFilter = { DndCallFilter(hostDnd::isOn, { configStore.current().callDndAllow }, contactResolver, scope) },
             // Serve notification pictures from our store (the watch pulls them over the imaging endpoint).
             notificationImages = { notificationImages },
             // GeoClue2 for watchapps' navigator.geolocation (PKJS) and location-aware sports/GPS apps. The

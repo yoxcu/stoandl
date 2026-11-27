@@ -23,6 +23,7 @@ func main() {
 	ext.OnWatchConnected = a.onWatchConnected
 	ext.OnActionToken = func(itemID, tok, action string) { go a.onAction(itemID, tok, action) }
 	ext.OnReplyToken = func(itemID, tok, text string) { go a.onReply(itemID, tok, text) }
+	ext.OnDismiss = a.onDismiss
 	ext.OnAppMessage = func(uuid string, _ int, data map[string]any) { a.onAppMessage(uuid, data) }
 	ext.Run("assistant", []string{"notify", "appmessage"}, []string{"api.anthropic.com:443"}, nil)
 }

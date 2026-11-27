@@ -810,11 +810,12 @@ call, off when it can't be read within half a second) ([TESTING §5.83](../TESTI
   extensions alike; urgent ones, such as alarms, never). A Time 2 or Round 2 on PebbleOS 4.44 or later with
   *Respect Phone Do Not Disturb* on (`notifRespectPhoneSilence`, Watch settings) puts them into its history
   without popup, vibration or backlight. Watches that take no watch settings (Pebble Time, Time Steel) have
-  `notification.respect_dnd` instead, which drops them. `dnd.sync`, which mirrors Do Not Disturb into the
+  `notification.respect_dnd` instead, which drops them. A watch that takes watch settings but runs firmware
+  below 4.44 has neither switch: libpebble3 picks by whether the watch takes watch settings, not by version. `dnd.sync`, which mirrors Do Not Disturb into the
   watch's manual Quiet Time, is independent of both.
-- **Calls that ring:** with either switch on, a call during Do Not Disturb stays off the watch unless
+- **Calls that ring:** with the watch's switch on, a call during Do Not Disturb stays off the watch unless
   `call.dnd_allow` (Settings → Notifications → Calls → *Ring during Do Not Disturb*) names its number or
-  contact; a missed call still becomes a timeline pin.
+  contact (a number under nine digits only exactly); a missed call still becomes a timeline pin.
 - **Answer on speaker** (`call.answer_on_speaker`): a call answered on the watch moves to the loudspeaker
   through callaudiod (GNOME Calls, Plasma Dialer), unless a headset or Bluetooth audio is in use.
 

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -264,9 +265,26 @@ func writeFileAtomic(path string, b []byte) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// appState is state.json: when the anchor card was last sent.
+// appState is state.json: when the anchor card was last sent, and how often each re-sent card moved to a
+// new id after a dismiss (cardID).
 type appState struct {
-	AnchorSentAt int64 `json:"anchorSentAt,omitempty"`
+	AnchorSentAt int64          `json:"anchorSentAt,omitempty"`
+	CardGen      map[string]int `json:"cardGen,omitempty"`
+}
+
+// cardID is the ReplaceID a re-sent card (anchorItem, speechCardID) goes out under: its own until a
+// dismiss, then `<id>:<n>` for the n-th dismiss. Any other id is returned as it is.
+func (s appState) cardID(base string) string {
+	if n := s.CardGen[base]; n > 0 {
+		return base + ":" + strconv.Itoa(n)
+	}
+	return base
+}
+
+// clone copies s for a save outside the lock.
+func (s appState) clone() appState {
+	s.CardGen = maps.Clone(s.CardGen)
+	return s
 }
 
 func loadState(path string) appState {

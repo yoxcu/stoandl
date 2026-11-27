@@ -112,9 +112,11 @@ alerts.scan_failed = true
 call.dialer_apps = calls
 # Callers that still ring the watch while this device is in Do Not Disturb, comma-separated: numbers
 # (matched on their last digits, so +49… and 0… both work) or contact names (from the vCard files
-# below, any case). Applies only while the watch respects Do Not Disturb: its Respect Phone Do Not
-# Disturb setting (watch.notifRespectPhoneSilence, PebbleOS 4.44+) or, on watches that take no settings,
-# notification.respect_dnd. Other calls then stay off the watch; missed calls still reach the timeline.
+# below, any case); a number under nine digits matches only itself. Applies only while the watch
+# respects Do Not Disturb: on a watch that takes settings its Respect Phone Do Not Disturb setting
+# (watch.notifRespectPhoneSilence, PebbleOS 4.44+; older firmware has none), on watches that take no
+# settings notification.respect_dnd. Other calls then stay off the watch; missed calls still reach the
+# timeline.
 # Empty by default. Local only.
 call.dnd_allow =
 # Move a call answered on the watch to the loudspeaker, unless a headset or Bluetooth audio is in use
@@ -469,9 +471,10 @@ power.quiet_time_link_off = false
 dnd.sync = off
 # Respect this device's Do Not Disturb on watches that take no settings from stoandl (Pebble Time, Time
 # Steel, other classic models): while it is on, their notifications are dropped (urgent ones still go out)
-# and calls don't ring unless call.dnd_allow lists them. Newer watches have their own switch, the watch
-# setting Respect Phone Do Not Disturb (watch.notifRespectPhoneSilence, PebbleOS 4.44+), which delivers
-# such notifications quietly instead; on a fresh install libpebble3 copies this key into it once.
+# and calls don't ring unless call.dnd_allow lists them. A watch that takes settings ignores this key: it
+# has its own switch, the watch setting Respect Phone Do Not Disturb (watch.notifRespectPhoneSilence),
+# which delivers such notifications quietly instead but needs PebbleOS 4.44+ (on older firmware such a
+# watch has neither); on a fresh install libpebble3 copies this key into it once.
 # Independent of dnd.sync. Local only.
 notification.respect_dnd = false
 

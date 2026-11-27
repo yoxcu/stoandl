@@ -41,6 +41,10 @@ interface HostDndBackend {
     /** Human-readable backend name for logging (e.g. "GNOME", "KDE/Plasma"). */
     val name: String
 
+    /** Picked only because no preferred backend answered: GNOME's GSettings key reads wherever its schema
+     *  is installed, Plasma included, so a session whose KDE server wasn't up yet lands on it too. */
+    val fallback: Boolean get() = false
+
     /** Current host DND state, or null if it can't be read (backend not actually present). */
     fun current(): Boolean?
 
@@ -81,7 +85,9 @@ fun detectHostDnd(scope: CoroutineScope): HostDndBackend? {
  * Every read is bounded by [timeoutMs] and counts as off when slower, unreadable or with no backend, so a
  * hung notification server can't hold a notification or a call. A read that finds no state detects the
  * backend again, at most once per [redetectMs] (the session's notification server restarted, or wasn't up
- * yet when the first read came). One read runs at a time; a question asked meanwhile waits for it.
+ * yet when the first read came). A [HostDndBackend.fallback] backend is replaced the same way even while it
+ * answers, so a Plasma session read before its notification server was up doesn't stay on GNOME's key. One
+ * read runs at a time; a question asked meanwhile waits for it.
  */
 internal class HostDndReader(
     private val scope: CoroutineScope,
@@ -104,9 +110,9 @@ internal class HostDndReader(
     }
 
     private fun readNow(): Boolean = try {
-        val b = backend
-        val state = b?.current()
-        if (state != null) state else redetect(b)?.current() == true
+        if (backend?.fallback == true && redetectDue()) redetect()
+        val state = backend?.current()
+        if (state != null) state else if (redetectDue()) redetect()?.current() == true else false
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -114,16 +120,22 @@ internal class HostDndReader(
         false
     }
 
-    /** A fresh backend once [redetectMs] passed since the last detection, else null. */
-    private fun redetect(old: HostDndBackend?): HostDndBackend? {
-        val t = now()
-        detectedAtMs?.let { if (t - it < redetectMs) return null }
-        detectedAtMs = t
+    /** No detection yet, or [redetectMs] passed since the last one. */
+    private fun redetectDue(): Boolean = detectedAtMs?.let { now() - it >= redetectMs } ?: true
+
+    /** Close the backend in use and detect again: the fresh one, or null when none answers. */
+    private fun redetect(): HostDndBackend? {
+        val first = detectedAtMs == null
+        detectedAtMs = now()
+        val old = backend
         old?.close()
         backend = null
         val found = detect(scope)
         backend = found
-        log.debug { "Do Not Disturb reader: ${found?.name ?: "no backend on this session"}" }
+        // A fallback is detected again every minute it is asked: say only what changed.
+        if (first || found?.name != old?.name) {
+            log.debug { "Do Not Disturb reader: ${found?.name ?: "no backend on this session"}" }
+        }
         return found
     }
 
@@ -141,6 +153,7 @@ private const val GNOME_KEY = "show-banners"
 /** DND via the inverted `org.gnome.desktop.notifications show-banners` GSettings key. */
 class GnomeDndBackend(private val scope: CoroutineScope) : HostDndBackend {
     override val name = "GNOME"
+    override val fallback = true
     @Volatile private var monitor: Process? = null
 
     // show-banners=false means DND is on (banners hidden).

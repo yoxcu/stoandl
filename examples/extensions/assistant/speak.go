@@ -167,7 +167,7 @@ func (a *assistant) speakTurn(conv uint32, turn int) {
 	a.mu.Unlock()
 	switch {
 	case a.cfg.Speak == speakOff:
-		a.ext.Notify(speechCard("Reading aloud is off", "Turn it on in stoandl: Extensions → assistant."))
+		a.notify(speechCard("Reading aloud is off", "Turn it on in stoandl: Extensions → assistant."))
 	case strings.TrimSpace(text) == "":
 		a.ext.Logf("speak: %s:%d is no longer in the history", convID(conv), turn)
 	default:
@@ -278,7 +278,7 @@ func (a *assistant) speak(s *speech, text string, explicit bool) {
 		if r.err != "" {
 			a.ext.Logf("speak: %s", r.err)
 			if explicit && !pump.Sent() {
-				a.ext.Notify(speechErrorCard(r.err))
+				a.notify(speechErrorCard(r.err))
 			}
 			break
 		}

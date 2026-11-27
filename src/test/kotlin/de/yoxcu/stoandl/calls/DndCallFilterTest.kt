@@ -1,10 +1,16 @@
 package de.yoxcu.stoandl.calls
 
 import de.yoxcu.stoandl.contacts.ContactResolver
+import de.yoxcu.stoandl.dnd.HostDndBackend
+import de.yoxcu.stoandl.dnd.HostDndReader
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertFalse
@@ -15,12 +21,17 @@ import kotlin.test.assertTrue
 class DndCallFilterTest {
     private val dir: File = Files.createTempDirectory("vcards").toFile()
     private val contacts = ContactResolver { listOf(dir.path) }
+    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     @AfterTest
     fun cleanUp() { dir.deleteRecursively() }
 
-    private fun filter(dnd: suspend () -> Boolean, vararg allow: String, timeoutMs: Long = 500) =
-        DndCallFilter(dnd, { allow.toList() }, contacts, timeoutMs)
+    private fun filter(
+        dnd: suspend () -> Boolean,
+        vararg allow: String,
+        timeoutMs: Long = 500,
+        contacts: ContactResolver = this.contacts,
+    ) = DndCallFilter(dnd, { allow.toList() }, contacts, scope, timeoutMs)
 
     @Test
     fun `outside Do Not Disturb every call rings`() = runBlocking {
@@ -41,6 +52,15 @@ class DndCallFilterTest {
     }
 
     @Test
+    fun `a short number matches only all of its digits`() = runBlocking {
+        val f = filter({ true }, "+49 170 1234567", "4567")
+        assertFalse(f.allowsCall("567"), "a short caller isn't any listed number ending in it")
+        assertFalse(f.allowsCall("+49 170 9994567"), "a short entry isn't every caller ending in it")
+        assertTrue(f.allowsCall("4567"))
+        assertTrue(f.allowsCall("45-67"))
+    }
+
+    @Test
     fun `a listed name matches the caller's contact, any case`() = runBlocking {
         File(dir, "alice.vcf").writeText("BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Alice Example\r\nTEL:0170 1234567\r\nEND:VCARD\r\n")
         val f = filter({ true }, "alice example")
@@ -51,8 +71,15 @@ class DndCallFilterTest {
 
     @Test
     fun `an unreadable Do Not Disturb lets the call ring`() = runBlocking {
-        // HostDndReader answers false when it can't tell.
-        assertTrue(filter({ false }).allowsCall("+49 170 9999999"))
+        val failing = object : HostDndBackend {
+            override val name = "test"
+            override fun current(): Boolean = throw IllegalStateException("notification server gone")
+            override fun observe(onChange: (Boolean) -> Unit) = Unit
+            override fun set(dnd: Boolean) = Unit
+            override fun close() = Unit
+        }
+        val reader = HostDndReader(scope, detect = { failing })
+        assertTrue(filter(reader::isOn).allowsCall("+49 170 9999999"))
     }
 
     @Test
@@ -60,5 +87,22 @@ class DndCallFilterTest {
         val started = System.nanoTime()
         assertTrue(filter({ delay(10_000); true }, timeoutMs = 100).allowsCall("+49 170 9999999"))
         assertTrue((System.nanoTime() - started) / 1_000_000 < 2_000)
+    }
+
+    @Test
+    fun `a contact lookup that won't stop still lets the call ring in time`() = runBlocking {
+        // A vCard read blocked in the kernel ignores an interrupt; so does this one.
+        val release = CountDownLatch(1)
+        val stuck = ContactResolver {
+            while (true) try { release.await(); break } catch (_: InterruptedException) {}
+            listOf(dir.path)
+        }
+        try {
+            val started = System.nanoTime()
+            assertTrue(filter({ true }, "Alice", timeoutMs = 200, contacts = stuck).allowsCall("+49 170 1234567"))
+            assertTrue((System.nanoTime() - started) / 1_000_000 < 2_000, "answered within the bound")
+        } finally {
+            release.countDown()
+        }
     }
 }

@@ -101,11 +101,14 @@ class ContactResolver(
          * [a] and [b] are the same phone number: their digits agree on the last [SUFFIX_LEN] (all of the
          * shorter one's, when it has fewer), so `+49 170 1234567` and `01701234567` match: the country code
          * against the trunk 0. Spaces, dashes and brackets don't count; a number without digits matches none.
+         * With [shortIsSuffix] false a number shorter than [SUFFIX_LEN] digits matches only the same digits,
+         * for a list that lets a caller through (`567` mustn't stand for every number ending in it).
          */
-        fun sameNumber(a: String, b: String): Boolean {
+        fun sameNumber(a: String, b: String, shortIsSuffix: Boolean = true): Boolean {
             val x = normalize(a)
             val y = normalize(b)
             if (x.isEmpty() || y.isEmpty()) return false
+            if (!shortIsSuffix && minOf(x.length, y.length) < SUFFIX_LEN) return x == y
             return x.endsWith(y.takeLast(SUFFIX_LEN)) || y.endsWith(x.takeLast(SUFFIX_LEN))
         }
 

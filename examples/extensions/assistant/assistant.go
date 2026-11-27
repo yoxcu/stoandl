@@ -146,9 +146,47 @@ func (a *assistant) sendAnchor() {
 	a.mu.Lock()
 	silent := a.state.AnchorSentAt != 0
 	a.state.AnchorSentAt = a.now().Unix()
-	st := a.state
+	st := a.state.clone()
 	a.mu.Unlock()
-	a.ext.Notify(anchorCard(a.cfg.Presets, a.withApp, silent))
+	a.notify(anchorCard(a.cfg.Presets, a.withApp, silent))
+	a.saveState(st)
+}
+
+// rotatedCards are the cards re-sent under one ReplaceID. With the watch's Sync Notification Dismissals
+// (PebbleOS 4.46+) the firmware drops an itemId re-sent after the user dismissed it, so a dismissed one
+// moves to its next id (appState.cardID), and its next send shows again.
+var rotatedCards = []string{anchorItem, speechCardID}
+
+// notify sends n under its card's current id.
+func (a *assistant) notify(n Notification) {
+	a.mu.Lock()
+	n.ReplaceID = a.state.cardID(n.ReplaceID)
+	a.mu.Unlock()
+	a.ext.Notify(n)
+}
+
+// onDismiss moves a dismissed rotated card to its next id. The anchor comes back at its next send
+// (anchor upkeep), not at once: the user just put it away.
+func (a *assistant) onDismiss(itemID string) {
+	a.mu.Lock()
+	moved := false
+	for _, base := range rotatedCards {
+		if strings.EqualFold(uuid5(replaceIDNamespace, a.state.cardID(base)), itemID) {
+			if a.state.CardGen == nil {
+				a.state.CardGen = map[string]int{}
+			}
+			a.state.CardGen[base]++
+			moved = true
+		}
+	}
+	st := a.state.clone()
+	a.mu.Unlock()
+	if moved {
+		a.saveState(st)
+	}
+}
+
+func (a *assistant) saveState(st appState) {
 	if err := saveState(a.statePath, st); err != nil {
 		a.ext.Logf("state: save failed: %v", err)
 	}
