@@ -88,8 +88,9 @@ class DismissalSyncTest {
         assertTrue(retracted.isEmpty())
     }
 
-    /** F38: a plugin's showNotification goes straight into libpebble3's notification table, with no route: a
-     *  wrist Dismiss of it must clear it on the watch and close nothing on the desktop. */
+    /** F38: a plugin's showNotification goes straight into libpebble3's notification table, with no route, and
+     *  carries the Dismiss the fork adds to every plugin notification: a wrist Dismiss of it must clear it on the
+     *  watch and close nothing on the desktop. */
     @Test
     fun `a wrist dismiss of a plugin's notification closes nothing on the desktop`() = runBlocking {
         val dismissed = mutableListOf<Pair<Uuid, String?>>()
