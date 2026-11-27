@@ -6,10 +6,14 @@ import de.yoxcu.stoandl.util.LOOPBACK_V4
 import de.yoxcu.stoandl.util.decodeDataUri
 import de.yoxcu.stoandl.util.loopbackOrigin
 import io.github.oshai.kotlinlogging.KotlinLogging
+import io.rebble.libpebblecommon.js.XhrHop
+import io.rebble.libpebblecommon.js.nextRedirectHop
+import io.rebble.libpebblecommon.plugin.PluginNetworkPolicy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import java.net.InetSocketAddress
 import java.net.URI
 import java.net.URLDecoder
@@ -26,6 +30,25 @@ private val log = KotlinLogging.logger {}
 
 /** Largest page→script message read. */
 private const val MAX_CALL_BYTES = 1 shl 20
+
+/** Redirects followed on the way to a page, as libpebble3's XHR (and a browser). */
+private const val MAX_REDIRECTS = 20
+
+/**
+ * What an app's settings page may load and connect to, fixed when it opens (upstream fixes it per WebView):
+ * [mayLoad] checks the page's own URL and each redirect on the way to it, like the app's own requests (a
+ * refusal asks for the permission); [domains] are the hosts the page may then reach in the browser, each with
+ * its subdomains, or null for any (plugins off, or an app allowed every host): no Content-Security-Policy.
+ * [appName] names the app in the refusal page.
+ */
+class ConfigPagePolicy(
+    val appName: String,
+    val domains: List<String>?,
+    val mayLoad: suspend (String) -> Boolean,
+)
+
+/** [url] is a host the app's settings page may not load. */
+private class ConfigPageBlocked(val url: String) : Exception("not allowed to load $url")
 
 /**
  * Serves PKJS config pages to an ordinary browser and carries Save back to the app.
@@ -48,19 +71,28 @@ class ConfigPageServer(private val scope: CoroutineScope, private val ttlMs: Lon
         val expiry: Job,
         /** A settings page that talks to the app's scripts (plugins on), or null. */
         val bridge: ConfigPageBridge?,
+        val policy: ConfigPagePolicy?,
     )
 
     private val sessions = ConcurrentHashMap<String, Session>()
     private var server: HttpServer? = null
     private val random = SecureRandom()
+    // Redirects are followed by hand, each checked against the page's policy (fetchPage).
     private val http: HttpClient by lazy {
-        HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).connectTimeout(Duration.ofSeconds(15)).build()
+        HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(15)).build()
     }
 
     /** Serve [sourceUrl] (the app's `data:` or `http(s):` config URL) for [app] and return the local URL
-     *  to open. [onClose] gets the settings the page returned, or "" if it closed without any. */
+     *  to open. [onClose] gets the settings the page returned, or "" if it closed without any. Without a
+     *  [policy] the page loads from anywhere and may connect anywhere. */
     @Synchronized
-    fun open(app: String, sourceUrl: String, bridge: ConfigPageBridge? = null, onClose: (String) -> Unit): String {
+    fun open(
+        app: String,
+        sourceUrl: String,
+        bridge: ConfigPageBridge? = null,
+        policy: ConfigPagePolicy? = null,
+        onClose: (String) -> Unit,
+    ): String {
         sessions.entries.filter { it.value.app == app }.forEach { end(it.key) }
         val port = (server ?: startServer()).address.port
         val token = HexFormat.of().formatHex(ByteArray(16).also(random::nextBytes))
@@ -68,7 +100,7 @@ class ConfigPageServer(private val scope: CoroutineScope, private val ttlMs: Lon
             delay(ttlMs)
             if (end(token) != null) log.info { "Config page for $app expired unsaved" }
         }
-        sessions[token] = Session(app, sourceUrl, onClose, expiry, bridge?.takeUnless { it.isEmpty })
+        sessions[token] = Session(app, sourceUrl, onClose, expiry, bridge?.takeUnless { it.isEmpty }, policy)
         val base = "${loopbackOrigin(port)}/$token/"
         return localPageUrl(base, sourceUrl, closeUrl(base))
     }
@@ -118,14 +150,24 @@ class ConfigPageServer(private val scope: CoroutineScope, private val ttlMs: Lon
         if (parts.drop(1) == listOf("events") && bridge != null) return streamEvents(exchange, bridge)
         when (parts.drop(1)) {
             emptyList<String>() -> {
+                val policy = session.policy
                 val page = try {
-                    fetchPage(session.sourceUrl)
+                    fetchPage(session.sourceUrl, policy)
+                } catch (e: ConfigPageBlocked) {
+                    // libpebble3 recorded the request, so the user is asked.
+                    log.info { "Config page for ${session.app}: not allowed to load ${describeConfigUrl(e.url)}" }
+                    return exchange.reply(403, configPageBlockedText(policy?.appName ?: session.app, e.url))
                 } catch (e: Exception) {
                     log.warn { "Config page for ${session.app}: can't load ${describeConfigUrl(session.sourceUrl)}: ${e.message}" }
                     return exchange.reply(502, "Couldn't load the settings page: ${e.message}")
                 }
                 val base = "${loopbackOrigin(exchange.localAddress.port)}/$token/"
-                exchange.reply(200, rewriteConfigPage(page, session.sourceUrl, closeUrl(base), bridge?.let { configPageShim(base) }), html = true)
+                val domains = policy?.domains
+                val scripts = (if (domains != null) CONFIG_PAGE_LOCKDOWN else "") + bridge?.let { configPageShim(base) }.orEmpty()
+                exchange.reply(
+                    200, rewriteConfigPage(page, session.sourceUrl, closeUrl(base), scripts.ifEmpty { null }),
+                    html = true, csp = domains?.let(::configPageCsp),
+                )
             }
             listOf("close") -> {
                 val ended = end(token) ?: return exchange.reply(404, "This settings page has already closed.")
@@ -138,17 +180,24 @@ class ConfigPageServer(private val scope: CoroutineScope, private val ttlMs: Lon
         }
     }
 
-    private fun fetchPage(sourceUrl: String): String =
-        if (sourceUrl.startsWith("data:")) {
-            decodeDataUrl(sourceUrl)
-        } else {
+    /** The page's HTML: a `data:` URL decoded, or fetched, each hop on the way checked against [policy]. */
+    private fun fetchPage(sourceUrl: String, policy: ConfigPagePolicy?): String {
+        if (sourceUrl.startsWith("data:")) return decodeDataUrl(sourceUrl)
+        var hop = XhrHop(URI(sourceUrl.substringBefore('#')), "GET", null)
+        repeat(MAX_REDIRECTS + 1) {
+            val url = hop.uri.toString()
+            if (policy != null && !runBlocking { policy.mayLoad(url) }) throw ConfigPageBlocked(url)
             val response = http.send(
-                HttpRequest.newBuilder(URI(sourceUrl.substringBefore('#'))).timeout(Duration.ofSeconds(30)).build(),
+                HttpRequest.newBuilder(hop.uri).timeout(Duration.ofSeconds(30)).build(),
                 HttpResponse.BodyHandlers.ofString(),
             )
-            check(response.statusCode() in 200..299) { "HTTP ${response.statusCode()}" }
-            response.body()
+            hop = nextRedirectHop(hop, response.statusCode(), response.headers().firstValue("Location").orElse(null)) ?: run {
+                check(response.statusCode() in 200..299) { "HTTP ${response.statusCode()}" }
+                return response.body()
+            }
         }
+        error("more than $MAX_REDIRECTS redirects")
+    }
 
     /** Server-sent events for a page's `ready`/`message` until the page goes away or the session ends. */
     private fun streamEvents(exchange: HttpExchange, bridge: ConfigPageBridge) {
@@ -180,12 +229,13 @@ class ConfigPageServer(private val scope: CoroutineScope, private val ttlMs: Lon
         responseBody.write(bytes)
     }
 
-    private fun HttpExchange.reply(status: Int, body: String, html: Boolean = false) {
+    private fun HttpExchange.reply(status: Int, body: String, html: Boolean = false, csp: String? = null) {
         val text = if (html) body else "<!doctype html><meta charset=\"utf-8\"><title>stoandl</title>" +
             "<body style=\"font-family:sans-serif;padding:2em\">${body.replace("&", "&amp;").replace("<", "&lt;")}</body>"
         val bytes = text.toByteArray(Charsets.UTF_8)
         responseHeaders.add("Content-Type", "text/html; charset=utf-8")
         responseHeaders.add("Cache-Control", "no-store")
+        csp?.let { responseHeaders.add("Content-Security-Policy", it) }
         sendResponseHeaders(status, bytes.size.toLong())
         responseBody.write(bytes)
     }
@@ -208,13 +258,13 @@ internal fun localPageUrl(base: String, sourceUrl: String, closeUrl: String): St
 }
 
 /** Point the page's close target at [closeUrl]. `pebblejs://close#` carries settings; a bare
- *  `pebblejs://close` is Cancel. The page also gets [autoCloseScript] first in its `<head>`, and
- *  http(s) pages a `<base>` so relative resources resolve against their real origin (`data:` pages
- *  inline everything). */
-internal fun rewriteConfigPage(page: String, sourceUrl: String, closeUrl: String, shim: String? = null): String {
+ *  `pebblejs://close` is Cancel. The page also gets [scripts] (the lockdown, the Pebble API shim) and
+ *  [autoCloseScript] first in its `<head>`, and http(s) pages a `<base>` so relative resources resolve
+ *  against their real origin (`data:` pages inline everything). */
+internal fun rewriteConfigPage(page: String, sourceUrl: String, closeUrl: String, scripts: String? = null): String {
     val rewritten = page.replace("pebblejs://close#", closeUrl).replace("pebblejs://close", closeUrl)
-    // The Pebble API shim must run before any of the page's own scripts.
-    var headStart = shim.orEmpty() + autoCloseScript(closeUrl)
+    // These must run before any of the page's own scripts.
+    var headStart = scripts.orEmpty() + autoCloseScript(closeUrl)
     if (!sourceUrl.startsWith("data:"))
         headStart += "<base href=\"${sourceUrl.substringBefore('#').substringBefore('?').substringBeforeLast('/')}/\">"
     val head = Regex("<head[^>]*>", RegexOption.IGNORE_CASE).find(rewritten)
@@ -241,6 +291,43 @@ navigation.addEventListener("navigate", function (e) {
   }, function () { location.href = u; });
 });
 })();</script>"""
+
+/**
+ * The Content-Security-Policy of a settings page that may reach only [domains] (each with its subdomains),
+ * as upstream's Android WebView sets it: pages keep their inline scripts and `data:`/`blob:` resources, and
+ * fetches, `WebSocket`s, frames, form posts and everything else they load go to those hosts only. `'self'`
+ * is the page server's loopback origin (the Pebble API calls, its event stream, Save). Workers and plugins
+ * are refused outright: a worker from a granted host would bring its own policy. No domains: `'self'` only.
+ */
+internal fun configPageCsp(domains: List<String>): String {
+    val hosts = domains.filter { HOSTNAME.matches(it) }
+    val sources = (listOf("'self'") + hosts.flatMap { d ->
+        listOf("https", "wss", "http", "ws").flatMap { scheme -> listOf("$scheme://$d", "$scheme://*.$d") }
+    }).joinToString(" ")
+    return "default-src $sources 'unsafe-inline' 'unsafe-eval' data: blob:; worker-src 'none'; object-src 'none'; " +
+        "form-action $sources"
+}
+
+/** A granted domain as it may stand in a policy (anything else could add a directive). */
+private val HOSTNAME = Regex("[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*")
+
+/** WebRTC reaches the network past any Content-Security-Policy: a page limited to its granted hosts goes
+ *  without it, as on upstream's iOS. Runs before the page's own scripts. A same-origin frame still hands out
+ *  a fresh copy (upstream's Android guard rebuilds every frame for that), so this keeps honest pages
+ *  honest rather than stopping a hostile one; a `WebSocket` there is still bound by the policy. */
+internal const val CONFIG_PAGE_LOCKDOWN = "<script>['RTCPeerConnection', 'webkitRTCPeerConnection'].forEach(function (k) {" +
+    " try { Object.defineProperty(window, k, { value: undefined, writable: false, configurable: false }); }" +
+    " catch (e) { try { delete window[k]; } catch (e2) {} } });</script>"
+
+/** The refusal page for a settings page that may not load [url]: what to allow, and where. */
+internal fun configPageBlockedText(appName: String, url: String): String {
+    val host = runCatching { URI(url).host }.getOrNull() ?: url
+    val permission = PluginNetworkPolicy.permissionFor(url) ?: "Internet/$host"
+    val app = if (appName.any { it.isWhitespace() || it == '\'' }) "\"$appName\"" else appName
+    return "$appName may not load $host for its settings page. Allow it in the prompt on the watch or the desktop, " +
+        "in the GUI (Apps & Faces → $appName → Permissions), or with: stoandl perms allow $app $permission — " +
+        "then open the settings again."
+}
 
 /** The body of a `data:` URL as text (the page's HTML): see [decodeDataUri]. */
 internal fun decodeDataUrl(url: String): String = decodeDataUri(url).bytes.toString(Charsets.UTF_8)

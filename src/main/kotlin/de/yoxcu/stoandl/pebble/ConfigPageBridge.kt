@@ -111,7 +111,9 @@ class ConfigPageBridge(private val scripts: Map<String, ConfigScript>, private v
 /**
  * The page-side `Pebble` API for a browser, injected first into the page's `<head>`: upstream's config page
  * shim, with the native bridge replaced by `fetch` to [base]`call` and an `EventSource` on [base]`events`.
- * [base] is absolute: a proxied page carries a `<base>` pointing at its real origin.
+ * [base] is absolute: a proxied page carries a `<base>` pointing at its real origin. `Pebble.openUrl` needs
+ * no daemon: it shows the whole http(s) URL in a `confirm`, opens it in a new tab and resolves whether one
+ * opened (false when declined or the browser blocked the popup).
  */
 internal fun configPageShim(base: String): String = """<script>(function (global) {
   var BASE = ${kotlinx.serialization.json.JsonPrimitive(base)};
@@ -137,6 +139,18 @@ internal fun configPageShim(base: String): String = """<script>(function (global
   global.Pebble.targets = function () { return call('targets'); };
   global.Pebble.webSignIn = function () { return Promise.reject(new Error('web sign-in is not available in stoandl')); };
   global.Pebble.readyTargets = function () { return readyTargets.slice(); };
+  global.Pebble.openUrl = function (url) {
+    var u = null;
+    try { u = new URL(String(url), document.baseURI); } catch (e) {}
+    if (!u || (u.protocol !== 'http:' && u.protocol !== 'https:')) return Promise.reject(new Error('openUrl needs an http(s) URL'));
+    if (!global.confirm('Open ' + u.href + '?')) return Promise.resolve(false);
+    // With noopener window.open always returns null, so a blocked popup couldn't be told apart: the opener is cut by hand.
+    var w = global.open('', '_blank');
+    if (!w) return Promise.resolve(false);
+    try { w.opener = null; } catch (e) {}
+    w.location.href = u.href;
+    return Promise.resolve(true);
+  };
   global.Pebble.addEventListener = function (type, callback) {
     if (!listeners[type] || typeof callback !== 'function') return;
     listeners[type].push(callback);

@@ -1,5 +1,6 @@
 package de.yoxcu.stoandl.pebble
 
+import de.yoxcu.stoandl.util.onPath
 import io.rebble.libpebblecommon.plugin.ConfigMessageTarget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -70,5 +71,55 @@ class ConfigPageBridgeTest {
             HttpResponse.BodyHandlers.ofString(),
         ).body()
         assertContains(unknown, "no script called 'pkjs'")
+    }
+
+    /**
+     * `Pebble.openUrl` in the shim, run by node against stand-ins for the browser (skipped without node):
+     * only http(s), resolved against the page's real origin, after the user saw the whole URL; false when
+     * declined or the popup was blocked, and the new tab can't reach back.
+     */
+    @Test
+    fun `openUrl opens only http(s) URLs the user confirmed`() {
+        val shim = configPageShim("http://127.0.0.1:1/t/")
+        assertContains(shim, "global.Pebble.openUrl = function")
+        val node = onPath("node") ?: return println("node not found: openUrl not run")
+        val harness = """
+            var out = [], answer = true, blocked = false, tabs = [];
+            globalThis.window = globalThis;
+            globalThis.document = { baseURI: 'https://example.org/cfg/' };
+            globalThis.location = { href: 'http://127.0.0.1:1/t/' };
+            globalThis.EventSource = function () {};
+            globalThis.fetch = function () { return new Promise(function () {}); };
+            globalThis.confirm = function (m) { out.push('confirm ' + m); return answer; };
+            globalThis.open = function (u, t) { if (blocked) return null; var w = { opener: window, location: { href: u } }; tabs.push(w); return w; };
+        """.trimIndent() + "\n" + shim.removePrefix("<script>").removeSuffix("</script>") + "\n" + """
+            function run(label, url) {
+              return Pebble.openUrl(url).then(function (v) { out.push(label + ' ' + v); }, function (e) { out.push(label + ' error ' + e.message); });
+            }
+            run('js', 'javascript:alert(1)')
+              .then(function () { return run('bad', 'http://['); })
+              .then(function () { return run('rel', 'help.html?a=1'); })
+              .then(function () { var w = tabs[0]; out.push('tab ' + w.location.href + ' ' + w.opener); answer = false; return run('no', 'https://x.test/'); })
+              .then(function () { answer = true; blocked = true; return run('blocked', 'https://x.test/'); })
+              .then(function () { console.log(JSON.stringify(out)); });
+        """.trimIndent()
+        val file = java.io.File.createTempFile("openurl", ".js").apply { deleteOnExit(); writeText(harness) }
+        val process = ProcessBuilder(node.path, file.path).redirectErrorStream(true).start()
+        val output = process.inputStream.bufferedReader().readText().trim()
+        assertTrue(process.waitFor(20, TimeUnit.SECONDS) && process.exitValue() == 0, output)
+        assertEquals(
+            listOf(
+                "js error openUrl needs an http(s) URL",
+                "bad error openUrl needs an http(s) URL",
+                "confirm Open https://example.org/cfg/help.html?a=1?",
+                "rel true",
+                "tab https://example.org/cfg/help.html?a=1 null",
+                "confirm Open https://x.test/?",
+                "no false",
+                "confirm Open https://x.test/?",
+                "blocked false",
+            ),
+            kotlinx.serialization.json.Json.decodeFromString<List<String>>(output.lines().last()),
+        )
     }
 }

@@ -516,7 +516,10 @@ config backend, was removed.)
 
 `OpenConfig` also serves a `.pbw`'s own settings page (`configPage`, plugins on), which needs no running
 watchapp and talks to the app's PKJS and plugin while open; plugin-only apps are listed by `ListApps` with
-type `plugin`.
+type `plugin`. While plugins are on, every page it serves is held to the app's network permission: a host the
+app may not reach (the page's own or a redirect's) gets a 403 page in the browser, not an empty reply, and a
+page of an app that declares its domains carries a `Content-Security-Policy` naming them
+([plugins.md](plugins.md#permissions)).
 
 ### Daemon config (`stoandl.conf` over D-Bus)
 

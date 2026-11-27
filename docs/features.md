@@ -118,6 +118,9 @@ Serve a PKJS app's config page via a local proxy, so you can change its settings
 stoandl config [app]   # open a PKJS app's Clay config page (launches the app if needed)
 ```
 
+While plugins are on, the page may reach only the hosts the app is allowed
+([below](#settings-pages-only-the-apps-granted-hosts-pebbleopenurl)).
+
 ### Watch settings (advanced)
 
 Set the "advanced" watch prefs the official app exposes (quick-launch buttons, ambient-light
@@ -862,6 +865,23 @@ permission; the daemon's libspeex decodes it), and
 app's network permission before it is followed, and https→http is never followed. A `WebSocket` whose
 handshake is redirected fails (`onerror`, then `onclose`), as in a browser, so it never reaches a host the
 check didn't see. Off-device: fork `GraalJsRunnerTest`. _Implemented — to be tested ([TESTING.md 5.77j–l](../TESTING.md))._
+
+### Settings pages: only the app's granted hosts, `Pebble.openUrl`
+
+As in the official app, an app's settings page (served by the daemon, opened in your browser) is held to the
+app's network permission while plugins are on. The page itself, and each redirect on the way to it, must be
+a host the app may reach; otherwise the tab shows "<app> may not load <host> for its settings page" with the
+command that allows it (`stoandl perms allow <app> Internet/<host>`), and the app's permission request
+appears on the watch, the desktop and in the GUI, as for its own requests; open the settings again after
+allowing it. An app that declares its domains gets a `Content-Security-Policy` naming them (each with its
+subdomains) next to the page server: whatever the page fetches, opens a `WebSocket` to, frames or posts goes to
+those hosts only (the browser console shows the refusal), workers are refused, and WebRTC is taken away. So a
+page that loads its scripts or fonts from a CDN needs that host granted too. An app allowed every host, and
+every app while plugins are off, loads as before. A settings page that talks to its app (`configPage` in the
+pbw) also gets `Pebble.openUrl(url)`: the browser asks "Open <url>?" and opens it in a new tab; only http(s),
+and it resolves false when declined or when the browser blocks the popup (call it from a click). App store
+links aren't supported. Off-device: `ConfigPageServerTest`, `ConfigPageBridgeTest`. _Implemented — to be
+tested ([TESTING.md §5.86](../TESTING.md))._
 
 ### Several language packs on the watch
 

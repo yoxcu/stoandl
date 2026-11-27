@@ -64,6 +64,15 @@ stoandl perms reset Stocks Location # back to undecided (and asked again)
 stoandl perms later Stocks          # stop asking about Stocks' waiting requests for now
 ```
 
+An app's **settings page** is held to the same permission. It loads only from a host the app may reach
+(every redirect too; otherwise the tab shows the `perms allow` line to run and the request is asked like any
+other), and for an app that declares its domains the browser enforces them through a
+`Content-Security-Policy`: the page's fetches, `WebSocket`s, frames, form posts, scripts, styles and fonts
+may go only to the granted domains and their subdomains (WebRTC and workers are refused). A page that pulls
+its scripts or fonts from a CDN needs that host granted (`perms allow <app> Internet/<cdn host>`), then
+the settings opened again. Apps allowed every host load as before. A page that talks to its app gets
+`Pebble.openUrl(url)`, which opens an http(s) link in a new tab after the browser asks.
+
 Plugins' `Pebble.secureStorage` lives in the keyring (else the 0600 `secrets` file next to stoandl.conf),
 out of backups, and is deleted with the app.
 

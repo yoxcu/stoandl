@@ -2829,3 +2829,23 @@ against the mock (`stoandl-smoke: perms …` with kind, tag and reason; `perm ba
 | 5.85f | Microphone refused with plugins off | Time 2 on fw ≥ 4.43; `plugins.enabled` off; an SDK-111 app calling `mic_capture_start` | The capture is refused by the watch (the app's error path); the GUI's Permissions dialog says everything is allowed except the watch microphone. |
 | 5.85g | Microphone allowed with plugins on | Same watch: `plugins.enabled` on; open the app again | The "Use the watch's microphone" prompt appears; after Allow the app captures without a reinstall (the log shows the AppDB entry re-sent, not the app). |
 | 5.85h | Deny revokes | While it captures: `stoandl perms deny <app> WatchMicrophone` | Capture stops or the next one is refused. Health bits in the same word only take effect on firmware newer than 4.47.3 (PebbleOS main `f29e0fb56`); nothing to check on a release build. |
+
+## 5.86 Settings pages: granted hosts only, checked redirects, `Pebble.openUrl`  ⚠️ UNVERIFIED (needs a watch, plugins on, a manifest-v2 app with a settings page; extends 5.40 and 5.77k)
+
+`ConfigPageServer.open` takes the app's `ConfigPagePolicy` from libpebble3 (`configPageDomains`, null while plugins
+are off or the app may reach any host, and `mayLoadInConfigPage`). An http(s) page is fetched hop by hop
+(`Redirect.NEVER`, the fork's `nextRedirectHop`), each hop checked; a refusal answers 403 with the `perms allow`
+line and records the request. With domains the page gets a `Content-Security-Policy` (`default-src 'self'` plus
+https/wss/http/ws for each domain and `*.domain`, `worker-src`/`object-src 'none'`, `form-action` the same) and a
+script that removes `RTCPeerConnection` before the page's own. The bridged pages' shim has `Pebble.openUrl`.
+GUI: nothing new (the page runs in the browser). Off-device: `ConfigPageServerTest`, `ConfigPageBridgeTest`
+(`openUrl` under node). Log: `tail -f /tmp/stoandl.log | grep -E "OpenConfig|Config page|config page"`.
+
+| # | Test | Steps | Expected |
+|---|------|-------|----------|
+| 5.86a | Granted host only | `plugins.enabled` on; a v2 app whose `usesPermissions` names only its settings page's host (`Internet/<host>`), allowed; `stoandl config <app>`; in the browser's console run `fetch('https://example.com/')` and `new WebSocket('wss://echo.websocket.org/')` | The page loads and works (its own scripts and images from its host); both calls fail with a Content-Security-Policy error in the console. `typeof RTCPeerConnection` is `"undefined"`. The response headers (Network tab) carry the policy listing the host and `*.host`. |
+| 5.86b | Page host not granted | `stoandl perms deny <app> Internet/<host>` (or `reset`), open the settings again | The tab shows "<app> may not load <host> for its settings page … stoandl perms allow <app> Internet/<host> …"; log `Config page for <uuid>: not allowed to load https://<host>/…`. After `reset` the permission prompt appears on the watch and the desktop; after Allow, opening the settings again loads the page. |
+| 5.86c | Redirect to another host | An app whose config URL redirects (302) to a host it isn't granted (a short-link service, or a test server) | 403 naming the redirect's host, not the first one's; nothing is fetched from it (its server log). Allowing that host too makes the page load. |
+| 5.86d | CDN fonts and scripts | A v2 settings page that loads a script or font from a CDN it doesn't declare | The CDN loads are refused (console); `stoandl perms allow <app> Internet/<cdn host>` and opening the settings again fixes it. |
+| 5.86e | Plugins off, legacy apps unchanged | `plugins.enabled` off; a Clay page (5.40a) and an http(s) page (5.40f); then plugins on with a legacy app (no `usesPermissions`) | Both load and save as in 5.40, with no `Content-Security-Policy` header and no `RTCPeerConnection` removal. |
+| 5.86f | `Pebble.openUrl` | Plugins on; a page with `configPage` in its pbw that calls `Pebble.openUrl('https://example.com/help')` from a button; then from the console `Pebble.openUrl('javascript:alert(1)')` and, without a click, `Pebble.openUrl('https://example.com/')` | The button: a confirm "Open https://example.com/help?", OK opens a new tab (the promise resolves `true`), Cancel resolves `false` with no tab. `javascript:` rejects with "openUrl needs an http(s) URL" and shows no confirm. Without a click the browser may block the popup: then it resolves `false`. In the new tab `window.opener` is `null`. |

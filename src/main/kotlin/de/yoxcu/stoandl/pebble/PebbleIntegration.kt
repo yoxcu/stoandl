@@ -4116,7 +4116,7 @@ private class StoandlControlImpl(
         }
         log.info { "OpenConfig: got ${describeConfigUrl(url)}" }
         val uuid = pkjsApp.appInfo.uuid
-        return configPages.open(uuid, url) { settings ->
+        return configPages.open(uuid, url, policy = configPagePolicy(lp, Uuid.parse(uuid), name)) { settings ->
             // Deliver to the app's current session: the one that made the URL may have restarted since.
             val sessions = currentPkjsApps().filter { it.appInfo.uuid.equals(uuid, ignoreCase = true) }
             if (sessions.isEmpty()) log.warn { "OpenConfig: $name isn't running any more; its settings were dropped" }
@@ -4142,11 +4142,16 @@ private class StoandlControlImpl(
             lp.configMessageTarget(uuid.toString())?.let { put("plugin", ConfigScript(title, it)) }
         }
         log.info { "OpenConfig: $title has its own settings page (${describeConfigUrl(url)}; scripts: ${scripts.keys.ifEmpty { setOf("none") }.joinToString()})" }
-        return configPages.open(uuid.toString(), url, ConfigPageBridge(scripts, scope)) { settings ->
+        return configPages.open(uuid.toString(), url, ConfigPageBridge(scripts, scope), configPagePolicy(lp, uuid, title)) { settings ->
             currentPkjsApps().filter { it.appInfo.uuid.equals(uuid.toString(), ignoreCase = true) }
                 .forEach { it.triggerOnWebviewClosed(settings) }
         }
     }
+
+    /** What [uuid]'s settings page may load and reach, as libpebble3 decides for the app (any host while
+     *  plugins are off). */
+    private suspend fun configPagePolicy(lp: LibPebble, uuid: Uuid, name: String) =
+        ConfigPagePolicy(name, lp.configPageDomains(uuid)) { lp.mayLoadInConfigPage(uuid, it) }
 
     /** Every live PKJS session across all connected watches (empty when libPebble isn't ready). */
     private fun currentPkjsApps(): List<PKJSApp> =

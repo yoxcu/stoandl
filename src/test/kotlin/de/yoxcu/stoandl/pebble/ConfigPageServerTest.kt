@@ -4,6 +4,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URI
@@ -13,10 +14,13 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.util.Base64
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertContains
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** A wrong decode or close rewrite shows the page but silently drops Save (or mangles the settings). */
@@ -115,6 +119,140 @@ class ConfigPageServerTest {
             assertTrue(saved.isEmpty())
         } finally {
             scope.cancel()
+        }
+    }
+
+    @Test
+    fun `the policy names each granted domain with its subdomains, and the page server`() {
+        val csp = configPageCsp(listOf("example.org", "api.weather.test"))
+        val defaultSrc = csp.substringBefore(';').split(' ')
+        val formAction = csp.substringAfter("form-action ").split(' ')
+        for (sources in listOf(defaultSrc, formAction)) {
+            assertContains(sources, "'self'")
+            for (d in listOf("example.org", "api.weather.test")) for (scheme in listOf("https", "wss", "http", "ws")) {
+                assertContains(sources, "$scheme://$d")
+                assertContains(sources, "$scheme://*.$d")
+            }
+        }
+        assertContains(defaultSrc, "'unsafe-inline'")
+        assertContains(csp, "worker-src 'none'")
+        assertContains(csp, "object-src 'none'")
+    }
+
+    @Test
+    fun `no granted domain leaves only the page server, and a domain can't add a directive`() {
+        val csp = configPageCsp(emptyList())
+        assertFalse(csp.contains("://"), csp)
+        assertTrue(csp.startsWith("default-src 'self' 'unsafe-inline'"), csp)
+        assertTrue(csp.endsWith("form-action 'self'"), csp)
+        assertEquals(csp, configPageCsp(listOf("evil.test; script-src *", "a b")))
+    }
+
+    @Test
+    fun `the refusal page says what to allow`() {
+        val text = configPageBlockedText("My App", "https://cdn.example.org/x.js")
+        assertContains(text, "stoandl perms allow \"My App\" Internet/cdn.example.org")
+        assertContains(configPageBlockedText("Stocks", "https://cdn.example.org/"), "perms allow Stocks Internet/cdn.example.org")
+    }
+
+    /** A local site: [routes] maps a path to (status, Location or body). Records the paths asked for. */
+    private class Site(routes: Map<String, Pair<Int, String>>) : AutoCloseable {
+        val asked = CopyOnWriteArrayList<String>()
+        private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/") { ex ->
+                ex.use {
+                    asked += ex.requestURI.path
+                    val (status, value) = routes[ex.requestURI.path] ?: (404 to "")
+                    if (status in 300..399) {
+                        ex.responseHeaders.add("Location", value)
+                        ex.sendResponseHeaders(status, -1)
+                    } else {
+                        val bytes = value.toByteArray()
+                        ex.responseHeaders.add("Content-Type", "text/html")
+                        ex.sendResponseHeaders(status, bytes.size.toLong())
+                        ex.responseBody.write(bytes)
+                    }
+                }
+            }
+            start()
+        }
+        val origin = "http://127.0.0.1:${server.address.port}"
+        override fun close() = server.stop(0)
+    }
+
+    private fun withServer(block: (ConfigPageServer, (String) -> HttpResponse<String>) -> Unit) {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val http = HttpClient.newHttpClient()
+            block(ConfigPageServer(scope)) { u -> http.send(HttpRequest.newBuilder(URI(u)).build(), HttpResponse.BodyHandlers.ofString()) }
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    private val dataPage = "data:text/html,%3Chead%3E%3C%2Fhead%3E%3Cp%3Eok"
+
+    @Test
+    fun `any host while the app may reach any, no policy header and no lockdown`() = withServer { server, get ->
+        for (policy in listOf(null, ConfigPagePolicy("App", null) { true })) {
+            val page = get(server.open("app", dataPage, policy = policy) {})
+            assertEquals(200, page.statusCode())
+            assertTrue(page.headers().firstValue("Content-Security-Policy").isEmpty)
+            assertFalse(page.body().contains("RTCPeerConnection"))
+        }
+    }
+
+    @Test
+    fun `granted domains give the policy header and the WebRTC lockdown before the page scripts`() = withServer { server, get ->
+        val page = get(server.open("app", dataPage, policy = ConfigPagePolicy("App", listOf("example.org")) { true }) {})
+        assertEquals(200, page.statusCode())
+        assertEquals(configPageCsp(listOf("example.org")), page.headers().firstValue("Content-Security-Policy").orElse(null))
+        assertTrue(page.body().startsWith("<head>$CONFIG_PAGE_LOCKDOWN"), page.body())
+    }
+
+    @Test
+    fun `a page the app may not load is refused unfetched`() = Site(mapOf("/cfg" to (200 to "<p>secret"))).use { site ->
+        withServer { server, get ->
+            val checked = CopyOnWriteArrayList<String>()
+            val page = get(server.open("app", "${site.origin}/cfg?x=1", policy = ConfigPagePolicy("Stocks", emptyList()) { checked += it; false }) {})
+            assertEquals(403, page.statusCode())
+            assertContains(page.body(), "stoandl perms allow Stocks")
+            assertEquals(listOf("${site.origin}/cfg?x=1"), checked)
+            assertTrue(site.asked.isEmpty(), "fetched ${site.asked}")
+        }
+    }
+
+    @Test
+    fun `each redirect hop is checked, and one to a host the app may not load isn't followed`() = Site(
+        mapOf(
+            "/start" to (302 to "/moved"),
+            "/moved" to (302 to "http://localhost:1/elsewhere"),
+            "/ok" to (301 to "page.html"),
+            "/page.html" to (200 to "<head></head><p>here"),
+        ),
+    ).use { site ->
+        withServer { server, get ->
+            val policy = ConfigPagePolicy("App", listOf("127.0.0.1")) { URI(it).host == "127.0.0.1" }
+            val refused = get(server.open("a", "${site.origin}/start", policy = policy) {})
+            assertEquals(403, refused.statusCode())
+            assertContains(refused.body(), "localhost")
+            assertEquals(listOf("/start", "/moved"), site.asked.toList())
+
+            val followed = get(server.open("b", "${site.origin}/ok", policy = policy) {})
+            assertEquals(200, followed.statusCode())
+            assertContains(followed.body(), "<p>here")
+        }
+    }
+
+    @Test
+    fun `without a policy redirects are still followed`() = Site(
+        mapOf("/start" to (302 to "/page"), "/page" to (200 to "<p>there")),
+    ).use { site ->
+        withServer { server, get ->
+            val page = get(server.open("app", "${site.origin}/start") {})
+            assertEquals(200, page.statusCode())
+            assertContains(page.body(), "<p>there")
+            assertNull(page.headers().firstValue("Content-Security-Policy").orElse(null))
         }
     }
 }
