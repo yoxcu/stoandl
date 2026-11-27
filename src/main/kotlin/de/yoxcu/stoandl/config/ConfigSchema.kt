@@ -893,8 +893,9 @@ val GUI_CONFIG_FIELDS: List<ConfigField> = listOf(
             "offered.", requires = "firmware.github=true") { it.firmwareGithubPrereleases },
     toggle("language.download", S_UPDATES, "Download language packs",
         "Install watch languages from the online catalog",
-        help = "Downloads a pack and installs it on the watch. Installing a .pbl you already have always works.",
-        egress = "binaries.rebble.io, or GitHub for community packs") { it.languageDownload },
+        help = "Downloads a pack and installs it on the watch. The list then also offers the newest PebbleOS " +
+            "translations, read from github.com at most twice a day. Installing a .pbl you already have always works.",
+        egress = "binaries.rebble.io; github.com (pebbleos-translations, community packs)") { it.languageDownload },
     text("firmware.github_repo", advanced(P_FIRMWARE), "GitHub repository",
         "owner/repo that publishes the firmware",
         help = "Change only to follow a fork that publishes normal_‹board›_‹version›.pbz releases.",

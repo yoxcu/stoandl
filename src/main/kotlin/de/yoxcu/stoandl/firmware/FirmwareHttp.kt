@@ -19,9 +19,10 @@ private val log = KotlinLogging.logger {}
 internal data class TextResponse(val status: Int, val body: String, val notModified: Boolean = false)
 
 /**
- * Shared HTTP for the firmware sources ([GithubFirmwareSource], [CohortsFirmwareSource]): one client
- * (one connection pool) for the daemon, a text GET, and the temp-`.pbz` download. The sources differ
- * only in their URLs and JSON shapes, so this keeps the transport in one place.
+ * Shared HTTP for the firmware sources ([GithubFirmwareSource], [CohortsFirmwareSource]) and the published
+ * language packs (`language/PublishedLanguagePacks.kt`): one client (one connection pool) for the daemon, a
+ * text GET, a bounded download into memory, and the temp-`.pbz` download. The callers differ only in their
+ * URLs and JSON shapes, so this keeps the transport in one place.
  *
  * The text GET asks for gzip (the GitHub release list is about 0.25 MB per release uncompressed and a
  * tenth of that gzipped) and revalidates with the response's `ETag`: a 304 reuses the body kept from
@@ -48,16 +49,16 @@ internal object FirmwareHttp {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Validated>?) = size > MAX_VALIDATED
     }
 
-    /** GET [url] as text with the given [accept] header. Returns the response (inspect its status),
-     *  or null if the request itself failed (network/bad-URL/undecodable body/exception). */
-    fun getText(url: String, accept: String): TextResponse? = try {
+    /** GET [url] as text with the given [accept] header, given up after [timeout]. Returns the response
+     *  (inspect its status), or null if the request itself failed (network/bad-URL/undecodable body/exception). */
+    fun getText(url: String, accept: String, timeout: Duration = Duration.ofSeconds(30)): TextResponse? = try {
         val kept = synchronized(validated) { validated[url] }
         val req = HttpRequest.newBuilder(URI.create(url))
             .header("User-Agent", USER_AGENT)
             .header("Accept", accept)
             .header("Accept-Encoding", "gzip")
             .apply { kept?.let { header("If-None-Match", it.etag) } }
-            .timeout(Duration.ofSeconds(30))
+            .timeout(timeout)
             .GET()
             .build()
         val resp = client.send(req, BodyHandlers.ofByteArray())
@@ -92,6 +93,29 @@ internal object FirmwareHttp {
             else -> throw IOException("Unsupported Content-Encoding: $encoding")
         }
         return bytes.decodeToString()
+    }
+
+    /** GET [url] whole into memory, refused past [maxBytes] (a language pack: at most 16 MB). Throws
+     *  [IOException] for a failed request, a non-2xx status or a longer body. */
+    fun getBytes(url: String, maxBytes: Long): ByteArray {
+        val req = HttpRequest.newBuilder(URI.create(url))
+            .header("User-Agent", USER_AGENT)
+            .timeout(Duration.ofMinutes(2))
+            .GET()
+            .build()
+        val resp = try {
+            client.send(req, BodyHandlers.ofInputStream())
+        } catch (e: Exception) {
+            if (e is InterruptedException) Thread.currentThread().interrupt()
+            log.warn(e) { "GET failed: $url" }
+            throw IOException("Couldn't download $url: ${e.message ?: e::class.simpleName}", e)
+        }
+        resp.body().use { body ->
+            if (resp.statusCode() !in 200..299) throw IOException("Couldn't download $url: HTTP ${resp.statusCode()}")
+            val bytes = body.readNBytes((maxBytes + 1).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+            if (bytes.size > maxBytes) throw IOException("$url is larger than the $maxBytes bytes expected")
+            return bytes
+        }
     }
 
     /** Download [url] to a temp `.pbz` file (logged as [label]). Throws [FirmwareDownloadException]. */

@@ -2205,7 +2205,11 @@ private fun printLanguageList(records: List<String>) {
         val installed = f.getOrElse(3) { "no" } == "yes"
         val source = f.getOrElse(4) { "" }
         val mark = if (installed) " * " else "   "
-        val src = if (source == "github") "  [community]" else ""
+        val src = when (source) {
+            "github" -> "  [community]"
+            "pebbleos" -> "  [published]"  // a PebbleOS translation from the manifest (language.download)
+            else -> ""
+        }
         println("%s %-7s %s%s".format(mark, isoLocal, displayName, src))
     }
     println()

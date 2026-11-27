@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -41,9 +42,11 @@ private val log = KotlinLogging.logger {}
  *
  *  - **Sideload** ([sideload]) — install a `.pbl` already on disk. Offline, always available.
  *  - **Catalog** ([list]) — show the packs the bundled [LanguagePackCatalog] offers for this watch's
- *    board, flagging the one currently installed. Offline.
+ *    board, flagging the one currently installed. Offline, unless `language.download` is on: then the
+ *    published PebbleOS translations ([PublishedLanguagePacks], cached) are merged in.
  *  - **Install** ([install]) — auto-pick a pack for a locale/name/id, download it and install. Opt-in
- *    egress (gated by `language.download`), since it fetches from Rebble's CDN / GitHub.
+ *    egress (gated by `language.download`), since it fetches from Rebble's CDN / GitHub. A published pack
+ *    is downloaded here and checked against the manifest's size and SHA-256 before libpebble3 installs it.
  *
  * libpebble3's `ConnectedPebbleDevice.installLanguagePack(...)` does the real work — for a URL it
  * downloads first, then PutBytes-transfers the file and tells the watch to install it. Firmware that
@@ -63,7 +66,13 @@ class LanguageControl(
     private val configOf: () -> StoandlConfig,
 ) {
     private val config: StoandlConfig get() = configOf()
-    private val catalog by lazy { LanguagePackCatalog.load() }
+    private val bundled by lazy { LanguagePackCatalog.load() }
+    private val published = PublishedLanguagePacks()
+
+    /** The bundled catalog, with the published packs merged in while `language.download` is on (which may
+     *  fetch the manifest: up to 10 s, at most every [PublishedLanguagePacks.TTL_MS]). */
+    private fun catalog(): LanguagePackCatalog =
+        bundled.withPublished(if (config.languageDownload) published.packs() else emptyList())
 
     /**
      * The last install this daemon started, and how it ended. libpebble3 keeps only the active language
@@ -77,6 +86,8 @@ class LanguageControl(
      * [isoLocal]: the catalog pack's locale (null for a sideload), which [list] shows as installed before
      * the watch reconnects (libpebble3's `WatchInfo` is a connect-time snapshot). Cleared once its watch's
      * connection ends, as libpebble3's own state is.
+     * [fetching]: a published pack this daemon downloads and checks before handing it to libpebble3 (whose
+     * state stays idle meanwhile); [startedAtMs] is then the handover.
      */
     private data class Attempt(
         val deviceId: String,
@@ -86,9 +97,10 @@ class LanguageControl(
         val ran: Boolean = false,
         val failure: String? = null,
         val activated: Boolean? = null,
+        val fetching: Boolean = false,
     ) {
-        /** libpebble3 started it but no `watches` snapshot shows that yet. */
-        fun justStarted(now: Long) = !ran && failure == null && now - startedAtMs < START_GRACE_MS
+        /** libpebble3 started it (or is about to) but no `watches` snapshot shows that yet. */
+        fun justStarted(now: Long) = fetching || (!ran && failure == null && now - startedAtMs < START_GRACE_MS)
     }
     private val attempt = MutableStateFlow<Attempt?>(null)
 
@@ -101,13 +113,40 @@ class LanguageControl(
     /** Start [dev]'s install of [name] through [start], recording it as the current [attempt]; a status
      *  string when it can't start. One at a time: libpebble3 drops an install asked for while one runs. */
     @Synchronized
-    private fun begin(dev: ConnectedPebbleDevice, name: String, isoLocal: String?, start: () -> Unit): String? {
+    private fun begin(
+        dev: ConnectedPebbleDevice, name: String, isoLocal: String?, fetching: Boolean = false, start: (Attempt) -> Unit,
+    ): String? {
         busy(dev)?.let { return it }
         addRefusal(dev, isoLocal)?.let { return it }
         follow()
-        attempt.value = Attempt(dev.identifier.asString, name, isoLocal, System.currentTimeMillis())
-        start()
+        val a = Attempt(dev.identifier.asString, name, isoLocal, System.currentTimeMillis(), fetching = fetching)
+        attempt.value = a
+        start(a)
         return null
+    }
+
+    /**
+     * Download the published [pack] for [dev] and check it ([PublishedLanguagePacks.downloadVerified]), then
+     * hand the file to libpebble3; a failure ends [started] as `failed:`. Nothing is installed when [started]
+     * is no longer the current attempt by then (its watch disconnected).
+     */
+    private fun fetchThenInstall(dev: ConnectedPebbleDevice, pack: LanguagePack, started: Attempt) {
+        scope.launch(Dispatchers.IO) {
+            fun current(a: Attempt?) = a != null && a.deviceId == started.deviceId && a.startedAtMs == started.startedAtMs && a.fetching
+            val file = try {
+                PublishedLanguagePacks.downloadVerified(pack)
+            } catch (e: Exception) {
+                log.warn { "Language pack ${pack.displayName()}: ${e.message}" }
+                attempt.update { a -> if (current(a)) a!!.copy(fetching = false, failure = e.message ?: "download failed") else a }
+                return@launch
+            }
+            var handed = false
+            attempt.update { a ->
+                handed = current(a)
+                if (handed) a!!.copy(fetching = false, startedAtMs = System.currentTimeMillis()) else a
+            }
+            if (handed) dev.installLanguagePack(Path(file.path), pack.displayName()) else file.delete()
+        }
     }
 
     /** `busy:` while [dev] installs a pack (or one was just started), else null. */
@@ -207,7 +246,8 @@ class LanguageControl(
     /**
      * List the catalog packs available for the connected watch's board, best-match-for-the-system-
      * locale first. Each record is tab-separated:
-     * `id \t isoLocal \t displayName \t installed(yes|no) \t source(rebble|github)`.
+     * `id \t isoLocal \t displayName \t installed(yes|no) \t source(rebble|github|pebbleos)` (pebbleos: a
+     * published PebbleOS translation, listed only while `language.download` is on).
      * Returns an empty list when no watch is connected or the catalog is empty (the CLI explains).
      */
     fun list(): List<String> {
@@ -215,10 +255,14 @@ class LanguageControl(
         // Match on locale only — the watch's languageVersion rarely equals the catalog's newest pack
         // version, so requiring both would wrongly flag the installed language as "not installed".
         val installedLocale = installedLocale(dev)
-        return catalog.forWatch(dev.watchInfo.platform, systemLocale()).map { pack ->
+        return catalog().forWatch(dev.watchInfo.platform, systemLocale()).map { pack ->
             val isInstalled = installedLocale != null &&
                 installedLocale.equals(pack.isoLocal, ignoreCase = true)
-            val source = if (pack.file.startsWith("https://binaries.rebble.io")) "rebble" else "github"
+            val source = when {
+                pack.sha256 != null -> "pebbleos"
+                pack.file.startsWith("https://binaries.rebble.io") -> "rebble"
+                else -> "github"
+            }
             listOf(
                 pack.id,
                 pack.isoLocal,
@@ -240,7 +284,7 @@ class LanguageControl(
         if (!config.languageDownload) return DISABLED
         val dev = device() ?: return "notready:No watch connected"
         val wanted = query?.trim().orEmpty().ifEmpty { systemLocale() }
-        val candidates = catalog.forWatch(dev.watchInfo.platform, systemLocale())
+        val candidates = catalog().forWatch(dev.watchInfo.platform, systemLocale())
         if (candidates.isEmpty()) {
             return "notfound:No language packs for this watch's board (${dev.watchInfo.platform.languagePackBoard()})"
         }
@@ -250,8 +294,9 @@ class LanguageControl(
         return try {
             // The target locale lets `list` reflect it once the (async) install completes, without
             // waiting for a reconnect; installedLocale() gates it on the outcome.
-            begin(dev, pack.displayName(), pack.isoLocal) { dev.installLanguagePack(pack.file, pack.displayName()) }
-                ?: "ok:${pack.displayName()}"
+            begin(dev, pack.displayName(), pack.isoLocal, fetching = pack.sha256 != null) { a ->
+                if (a.fetching) fetchThenInstall(dev, pack, a) else dev.installLanguagePack(pack.file, pack.displayName())
+            } ?: "ok:${pack.displayName()}"
         } catch (e: Exception) {
             log.warn(e) { "installLanguagePack(${pack.file}) failed" }
             "error:${e.message ?: "language pack install failed"}"
@@ -289,6 +334,7 @@ class LanguageControl(
             when {
                 mine == null -> "idle:"
                 mine.failure != null -> "failed:${mine.failure}"
+                mine.fetching -> "downloading:${mine.name}"
                 !mine.ran -> "idle:"
                 activated(dev, mine) == true -> "done:${mine.name}"
                 else -> "failed:${mine.name} isn't the watch's language after the install " +

@@ -900,7 +900,7 @@ default because it makes a network call:
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `language.download` | `false` | Allow `language install` to download a `.pbl` from the catalog source and install it. (`language list` and `language sideload` never touch the network.) |
+| `language.download` | `false` | Allow `language install` to download a `.pbl` from the catalog source and install it. It also merges the published PebbleOS translations into `language list` (their manifest on github.com, `coredevices/pebbleos-translations`, cached 12 h). Off, `language list` and `language sideload` never touch the network. |
 
 To revert to English, install the watch's English pack (`stoandl language install en_US`, or sideload it).
 

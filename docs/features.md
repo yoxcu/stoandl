@@ -633,7 +633,8 @@ flagged), and falls back to the full catalog — every locale and board, fully o
 is connected, so you can browse before pairing. The catalog is the official Core app's last in-tree
 manifest, frozen as the resource `language-packs.json` (its `_origin` key names the commit): upstream moved
 the list to a server manifest (`7cf80230`), and fetching it would be new egress, so a submodule bump no
-longer refreshes it. No fork change: the installer is libpebble3's `installLanguagePack(url/path,
+longer refreshes it; with `language.download` on, that manifest's packs are merged in
+([Published PebbleOS translations](#published-pebbleos-translations)). No fork change: the installer is libpebble3's `installLanguagePack(url/path,
 name)` (the same PutBytes machinery as firmware/app sideload); the CLI polls `LanguageStatus` and
 shows a progress bar. Boards match the way the official app does — Core devices (Pebble 2 Duo / Time
 2) share the Diorite (`silk`) packs, classic Pebbles use their own board revision. Sideload + list are
@@ -892,9 +893,26 @@ install adds a pack to a free slot and is refused when all four are in use (a ca
 the locale is already there).
 On older firmware the watch holds one pack, which an install replaces, as before. A second install while one
 runs answers `busy:`, and an install ends `done:` only when the watch is on the new pack. D-Bus
-`LanguagePacks`/`UseLanguage`/`RemoveLanguage` ([dbus-interface.md](dbus-interface.md)); the GUI has no slot
-list yet. Off-device: `LanguageControlStatusTest`. _Implemented — to be tested
+`LanguagePacks`/`UseLanguage`/`RemoveLanguage` ([dbus-interface.md](dbus-interface.md)). In the GUI, Watch details →
+Language lists the slots under *On the watch · n of 4 slots* (built-in English first, the active one checked):
+tapping one switches to it, its remove button asks first (removing the active pack switches to English), and a
+catalog language already in a slot is switched to instead of installed again; with every slot in use the catalog
+says to remove a pack first. On one-pack firmware the section isn't shown. Off-device:
+`LanguageControlStatusTest`, the GUI's mock smoke (`MOCK_LANG=multi|single`). _Implemented — to be tested
 ([TESTING.md 5.77n–o](../TESTING.md))._
+
+### Published PebbleOS translations
+
+With `language.download` on, the catalog also lists the translations Core publishes in
+`coredevices/pebbleos-translations` (its release manifest, as the official app reads it since upstream
+`7cf80230`): universal packs, newer than the frozen Rebble copy. The manifest is cached in
+`~/.cache/stoandl/language-manifest.json` for 12 h, revalidated with its ETag and asked gzipped; a failed fetch
+keeps the last one, and off or without one the frozen copy is the whole catalog. A published pack replaces the
+bundled one of its locale on a Core watch (the two number their versions separately); on a classic watch the
+bundled pack wins and a published one only adds a locale. Entries the manifest gets wrong are left out. stoandl
+downloads a published pack itself and installs it only when its size and SHA-256 match the manifest.
+Off-device: `LanguagePackCatalogTest`, `PublishedLanguagePacksTest`. _Implemented — to be tested
+([TESTING.md 5.77y](../TESTING.md))._
 
 ### Reply to desktop notifications
 

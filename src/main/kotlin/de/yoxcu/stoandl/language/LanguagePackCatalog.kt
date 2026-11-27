@@ -11,33 +11,47 @@ private val log = KotlinLogging.logger {}
 
 /**
  * The Pebble language-pack catalog: the manifest the official Core app shipped until upstream 7cf80230
- * moved it to a server manifest (`LANGUAGE_MANIFEST_URL`). It's read from the resource
+ * moved it to a server manifest ([LANGUAGE_MANIFEST_URL]). It's read from the resource
  * `language-packs.json`, a frozen checked-in copy of the last bundled one (its `_origin` key says where
- * from): fetching the live manifest would be egress just to browse, so a bump no longer refreshes it.
+ * from), and only that copy unless `language.download` is on: then the PebbleOS translations Core publishes
+ * ([PublishedLanguagePacks]) are merged over it ([withPublished]).
  *
  * Each `.pbl` pack is keyed by (ISO locale, hardware board, source). Most come from Rebble's CDN
  * (`binaries.rebble.io/lp/`); a handful of community packs (Japanese, Hebrew, Bulgarian, …) are
- * raw GitHub URLs. Picking a pack and installing it is all the connected watch needs — installation
- * itself is libpebble3's `installLanguagePack(url, name)` (it downloads, then PutBytes-transfers it).
- *
- * The catalog is read-only and offline; only [LanguageControl.install] (which downloads) is egress.
+ * raw GitHub URLs, and the published ones are universal packs on `github.com/coredevices/pebbleos-translations`.
+ * Picking a pack and installing it is all the connected watch needs — installation itself is libpebble3's
+ * `installLanguagePack(url|path, name)` (it downloads, then PutBytes-transfers it).
  */
-class LanguagePackCatalog private constructor(private val packs: List<LanguagePack>) {
+class LanguagePackCatalog private constructor(
+    private val packs: List<LanguagePack>,
+    private val published: List<LanguagePack> = emptyList(),
+) {
 
-    /** The full deduped catalog (every locale and board), for offline browse/search — no watch or
+    /** The full deduped bundled catalog (every locale and board), for offline browse/search — no watch or
      *  daemon needed, since the manifest is a bundled resource. */
     fun all(): List<LanguagePack> = packs
+
+    /** This catalog with [published] packs ([PublishedLanguagePacks]) merged over the bundled ones in [forWatch]. */
+    fun withPublished(published: List<LanguagePack>): LanguagePackCatalog =
+        if (published.isEmpty() && this.published.isEmpty()) this else LanguagePackCatalog(packs, published)
 
     /**
      * Packs applicable to [watch]'s board, best-first for [locale]: an exact locale match first,
      * then a same-language match (e.g. `de_DE` when the watch wants `de_AT`), then the rest. Boards
      * filter out packs built for other hardware; board-agnostic community packs (`hardware == null`)
      * always apply.
+     *
+     * Published packs replace bundled ones by locale, not by version (the two number their versions
+     * separately: Rebble's `de_DE` is v34, its published successor v2), as upstream's `selectLanguagePacks`
+     * does: on a Core device the published pack wins; older firmware may use strings the current packs
+     * dropped, so there the bundled pack wins and a published one only adds a locale the bundle lacks.
      */
     fun forWatch(watch: WatchHardwarePlatform, locale: String): List<LanguagePack> {
         val board = watch.languagePackBoard()
-        return packs
-            .filter { it.hardware == null || it.hardware == board }
+        val bundled = packs.filter { it.hardware == null || it.hardware == board }
+        val (preferred, fallback) = if (watch.isCoreDevice()) published to bundled else bundled to published
+        val taken = preferred.mapTo(HashSet()) { canonicalLocale(it.isoLocal) }
+        return (preferred + fallback.filter { canonicalLocale(it.isoLocal) !in taken })
             .sortedWith(
                 compareByDescending<LanguagePack> { it.isoLocal.equals(locale, ignoreCase = true) }
                     .thenByDescending { it.isoLocal.take(2).equals(locale.take(2), ignoreCase = true) }
@@ -103,6 +117,9 @@ data class LanguagePack(
     val name: String = "",
     val version: Int = 0,
     val id: String = "",
+    /** A published pack's checksum and size, checked before it is installed; null for a bundled one. */
+    val sha256: String? = null,
+    val size: Long = 0,
 ) {
     /** What the watch shows / what we report, e.g. `Deutsch (German) v34`. */
     fun displayName(): String = "$localName ($name) v$version"

@@ -337,8 +337,8 @@ firmware.notify = true
 
 # ── Language packs ───────────────────────────────────────────────────────────────────────────────
 # `stoandl language list|sideload <file.pbl>` always work offline. This key only enables
-# `stoandl language install <locale|name|id>`, which DOWNLOADS a pack from Rebble's CDN / GitHub —
-# opt-in egress, so off by default.
+# `stoandl language install <locale|name|id>`, which DOWNLOADS a pack from Rebble's CDN / GitHub, and
+# lists the published PebbleOS translations (their manifest on github.com) — opt-in egress, so off by default.
 language.download = false
 
 # ── Developer connection ─────────────────────────────────────────────────────────────────────────
