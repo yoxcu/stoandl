@@ -365,7 +365,10 @@ Verified offline for `de47e36f`:
 14. **Heartbeat layouts.** Not libpebble3's, but due at every bump and every firmware review: run
     `python3 tools/hb_layouts_from_source.py <PebbleOS>`, and again with `--ref origin/main`. A new release
     layout is the `M(...)` and `Layout(...)` lines `--kotlin` prints, plus its landmark row in
-    `HeartbeatLayoutTest` (`--offsets <tag>`) and the docs/heartbeat-metrics.md columns. An `UNRELEASED`
+    `HeartbeatLayoutTest` (`--offsets <tag>`), the docs/heartbeat-metrics.md columns and its size in
+    `SIZES` of `tools/hb_offset_check.py` (when @108–@202 hold there). The tool's collision check
+    compares tags only: if an untagged build on the way sent the new `(size, version)` with other
+    metrics, the row gets `fwChecked = true` (as 575 B / v3 has). An `UNRELEASED`
     layout at main gets no row: add it only from the first tag that has it, with that tag as `since`/`fw`, and
     keep its size in `unknownLayoutsAreRejectedNotMisdecoded` until then.
 15. **Hardware.** Run the bump's TESTING section, the backup row first. Push the fork branch and the gui

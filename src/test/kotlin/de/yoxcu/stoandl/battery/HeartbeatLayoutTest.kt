@@ -143,9 +143,30 @@ class HeartbeatLayoutTest {
         assertEquals(1000L + V3.indexOfFirst { it.name == "notification_received_count" },
             l.u32(p, "notification_received_count"))
         // fw 4.45.0 cut only the first one.
-        val fw445 = synthetic579().cut("sifli_ipc_not_idle_count", 4)
+        val fw445 = synthetic575()
         assertEquals("4.45.0", assertNotNull(HeartbeatLayouts.of(fw445)).fw)
         assertEquals(103, HeartbeatLayouts.decodeAll(fw445).size)
+    }
+
+    @Test
+    fun fw445KeyNeedsAFw445Version() {
+        // The untagged builds between PebbleOS e971173e8 and 99a8ec309 appended two of the three
+        // 4.39 metrics and kept sifli_ipc_not_idle_count: 575 B / v3 as well, every field behind
+        // the sifli slot 4 B off from 4.45.0. Only the record's own fw_version tells them apart.
+        val devBuild = synthetic567(texts = mapOf("fw_version" to "v4.38.0-214-ge971173e8")).copyOf(575).also {
+            it.putU32(567, 7001); it.putU32(571, 7002)
+        }
+        assertNull(HeartbeatLayouts.of(devBuild), "a 4.38 development build's 575 B record")
+        assertTrue(HeartbeatLayouts.decodeAll(devBuild).isEmpty())
+        val v = { tag: String -> HeartbeatLayouts.of(synthetic575(texts = mapOf("fw_version" to tag)))?.fw }
+        assertEquals("4.45.0", v("v4.45.0"))
+        assertEquals("4.45.0", v("v4.45.2-3-g0123abcd"), "a build after the tag")
+        assertEquals("4.45.0", v("v4.46"))
+        assertNull(v("v4.44.4"), "a release before the row")
+        assertNull(v("s8"), "no release in the string")
+        assertNull(v(""))
+        // The rows without a development twin don't look at it.
+        assertNotNull(HeartbeatLayouts.of(synthetic569(texts = mapOf("fw_version" to "v4.38.0"))))
     }
 
     @Test
@@ -156,7 +177,7 @@ class HeartbeatLayoutTest {
         val records = listOf(
             synthetic567(texts = texts) to (330 to 363),
             synthetic579(texts = texts) to (330 to 363),
-            synthetic579(texts = texts).cut("sifli_ipc_not_idle_count", 4) to (326 to 359),
+            synthetic575(texts = texts) to (326 to 359),
             synthetic569(texts = texts) to (320 to 353),
         )
         for ((p, offs) in records) {
@@ -359,6 +380,17 @@ class HeartbeatLayoutTest {
             synthetic567(watchTs, overrides, texts).copyOf(579).also {
                 it.putU32(567, 7001); it.putU32(571, 7002); it.putU32(575, 7003)
             }
+
+        /**
+         * [synthetic579] without the u32 fw 4.45.0 dropped: 575 B / v3. Its `fw_version` names
+         * 4.45.0 unless [texts] says otherwise, which that key needs ([HeartbeatLayouts.Layout.fwChecked]).
+         */
+        fun synthetic575(
+            watchTs: Long = 1_790_000_000L,
+            overrides: Map<String, Long> = emptyMap(),
+            texts: Map<String, String> = emptyMap(),
+        ): ByteArray =
+            synthetic579(watchTs, overrides, mapOf("fw_version" to "v4.45.0") + texts).cut("sifli_ipc_not_idle_count", 4)
 
         /** [synthetic579] without the two metrics fw 4.45.0 and 4.46.0 dropped: 569 B / v3. */
         fun synthetic569(

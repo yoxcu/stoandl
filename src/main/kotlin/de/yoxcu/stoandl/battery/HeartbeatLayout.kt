@@ -237,7 +237,10 @@ internal object HeartbeatLayouts {
      *    bumped the version byte, and each shifts every offset behind it (the battery block @102 stays).
      *
      * Untagged development builds between releases can emit layouts that are not here; they are
-     * rejected, not decoded.
+     * rejected, not decoded. One of them has a released key: the builds between PebbleOS e971173e8
+     * and 99a8ec309 (2026-09-29/30, before 4.39.0) had two of the three 4.39 metrics and still
+     * `sifli_ipc_not_idle_count`, which is 575 B / v3 too. That row is [Layout.fwChecked]: a record
+     * takes it only when its own `fw_version` names 4.45.0 or later.
      */
     internal val LAYOUTS: List<Layout> = listOf(
         Layout(size = 507, version = 1, fw = "4.10.0"),
@@ -247,7 +250,7 @@ internal object HeartbeatLayouts {
         Layout(size = 523, version = 2, fw = "4.32.0"),
         Layout(size = 567, version = 3, fw = "4.33.0"),
         Layout(size = 579, version = 3, fw = "4.39.0"),
-        Layout(size = 575, version = 3, fw = "4.45.0"),
+        Layout(size = 575, version = 3, fw = "4.45.0", fwChecked = true),
         Layout(size = 569, version = 3, fw = "4.46.0"),
     )
 
@@ -258,7 +261,12 @@ internal object HeartbeatLayouts {
 
     private val metricNames: Set<String> = METRICS.mapTo(HashSet()) { it.name }
 
-    internal class Layout(val size: Int, val version: Int, val fw: String) {
+    /**
+     * One released layout. [fwChecked] marks a `(size, version)` that an untagged build before [fw]
+     * also sent with other metrics: such a record is this layout only when its `fw_version` (at the
+     * same offset in both) names release [fw] or later.
+     */
+    internal class Layout(val size: Int, val version: Int, val fw: String, val fwChecked: Boolean = false) {
         /** Metrics this release actually emits, in wire order. */
         val metrics: List<M> = METRICS.filter { it.inRelease(fw) }
 
@@ -330,8 +338,16 @@ internal object HeartbeatLayouts {
             }
             return null
         }
+        if (l.fwChecked) {
+            val release = l.str(p, "fw_version")?.let { RELEASE.find(it) }?.groupValues
+                ?.let { (_, major, minor, patch) -> "$major.$minor.${patch.ifEmpty { "0" }}" }
+            if (release == null || compareReleases(release, l.fw) < 0) return null
+        }
         return l
     }
+
+    /** The release in a PebbleOS `fw_version` tag: `v4.45.0`, `v4.44.0-12-gabcdef`, `v4.46`. */
+    private val RELEASE = Regex("^v(\\d+)\\.(\\d+)(?:\\.(\\d+))?")
 
     /** Decode every metric this layout defines, scale-divided, for the debug surface. */
     fun decodeAll(p: ByteArray): List<HeartbeatMetric> {

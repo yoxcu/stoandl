@@ -152,7 +152,7 @@ def main():
                 args.append(f'since = "{since[name].lstrip("v")}"')
             if name in until:
                 args.append(f'until = "{until[name].lstrip("v")}"')
-            unreleased = ref in (since[name], until.get(name))
+            unreleased = ref is not None and ref in (since[name], until.get(name))
             print(f"        M({', '.join(args)}),{mark if unreleased else ''}")
         print()
         for (size, version), (t, names) in layouts.items():

@@ -49,7 +49,10 @@ four layouts the version byte did not change. Every decoded layout, as `Heartbea
 
 A row covers every later release up to the next row, backports included (v4.27.2/3 and v4.30.2/3 send
 527 B / v1). Untagged development builds between releases can send layouts that are not in the table
-(the v3 metrics landed in five commits, 531 → 567 B); they are rejected, not decoded.
+(the v3 metrics landed in five commits, 531 → 567 B); they are rejected, not decoded. One collides
+with a release: the builds between `e971173e8` and `99a8ec309` (two of the three 4.39 metrics, and
+still `sifli_ipc_not_idle_count`) send 575 B / v3 as well, so that row is taken only when the record's
+own `fw_version` names 4.45.0 or later (`fwChecked`).
 
 Consequences that have already bitten us:
 

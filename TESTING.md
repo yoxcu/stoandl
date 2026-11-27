@@ -1359,7 +1359,7 @@ to confirm on hardware, both **without a serial cable**:
 2. **the pie now looks right.**
 
 **Helper (offline, no daemon):** `tools/hb_offset_check.py` re-reads the raw blobs stoandl already
-stored (the 523, 527 and 567 B layouts of fw ≥ 4.20 — `hrm@174` in all of them) (`<config>/battery/heartbeat/<serial>.ndjson`, stdlib only) and prints `hrm@174` in ms and as a % of
+stored (the 523, 527, 567, 579, 575 and 569 B layouts of fw ≥ 4.20 — `hrm@174` in all of them) (`<config>/battery/heartbeat/<serial>.ndjson`, stdlib only) and prints `hrm@174` in ms and as a % of
 the hour. Run it on the host where the daemon captures, or copy the `.ndjson` over and point
 `STOANDL_HB_DIR` at it. `--scan` adds a u32 neighbour dump to hunt the real offset if @174 is wrong.
 
