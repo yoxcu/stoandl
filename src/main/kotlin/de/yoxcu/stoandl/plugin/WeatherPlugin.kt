@@ -5,9 +5,9 @@
 package de.yoxcu.stoandl.plugin
 
 import de.yoxcu.stoandl.weather.weatherFahrenheit
+import de.yoxcu.stoandl.weather.windUnits
 import io.rebble.libpebblecommon.connection.LibPebble
 import io.rebble.libpebblecommon.database.dao.WatchPreference
-import io.rebble.libpebblecommon.database.entity.EnumWatchPref
 import io.rebble.libpebblecommon.database.entity.WeatherAppEntry
 import io.rebble.libpebblecommon.database.entity.WindUnits
 import io.rebble.libpebblecommon.imaging.EncodedImage
@@ -144,8 +144,7 @@ class WeatherPlugin internal constructor(
         val wanted = { property: String -> properties == null || property in properties }
         return combine(entries, imperialUnits, watchPrefs) { ordered, imperial, prefs ->
             val unit = if (weatherFahrenheit(prefs, imperial, firmware())) "°F" else "°C"
-            val wind = (prefs.firstOrNull { it.pref == EnumWatchPref.WindSpeed }?.valueOrDefault() as? WindUnits
-                ?: WindUnits.FromDistance).resolved(imperial)
+            val wind = windUnits(prefs, imperial)
             SourceEnvelope(
                 pluginUuid = pluginUuid.toString(),
                 validUntilMs = null,

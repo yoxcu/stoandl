@@ -53,6 +53,7 @@ import de.yoxcu.stoandl.plugin.PermissionPrompter
 import de.yoxcu.stoandl.plugin.PhoneState
 import de.yoxcu.stoandl.plugin.PluginSecretStore
 import de.yoxcu.stoandl.plugin.PluginControl
+import de.yoxcu.stoandl.plugin.PreferencesPlugin
 import de.yoxcu.stoandl.plugin.WeatherPlugin
 import de.yoxcu.stoandl.voice.ModelKind
 import de.yoxcu.stoandl.voice.StoandlTranscriptionProvider
@@ -91,6 +92,7 @@ import de.yoxcu.stoandl.weather.DeLocationSource
 import de.yoxcu.stoandl.location.GeoClueLocationProvider
 import de.yoxcu.stoandl.location.GeoClueProviders
 import de.yoxcu.stoandl.location.LiveGeolocation
+import de.yoxcu.stoandl.weather.WeatherPlace
 import de.yoxcu.stoandl.weather.WeatherSync
 import de.yoxcu.stoandl.weather.WeatherPlaces
 import de.yoxcu.stoandl.contacts.ContactResolver
@@ -373,6 +375,9 @@ class PebbleIntegration(
     private var notificationAppsControl: NotificationAppsControl? = null
     private val libPebbleRef = AtomicReference<LibPebble?>(null)
     private val weatherSyncRef = AtomicReference<WeatherSync?>(null)
+    // The places weather sync forecasts for, across its restarts (each WeatherSync publishes here, and clears it
+    // when stopped): the Preferences plugin's weather locations.
+    private val forecastPlaces = MutableStateFlow<List<WeatherPlace>>(emptyList())
     // The one GeoClue provider (weather's current location and watchapps' geolocation share its client
     // and cache), rebuilt when weather.gps_desktop_id changes; only this holder ever stops it.
     private val geoClue = GeoClueProviders({ config.weatherGpsDesktopId }) { id -> GeoClueLocationProvider(id, wakeups()) }
@@ -774,6 +779,11 @@ class PebbleIntegration(
         // Built-in plugins that need LibPebble itself (libpebble3's graph builds LibPebble from the plugin
         // registry). They serve only while plugins.enabled is on (the registry gates lookups).
         libPebble.registerPlugin(WeatherPlugin(libPebble, ::lastKnownFirmware))
+        libPebble.registerPlugin(PreferencesPlugin(
+            libPebble, ::lastKnownFirmware,
+            complications = configStore.updates.map { it.pluginsComplications },
+            places = forecastPlaces,
+        ))
         // Plugin subscriptions re-poll on the coroutine clock, which stops during suspend: re-read on resume.
         scope.launch {
             wakeups().collect {
@@ -1708,6 +1718,7 @@ class PebbleIntegration(
             wakeups = wakeups(),
             firmware = ::lastKnownFirmware,
             backlightSunTimes = config.weatherBacklightSunTimes,
+            publishedPlaces = forecastPlaces,
         )
         scope.launch {
             runCatching { seedWatchUnits() }.onFailure { log.warn { "Could not sync the watch's units: ${it.message}" } }
@@ -4709,7 +4720,8 @@ private class StoandlControlImpl(
  *  null when the value is read live by its consumer with nothing to restart (notification.per_app →
  *  the push gate; geolocation.enabled → LiveGeolocation; firmware.notify, firmware.auto_update(_window) → the
  *  notifier loop; tts.* →
- *  each synthesis; calendar.todos → the to-do writer; call.* → each call). `libpebble` only re-projects the
+ *  each synthesis; calendar.todos → the to-do writer; call.* → each call; plugins.complications → the
+ *  Preferences plugin). `libpebble` only re-projects the
  *  config libpebble3 reads live: the catch-up window, notification.respect_dnd, notification.window_state
  *  (offered to the watch at its next connect), and the calendar knobs, on which PhoneCalendarSyncer
  *  re-syncs by itself (a `calendar` refresh on top would be a second sync). */
@@ -4722,6 +4734,7 @@ internal fun serviceForConfigKey(key: String): String? = when {
     key == "calendar.todos" -> null
     key in LIBPEBBLE_CALENDAR_KEYS -> "libpebble"
     key.startsWith("calendar.") -> "calendar"
+    key == "plugins.complications" -> null
     key.startsWith("plugins.") -> "plugins"
     key.startsWith("apps.") -> "apps"
     key == "notification.forward" -> "notifications"

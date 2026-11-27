@@ -583,3 +583,8 @@ plugins.enabled = false
 plugins.permission_policy = ask_if_exfiltrating
 # Apps made before permissions keep internet access and what they declared, unless this is on.
 plugins.ask_legacy_apps = false
+# The readings watchfaces show in their complication slots (the built-in Preferences plugin's
+# preferences/complications, read by faces built with the newer SDK): up to five category/item[index].property
+# entries in slot order, `-` for an empty slot. The default is the official app's: temperature, phone battery,
+# next event, conditions. `stoandl plugins list` shows the category/item of every source.
+plugins.complications = weather/location[0].temperature, phone/phone_state[0].battery_level, calendar/event[0].starts_at, weather/location[0].condition

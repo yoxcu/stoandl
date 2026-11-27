@@ -145,6 +145,21 @@ class ConfigSchemaTest {
     }
 
     @Test
+    fun `complication slots take up to five slot entries, with - for an empty one`() {
+        val f = field("plugins.complications")
+        assertEquals("weather/location[0].temperature,-,finance/stock[1].price",
+            ok(f, "weather/location[0].temperature, -, finance/stock[1].price"))
+        assertEquals("", ok(f, ""), "every slot empty")
+        assertContains(err(f, "weather/location.temperature"), "category/item[index].property")
+        assertContains(err(f, "weather/location[0]"), "category/item[index].property")
+        assertContains(err(f, List(6) { "phone/phone_state[0].battery_level" }.joinToString(",")), "at most 5")
+        assertEquals("weather/location[0].temperature,phone/phone_state[0].battery_level,calendar/event[0].starts_at," +
+            "weather/location[0].condition", f.defaultValue())
+        assertEquals("plugins.enabled=true", f.requires)
+        assertEquals("", f.egress)
+    }
+
+    @Test
     fun `structured text fields validate their shape`() {
         val repo = field("firmware.github_repo")
         assertEquals("coredevices/PebbleOS", ok(repo, "coredevices/PebbleOS"))
@@ -375,6 +390,7 @@ class ConfigSchemaTest {
         // Structured text/list fields need a value their own validator accepts.
         else -> when (f.key) {
             "weather.locations" -> "Testville:1.5:2.5"
+            "plugins.complications" -> "-,finance/stock[0].price"
             "voice.url" -> "http://127.0.0.1:8080/v1/audio/transcriptions"
             "tts.url" -> "http://127.0.0.1:8000/v1/audio/speech"
             "voice.language" -> "de"

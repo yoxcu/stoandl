@@ -37,6 +37,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
@@ -60,6 +63,19 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 
 private val log = KotlinLogging.logger {}
+
+/**
+ * A place weather sync forecasts for, keyed as its Weather BlobDB record (and so the Weather plugin's instance):
+ * what the Preferences plugin serves as `preferences/weather_location`. The current location ([current]) has no
+ * coordinates until GeoClue gave a fix.
+ */
+data class WeatherPlace(
+    val key: Uuid,
+    val name: String,
+    val latitude: Double?,
+    val longitude: Double?,
+    val current: Boolean,
+)
 
 /**
  * Fetches weather for the configured fixed locations from Open-Meteo (free, no API key, no account —
@@ -113,7 +129,14 @@ class WeatherSync(
     // weather.backlight_sun_times: write the main place's sunrise and sunset into the watch's night-backlight
     // times after each sync.
     private val backlightSunTimes: Boolean = false,
+    // Where [places] is published: the daemon passes one flow that outlives each instance (weather turned off and
+    // on again builds a new one), so the Preferences plugin follows them all.
+    private val publishedPlaces: MutableStateFlow<List<WeatherPlace>> = MutableStateFlow(emptyList()),
 ) {
+    /** The places the last sync forecast for, in the watch's order (the current location first); empty before the
+     *  first sync and after [stop]. */
+    val places: StateFlow<List<WeatherPlace>> = publishedPlaces.asStateFlow()
+
     // Own child scope so the whole sync (on-connect trigger, periodic loop, in-flight fetches) can be
     // cancelled as a unit by [stop] when weather is turned off at runtime — without tearing the daemon
     // scope. A child of the parent job, so daemon shutdown still cancels it.
@@ -224,6 +247,7 @@ class WeatherSync(
     fun stop() {
         scope.cancel()
         client.close()
+        publishedPlaces.value = emptyList()
     }
 
     /**
@@ -239,6 +263,9 @@ class WeatherSync(
         // GPS current location first, so it sorts to the top of the watch's Weather app (and is the
         // primary location for timeline pins).
         val position = gpsPosition
+        // Without a fix the current location keeps the name and coordinates it last had.
+        var currentPlace = places.value.firstOrNull { it.current }
+            ?: WeatherPlace(currentLocationKey, gpsFallbackName, null, null, current = true)
         if (position != null) {
             // A retry (the last sync failed somewhere) forecasts at the last position without asking GeoClue.
             val retry = !lastSyncOk
@@ -253,6 +280,7 @@ class WeatherSync(
                 } else {
                     val (lat, lon) = coords
                     val name = (if (reverseGeocodeEnabled) nominatim.nameAt(lat, lon) else null) ?: gpsFallbackName
+                    currentPlace = WeatherPlace(currentLocationKey, name, lat, lon, current = true)
                     runCatching { fetchAt(currentLocationKey, name, lat, lon, isCurrentLocation = true, fahrenheit = fahrenheit) }
                         .getOrElse {
                             log.warn { "Weather fetch failed for current location: ${it.message}" }
@@ -277,6 +305,8 @@ class WeatherSync(
         }
 
         val results = tasks.awaitAll()
+        publishedPlaces.value = listOfNotNull(currentPlace.takeIf { position != null }) +
+            fixed.map { WeatherPlace(keyFor(it.name), it.name, it.latitude, it.longitude, current = false) }
         val populated = results.count { it.appData is WeatherLocationData.WeatherLocationDataPopulated }
         // Nothing fetched (a 503, no network): leave the watch's Weather app on the last forecast rather than
         // replacing it with empty entries; the retry below fills it in.

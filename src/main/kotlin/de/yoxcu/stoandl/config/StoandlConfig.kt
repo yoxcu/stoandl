@@ -1,6 +1,7 @@
 package de.yoxcu.stoandl.config
 
 import de.yoxcu.stoandl.notification.AppNamePlacement
+import de.yoxcu.stoandl.plugin.ComplicationSlot
 import de.yoxcu.stoandl.util.ConfFile
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.io.File
@@ -251,6 +252,9 @@ data class StoandlConfig(
     val pluginsPermissionPolicy: PermissionPolicyMode,
     /** Apps built before permissions (no manifest v2) are asked too, instead of keeping their old rights. */
     val pluginsAskLegacyApps: Boolean,
+    /** The readings the user wants in complication slots (the Preferences plugin's `preferences/complications`):
+     *  always [ComplicationSlot.SLOT_COUNT] long, null = an empty slot. Upstream's four until set. */
+    val pluginsComplications: List<ComplicationSlot?>,
     /** Capture datalog frames from custom watchapps (PebbleKit DataLogging) to NDJSON files under
      *  `~/.config/stoandl/datalog/<uuid>/<tag>.ndjson`. Local-only (no egress), but it writes
      *  app-supplied data to disk, so it's off by default — enable it to see which apps log data. */
@@ -564,6 +568,7 @@ data class StoandlConfig(
                     else -> PermissionPolicyMode.ASK_IF_EXFILTRATING
                 },
                 pluginsAskLegacyApps = parseBool(map["plugins.ask_legacy_apps"]),
+                pluginsComplications = parseComplications(list("plugins.complications", ComplicationSlot.entries(ComplicationSlot.DEFAULTS))),
                 datalog = parseBool(map["datalog.enabled"]),
                 firmwareGithub = parseBool(map["firmware.github"]),
                 firmwareGithubRepo = map["firmware.github_repo"]?.trim()?.takeIf { it.isNotEmpty() }
@@ -668,6 +673,14 @@ data class StoandlConfig(
                 } else {
                     WeatherLocation(name, lat, lon)
                 }
+            }
+
+        /** Parse `plugins.complications` (`category/item[index].property`, `-` for an empty slot) into the
+         *  slots. A malformed entry leaves its slot empty with a warning, so the slots after it keep their place. */
+        internal fun parseComplications(entries: List<String>): List<ComplicationSlot?> =
+            ComplicationSlot.slots(entries) { entry ->
+                log.warn { "Ignoring plugins.complications entry '$entry' (expected category/item[index].property, " +
+                    "at most ${ComplicationSlot.SLOT_COUNT})" }
             }
 
         /** Parse `id|url|username` CalDAV entries. The password is no longer in config — it lives in the

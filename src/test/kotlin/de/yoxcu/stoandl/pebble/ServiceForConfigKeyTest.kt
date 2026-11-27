@@ -48,4 +48,10 @@ class ServiceForConfigKeyTest {
     fun `window_state re-projects the libpebble3 config, which offers it at the next connect`() {
         assertEquals("libpebble", serviceForConfigKey("notification.window_state"))
     }
+
+    @Test
+    fun `complication slots are read live by the Preferences plugin, the other plugin keys re-log the plugins`() {
+        assertNull(serviceForConfigKey("plugins.complications"))
+        assertEquals("plugins", serviceForConfigKey("plugins.enabled"))
+    }
 }

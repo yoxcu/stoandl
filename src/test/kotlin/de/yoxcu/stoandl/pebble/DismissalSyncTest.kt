@@ -4,7 +4,13 @@ package de.yoxcu.stoandl.pebble
 
 import de.yoxcu.stoandl.dbus.NotifSource
 import de.yoxcu.stoandl.dbus.NotificationEvent
+import de.yoxcu.stoandl.testutil.strictStub
+import io.rebble.libpebblecommon.database.dao.TimelineNotificationRealDao
+import io.rebble.libpebblecommon.database.entity.BaseAction
+import io.rebble.libpebblecommon.packets.blobdb.TimelineActionType
 import io.rebble.libpebblecommon.packets.ProtocolCapsFlag
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.freedesktop.dbus.types.UInt32
 import kotlin.test.Test
@@ -80,6 +86,39 @@ class DismissalSyncTest {
         routes.remove(item) // WatchActionRouter drops the route before closing the desktop original
         owner.onEvent(closed(":1.5", 7, 3))
         assertTrue(retracted.isEmpty())
+    }
+
+    /** F38: a plugin's showNotification goes straight into libpebble3's notification table, with no route: a
+     *  wrist Dismiss of it must clear it on the watch and close nothing on the desktop. */
+    @Test
+    fun `a wrist dismiss of a plugin's notification closes nothing on the desktop`() = runBlocking {
+        val dismissed = mutableListOf<Pair<Uuid, String?>>()
+        val owners = NotifOwnerRegistry().apply {
+            register(object : NotifOwner {
+                override val id = "desktop"
+                override suspend fun onAction(itemId: Uuid, token: String?, actionId: String) = Unit
+                override suspend fun onReply(itemId: Uuid, token: String?, text: String) = Unit
+                override suspend fun onDismiss(itemId: Uuid, token: String?) { dismissed += itemId to token }
+            })
+        }
+        val deleted = mutableListOf<Uuid>()
+        val dao = strictStub<TimelineNotificationRealDao> { method, args ->
+            if (method != "markForDeletion") throw UnsupportedOperationException(method)
+            deleted += args!![0] as Uuid
+            Unit
+        }
+        val router = WatchActionRouter(routes, owners, null, dao, CoroutineScope(Dispatchers.Unconfined))
+        val dismiss = BaseAction(0u, TimelineActionType.Dismiss, emptyList())
+
+        val fromPlugin = Uuid.random()
+        val result = router.invoke(fromPlugin, dismiss, emptyList())
+        assertTrue(result.success)
+        assertEquals(listOf(fromPlugin), deleted)
+        assertTrue(dismissed.isEmpty(), "no desktop notification behind a plugin's")
+
+        val fromDesktop = sent(DesktopNotifRef.Fdo(":1.5", 7))
+        router.invoke(fromDesktop, dismiss, emptyList())
+        assertEquals(listOf(fromDesktop), dismissed.map { it.first }, "a desktop one is closed through its route")
     }
 
     @Test

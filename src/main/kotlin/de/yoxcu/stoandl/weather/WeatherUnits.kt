@@ -5,6 +5,7 @@ import io.rebble.libpebblecommon.connection.LibPebble
 import io.rebble.libpebblecommon.database.dao.WatchPreference
 import io.rebble.libpebblecommon.database.entity.EnumWatchPref
 import io.rebble.libpebblecommon.database.entity.TemperatureUnits
+import io.rebble.libpebblecommon.database.entity.WindUnits
 import io.rebble.libpebblecommon.services.FirmwareVersion
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -28,6 +29,12 @@ fun weatherFahrenheit(prefs: List<WatchPreference<*>>, imperial: Boolean, firmwa
     }
     return chosen.isFahrenheit(imperial)
 }
+
+/** The unit the watch shows wind in: its `unitsWind` pref, whose Automatic follows the distance units ([imperial]).
+ *  What the Weather plugin labels wind speeds by and the Preferences plugin reports (weather always goes in mph). */
+fun windUnits(prefs: List<WatchPreference<*>>, imperial: Boolean): WindUnits =
+    (prefs.firstOrNull { it.pref == EnumWatchPref.WindSpeed }?.valueOrDefault() as? WindUnits ?: WindUnits.FromDistance)
+        .resolved(imperial)
 
 /** [weatherFahrenheit] as it changes: on a units change on the host, on the watch, or of the temperature pref. */
 fun LibPebble.weatherInFahrenheit(firmware: () -> FirmwareVersion?): Flow<Boolean> =

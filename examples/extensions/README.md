@@ -41,13 +41,19 @@ in a GUI's plugin row. See [`../../docs/extensions.md`](../../docs/extensions.md
 - **`findphone/`** — a git submodule ([yoxcu/findphone](https://github.com/yoxcu/findphone)): the
   *Find My Phone* watchapp + its companion, a complete, forkable boilerplate. UP rings this computer,
   DOWN stops it. Has its own README, build, and `package.sh`. After cloning stoandl, run
-  `git submodule update --init` to populate it.
+  `git submodule update --init` to populate it. With `plugins.enabled` on you don't need it: see below.
 - **`assistant/`** — **Ask Claude** (Go, official Anthropic SDK): questions by notification reply or
   from its bundled C watchapp, answers as paged cards or streamed AppMessages. Uses `keepAwake` and a
   keyring-backed API key. Guide: [docs/assistant.md](../../docs/assistant.md); has its own README and
   `package.sh`.
 
 ## Install find-my-phone (one shot)
+
+With plugins on (`plugins.enabled = true`), use the built-in **Find My Phone** plugin instead: the official
+Find My Phone watchapp (in upstream's `pebble-plugins` repository) rings this computer through it, as does
+`stoandl plugins invoke "Find My Phone" ring` ([docs/plugins.md](../../docs/plugins.md)). This extension is
+the alternative for running without plugins. Don't run both: each rings on its own, with its own sound and
+desktop notification.
 
 ```sh
 cd findphone && ./package.sh                 # builds the .pbw + makes findphone.tar.gz (needs the Pebble SDK)

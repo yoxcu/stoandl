@@ -23,9 +23,35 @@ acts on yet.
 
 | Kind | What | Where it comes from |
 |---|---|---|
-| Built-in | **Weather** (`weather/location`, the official app's contract: now, today's high/low/feels-like and condition, plus the hourly and daily series, UV, precipitation, wind, humidity, sunrise/sunset and the place's UTC offset whenever the forecast carries them; reads what stoandl's weather sync fetched, no extra requests: 48 hours and 7 days from Open-Meteo, labelled in the watch's temperature unit. Upstream removed `weather/hour`: the hours are the `hourly_*` series), **Music** (`music/track`, play/pause/skip; the MPRIS bridge), **Calendar** (`calendar/event`; the calendar sync, cached between syncs), **Phone** (`phone/phone_state`: battery, Wi-Fi/cellular, cell generation; UPower, NetworkManager, ModemManager), **Watch Settings** and **Watch State** (launch apps; a Quick Launch action only on a watch that has it), **Find My Phone** (`phone/find_my_phone` rings this device while subscribed, plus `ring`/`stop` actions; the freedesktop alarm sound through `pw-play`/`paplay` and a desktop notification with Stop, at most 60 s) | stoandl / libpebble3 |
+| Built-in | **Weather** (`weather/location`, the official app's contract: now, today's high/low/feels-like and condition, plus the hourly and daily series, UV, precipitation, wind, humidity, sunrise/sunset and the place's UTC offset whenever the forecast carries them; reads what stoandl's weather sync fetched, no extra requests: 48 hours and 7 days from Open-Meteo, labelled in the watch's temperature unit. Upstream removed `weather/hour`: the hours are the `hourly_*` series), **Music** (`music/track`, play/pause/skip; the MPRIS bridge), **Calendar** (`calendar/event`; the calendar sync, cached between syncs), **Phone** (`phone/phone_state`: battery, Wi-Fi/cellular, cell generation; UPower, NetworkManager, ModemManager), **Watch Settings** and **Watch State** (launch apps; a Quick Launch action only on a watch that has it), **Find My Phone** (`phone/find_my_phone` rings this device while subscribed, plus `ring`/`stop` actions; the freedesktop alarm sound through `pw-play`/`paplay` and a desktop notification with Stop, at most 60 s), **Preferences** (`preferences/units`, `preferences/complications`, `preferences/weather_location`: [below](#preferences)) | stoandl / libpebble3 |
 | App | the `plugin.js` a `.pbw` ships (or a plugin-only `.pbw`), run in GraalJS with `fetch`, `WebSocket`, `navigator.geolocation`, `localStorage` and `Pebble.secureStorage` | `stoandl apps install x.pbw` |
 | Extension | an extension that declares a `plugin` block serves sources and actions over its JSON-RPC pipe ([extensions.md](extensions.md#serving-plugin-sources-and-actions)) | `stoandl ext install` |
+
+## Preferences
+
+The built-in **Preferences** plugin is where watchfaces built with the newer SDK read how you want things shown,
+as in the official app. Nothing is fetched for it.
+
+- `preferences/units`: one instance with `locale` (the connected watch's language, else this machine's),
+  `temperature` (`°C`/`°F`, the unit weather is sent in: the watch's Temperature setting on PebbleOS 4.45+,
+  else its distance units), `distance` (`km`/`mi`), `wind_speed` (the watch's wind unit), `pressure`
+  (`hPa`/`inHg`), `precipitation` (`mm`/`in`) and `clock` (`12h`/`24h`, the watch's 24h setting).
+- `preferences/complications`: the readings you want in a face's complication slots, `plugins.complications`
+  in `stoandl.conf` (Settings → Apps & plugins → *Complication slots*): up to five
+  `category/item[index].property` entries, `-` for an empty slot. Each set slot is one instance, its position
+  the instance id (`category`, `item`, `index`, `property`); an empty slot is none. The default is the official
+  app's four: `weather/location[0].temperature, phone/phone_state[0].battery_level,
+  calendar/event[0].starts_at, weather/location[0].condition`.
+- `preferences/weather_location`: the places weather sync forecasts for, the current location first (`name`,
+  `latitude`, `longitude` and `current`), keyed as the Weather plugin keys its instances. Only an app holding
+  the **Location** permission may read it, and it is empty while weather sync is off.
+
+```sh
+stoandl plugins read preferences/units
+stoandl daemon set plugins.complications 'weather/location[0].temperature, -, calendar/event[0].title'
+```
+
+_Implemented — to be tested ([TESTING.md §5.92](../TESTING.md))._ Off-device: `PreferencesPluginTest`.
 
 ## Permissions
 
@@ -95,6 +121,17 @@ stoandl config Stocks               # an app's own settings page (it can talk to
 
 The official app's example plugins (stocks, met-weather, hue, …) can be packed into `.pbw`s without the
 Pebble SDK with upstream's `scripts/pack-plugin-pbw.py`.
+
+### The plugin host API
+
+A `.pbw`'s plugin gets the official app 2.0's host calls: `Pebble.showNotification(…)` (needs the app's
+**ShowNotifications** permission), `Pebble.insertTimelinePin(…)` / `deleteTimelinePin(id)` (**Timeline**; a pin's
+actions can run the plugin's own actions), `Pebble.subscribeSource(…)` (another plugin's source, from inside its
+own source handler, at most 8), `Pebble.refreshSources(…)`, and sources served as **series** (values at a
+fixed step from a start time) with the subscriber's **limit** on how many instances it wants. A plugin's
+notification goes straight into the watch's notification list, not through the desktop bridge: dismissing it
+on the wrist closes nothing on the desktop. Off-device: fork `JsEngineTest`, `JsPluginHostTest`; daemon
+`DismissalSyncTest`. _Implemented — to be tested ([TESTING.md 5.77t](../TESTING.md))._
 
 ## OAuth sign-in (bring your own app)
 

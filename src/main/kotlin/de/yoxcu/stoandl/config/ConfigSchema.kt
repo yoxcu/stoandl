@@ -1,6 +1,7 @@
 package de.yoxcu.stoandl.config
 
 import de.yoxcu.stoandl.notification.AppNamePlacement
+import de.yoxcu.stoandl.plugin.ComplicationSlot
 import de.yoxcu.stoandl.util.ConfFile
 import de.yoxcu.stoandl.voice.ModelKind
 import de.yoxcu.stoandl.voice.VoiceModels
@@ -840,6 +841,15 @@ val GUI_CONFIG_FIELDS: List<ConfigField> = listOf(
         help = "Older apps keep internet access and what they declared, so they keep working. On makes them ask " +
             "like newer apps; some may not work until allowed.", requires = "plugins.enabled=true") {
         it.pluginsAskLegacyApps
+    },
+    list("plugins.complications", S_PLUGINS, "Complication slots",
+        "Readings watchfaces show in their slots, as category/item[index].property",
+        help = "Up to five, in order; - keeps a slot empty. Faces built with the newer SDK read them from the " +
+            "built-in Preferences plugin, the official app's choice until you set your own: temperature, phone " +
+            "battery, next event and conditions. `stoandl plugins list` names the sources.",
+        requires = "plugins.enabled=true", placeholder = "weather/location[0].temperature",
+        validate = { ComplicationSlot.invalid(ConfList.decode(it)) }) {
+        ComplicationSlot.entries(it.pluginsComplications)
     },
     text("weather.gps_desktop_id", advanced(P_APPS), "Location service app id",
         "Must match the GeoClue allow rule",

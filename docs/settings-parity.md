@@ -184,6 +184,7 @@ is nothing to reconcile. A finished model or voice download writes `voice.local_
 | Plugins and permissions | `plugins.enabled` | toggle | live | — | `false` |
 | Plugins and permissions | `plugins.permission_policy` | combo | live | ask_if_exfiltrating/always_ask/never_ask | `When data could leave` |
 | Plugins and permissions | `plugins.ask_legacy_apps` | toggle | live | — | `false` |
+| Plugins and permissions | `plugins.complications` | list | live | read per emission by the Preferences plugin (`configStore.updates`) | `weather/location[0].temperature,phone/phone_state[0].battery_level,calendar/event[0].starts_at,weather/location[0].condition` |
 | Advanced apps & plugins | `weather.gps_desktop_id` | text | live² | — | `stoandl` |
 
 ² Also the GeoClue identity for weather GPS. The shared provider holder `GeoClueProviders` (weather and `LiveGeolocation`) is keyed on the id.

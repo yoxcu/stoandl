@@ -1,5 +1,6 @@
 package de.yoxcu.stoandl.config
 
+import de.yoxcu.stoandl.plugin.ComplicationSlot
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -21,6 +22,27 @@ class ConfigReloadTest {
         val after = before.copy(datalog = !before.datalog, weatherEnabled = !before.weatherEnabled)
         assertEquals(listOf("weather.enabled", "datalog.enabled"), changedConfigFields(before, after).map { it.key })
         assertEquals(emptyList(), changedConfigFields(before, before.copy()))
+    }
+
+    @Test
+    fun `a hand edit of the complication slots is one changed key, and a no-op edit none`(): Unit = withTempConf { conf ->
+        val before = StoandlConfig.load(conf, logResult = false)
+        conf.writeText("plugins.complications = -, calendar/event[0].title\n")
+        val after = StoandlConfig.load(conf, logResult = false)
+        assertEquals(listOf("plugins.complications"), changedConfigFields(before, after).map { it.key })
+        assertEquals(listOf(null, ComplicationSlot("calendar", "event", 0, "title"), null, null, null), after.pluginsComplications)
+        conf.writeText("plugins.complications = weather/location[0].temperature,phone/phone_state[0].battery_level," +
+            "calendar/event[0].starts_at,weather/location[0].condition\n")
+        assertEquals(emptyList(), changedConfigFields(before, StoandlConfig.load(conf, logResult = false)), "the defaults written out")
+    }
+
+    private fun withTempConf(block: (File) -> Unit) {
+        val dir = Files.createTempDirectory("confreload").toFile()
+        try {
+            block(File(dir, "stoandl.conf").apply { writeText("") })
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     @Test

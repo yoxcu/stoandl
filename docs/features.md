@@ -880,8 +880,25 @@ The watch can ring this device: libpebble3's built-in **Find My Phone** plugin (
 notification with **Stop**. It stops when the watch or the plugin says so, on Stop, or after 60 s. No egress
 and no new setting; it is there while `plugins.enabled` is on, like every plugin
 ([plugins.md](plugins.md)). Try it with `stoandl plugins invoke "Find My Phone" ring`. Off-device:
-`FindMyPhoneRingerTest`. _Implemented — to be tested ([TESTING.md 5.77s](../TESTING.md))._ (The findphone extension
-([extensions.md](extensions.md)) still works and needs no plugins.)
+`FindMyPhoneRingerTest`. _Implemented — to be tested ([TESTING.md 5.77s](../TESTING.md))._
+
+With plugins on, this plugin and the official Find My Phone watchapp (now in upstream's `pebble-plugins`
+repository: upstream `d3e41414` dropped the bundled test apps) replace the findphone extension
+([examples/extensions/README.md](../examples/extensions/README.md)), which stays the way to do it with plugins
+off. Don't run both: each rings on its own, with its own sound and notification.
+
+### Preferences plugin: units, complication slots, weather locations
+
+The official app's built-in **Preferences** plugin, where faces built with the newer SDK read the user's
+settings: `preferences/units` (locale from the watch's language, else this machine's; temperature by the rule
+weather follows; distance, pressure, precipitation; the watch's wind unit and 24h clock),
+`preferences/complications` (the readings wanted in up to five complication slots, the new list key
+`plugins.complications`, default the official app's four: temperature, phone battery, next event, conditions)
+and `preferences/weather_location` (the places weather sync forecasts for, keyed like the Weather plugin's
+instances; Location permission only). The GUI edits the slots as a list row under Apps & plugins → Plugins and
+permissions, and lists the plugin in Apps & Faces → Plugins. No egress, no new switch: it is there while
+`plugins.enabled` is on ([plugins.md](plugins.md#preferences)). Off-device: `PreferencesPluginTest`,
+`ConfigSchemaTest`, `ConfigReloadTest`. _Implemented — to be tested ([TESTING.md §5.92](../TESTING.md))._
 
 ### PKJS: WebSocket, audio streams, permission queries
 
