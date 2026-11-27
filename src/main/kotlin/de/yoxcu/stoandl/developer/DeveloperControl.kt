@@ -1,11 +1,9 @@
 package de.yoxcu.stoandl.developer
 
-import de.yoxcu.stoandl.util.connectedDevice
 import io.github.oshai.kotlinlogging.KotlinLogging
+import io.rebble.libpebblecommon.connection.ConnectedPebble
 import io.rebble.libpebblecommon.connection.ConnectedPebbleDevice
-import io.rebble.libpebblecommon.connection.LibPebble
 import kotlinx.coroutines.runBlocking
-import java.util.concurrent.atomic.AtomicReference
 
 private val log = KotlinLogging.logger {}
 
@@ -20,7 +18,9 @@ private val log = KotlinLogging.logger {}
  * streaming. The transport picks the **LAN server (port 9000)** rather than the CloudPebble proxy
  * because stoandl pins `WatchConfig.lanDevConnection = true` (stoandl has no Rebble token, so the
  * proxy is useless). So this is pure wiring: drive the start/stop suspend calls and read the
- * `devConnectionActive` state.
+ * `devConnectionActive` and `devConnectionError` state. libpebble3 keeps a started connection across the
+ * watch's reconnects (its in-memory resumer re-arms it on each new link) until it is stopped, so a daemon
+ * start is the only time `developer.autostart` has to start it.
  *
  * Each method returns a status-prefixed string mirroring the other control classes: `ok:<...>`,
  * `notready:<msg>` (no watch), or `error:<msg>`.
@@ -31,17 +31,19 @@ private val log = KotlinLogging.logger {}
  * `developer.autostart` config); the CLI prints the warning.
  */
 class DeveloperControl(
-    private val libPebbleRef: AtomicReference<LibPebble?>,
+    /** The connected watch's developer connection (a [ConnectedPebbleDevice]), or null without one. */
+    private val device: () -> ConnectedPebble.DevConnection?,
 ) {
-    private fun device(): ConnectedPebbleDevice? = libPebbleRef.connectedDevice()
-
     /**
      * Start the LAN developer-connection server (port 9000). The server lives in the watch's
-     * per-connection scope, so it dies on disconnect — `developer.autostart` re-arms it on every
-     * reconnect. Returns `ok:9000`, `notready:<msg>` (no watch), or `error:<msg>`.
+     * per-connection scope; libpebble3 re-arms it on each reconnect until [stop]. One that already runs
+     * is left alone: a second start would launch a second server job next to it (restarting the
+     * server under a connected SDK client, the first job left holding the port). Returns `ok:9000`,
+     * `notready:<msg>` (no watch), or `error:<msg>`; a bind failure comes later, in [status].
      */
     fun start(): String {
         val dev = device() ?: return "notready:No watch connected"
+        if (dev.devConnectionActive.value) return "ok:9000"
         return try {
             runBlocking { dev.startDevConnection() }
             log.info { "Developer connection started (LAN WebSocket server on 0.0.0.0:9000)" }
@@ -65,9 +67,12 @@ class DeveloperControl(
         }
     }
 
-    /** Report whether the server is running. Returns `ok:active`/`ok:inactive` or `notready:<msg>`. */
+    /** Report whether the server is running: `ok:active`, `ok:inactive`, `error:<msg>` when it isn't
+     *  because its last start failed (libpebble3's `devConnectionError`, e.g. port 9000 taken), or
+     *  `notready:<msg>`. */
     fun status(): String {
         val dev = device() ?: return "notready:No watch connected"
-        return "ok:${if (dev.devConnectionActive.value) "active" else "inactive"}"
+        if (dev.devConnectionActive.value) return "ok:active"
+        return dev.devConnectionError.value?.let { "error:${it.lines().first()}" } ?: "ok:inactive"
     }
 }

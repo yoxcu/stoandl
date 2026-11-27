@@ -137,7 +137,7 @@ tab-separated payloads. "CLI" is the `stoandl` subcommand that calls each method
 | Method | In → Out | Purpose | CLI |
 |---|---|---|---|
 | `BluetoothStatus` | `() → s` | Whether host Bluetooth is on/usable: `ok:on` / `ok:off`. libpebble3's state, read from BlueZ: `on` = some adapter exists and is `Powered` (rfkill and airplane mode show as `Powered=false`, `PowerState=off-blocked`). While it is off the daemon makes no connection attempts. The daemon logs every transition; this method exposes the state for polling. | `watch list` (a line when off), GUI |
-| `ListWatches` | `() → as` | Known watches, one record each: `name\tstate\tbattery\ttransport` (below). | `watch list` (also bare `watch`) |
+| `ListWatches` | `() → as` | Known watches, one record each: `name\tstate\tbattery\ttransport\tcolor\taccent\tshape\tupdating` (below). | `watch list` (also bare `watch`) |
 | `Battery` | `() → s` | Active watch's battery: `ok:<name>\t<level>` (0–100), `unknown:<name>`, or `notready:`. | `watch battery` |
 | `BatteryHistory` | `(s,x) → s` | Battery %-over-time series for `(watch, sinceEpoch)` (empty watch = connected). `ok:` + newline-joined `ts\tlevel\tsource\tvoltage` records (see below); `notready:` when capture is off. | `watch battery history` |
 | `BatteryInsights` | `(s) → s` | Derived insights for the GUI Battery card. `ok:` + 12 tab fields (see below), `unknown:<name>` (too little data), or `notready:`. | `watch battery insights` |
@@ -157,9 +157,15 @@ tab-separated payloads. "CLI" is the `stoandl` subcommand that calls each method
 | `WatchDetails` | `() → s` | Structured details for the connected watch: `ok:name\tcode\tmodel\tplatform\ttransport\tfirmware\tserial\tbattery\tlastSync`, or `notready:`. | *(GUI; no standalone verb — see `support`/`watch list`)* |
 | `SetWatchNickname` | `(s,s) → s` | Rename a known watch `(query, nickname)` (exact-then-unique-substring; nickname non-empty). `ok:`/`notfound:`/`error:`/`notready:`. | `watch rename <name> <new name>` |
 
-`ListWatches` record: `name \t state \t battery \t transport` — `state` ∈ `connected` | `recovery` |
-`connecting` | `disconnected`; `battery` is the 0–100 level for a connected watch, else empty; `transport` is
-`ble`/`classic` for a connected watch, else empty. `recovery` is a watch connected in its recovery firmware
+`ListWatches` record: `name \t state \t battery \t transport \t color \t accent \t shape \t updating` —
+`state` ∈ `connected` | `recovery` | `connecting` | `disconnected`; `battery` is the 0–100 level for a connected
+watch, else empty; `transport` is `ble`/`classic` for a connected watch, else empty. `color` and `accent` are
+the case's `#rrggbb` colours from libpebble3's model table (`WatchColor`, the one colour source: a client keeps
+no table of its own), `color` empty when the watch reports no model colour (some classic watches), `accent`
+empty for a one-colour case; `shape` is `round` for a Time Round or Round 2 case, else `rect`. `updating` is
+`reboot:<version>` while a `connecting` watch comes back from a firmware install's reboot, `prf:<version>`
+while it reboots into recovery to install a downgrade, else empty (it clears once the watch is connected;
+`FirmwareStatus` stays the install's own progress). `recovery` is a watch connected in its recovery firmware
 (PRF): `SideloadFirmware`/`UpdateFirmware`/`FirmwareStatus`, `GetCoreDump`, `GatherLogs` and
 `WatchInfoText` work on it, every other watch method answers as if no watch were connected
 (`notready:`/`unknown:`). A client should offer only those tools for it — they are how a watch stuck in
@@ -471,9 +477,9 @@ ack — `ok:` means "queued", not "done".
 
 | Method | In → Out | Purpose | CLI |
 |---|---|---|---|
-| `StartDevConnection` | `() → s` | Start the LAN WebSocket server (port 9000) bridging the Pebble SDK/CloudPebble to the watch. `ok:9000` / `notready:` / `error:`. **Binds `0.0.0.0`, no auth.** | `developer start` |
+| `StartDevConnection` | `() → s` | Start the LAN WebSocket server (port 9000) bridging the Pebble SDK/CloudPebble to the watch. `ok:9000` / `notready:` / `error:`; while it runs, `ok:9000` again and nothing restarted. libpebble3 keeps it across the watch's reconnects until `StopDevConnection` (not across a daemon restart: `developer.autostart`). The bind comes after the reply, so a failure shows in `DevConnectionStatus`. **Binds `0.0.0.0`, no auth.** | `developer start` |
 | `StopDevConnection` | `() → s` | Stop the developer server. | `developer stop` |
-| `DevConnectionStatus` | `() → s` | `ok:active` / `ok:inactive` / `notready:`. | `developer status` |
+| `DevConnectionStatus` | `() → s` | `ok:active` / `ok:inactive` / `error:<msg>` (not running: its last start failed, e.g. port 9000 taken) / `notready:`. | `developer status` (exit 1 on `error:`) |
 
 ### Extensions / plugins (`stoandl ext`)
 
@@ -566,7 +572,7 @@ per-service masters (notifications, weather, calendar, music, health, dnd) are o
 
 | Method | Fields |
 |---|---|
-| `ListWatches` | `name` · `state`(connected/recovery/connecting/disconnected) · `battery`(0–100 or empty) · `transport`(ble/classic or empty) |
+| `ListWatches` | `name` · `state`(connected/recovery/connecting/disconnected) · `battery`(0–100 or empty) · `transport`(ble/classic or empty) · `color`(#rrggbb or empty) · `accent`(#rrggbb or empty) · `shape`(round/rect) · `updating`(reboot:/prf:`<version>` or empty) |
 | `ListApps` | `uuid` · `type` · `order` · `flags`(⊆ active,sideloaded,config,system,synced) · `title` · `developer` · `version` |
 | `ListWatchPrefs` | `id` · `type` · `current` · `default` · `allowed` · `flags`(⊆ debug,needsfw) · `name` · `description` · `section` · `help` · `requires` |
 | `ListCalendars` | `id` · `name` · `enabled`/`disabled` · `accountId`(owning source id, `discover`, or empty) |
@@ -735,7 +741,7 @@ or egress concerns).
 
 *Active watch, battery, transport, known-watch list, pair/connect/repair/unpair.*
 
-**Satisfied by:** `ListWatches` (identity + state + battery snapshot), `Battery` (active watch
+**Satisfied by:** `ListWatches` (identity + state + battery snapshot, the case's colour and shape, a firmware install's reboot), `Battery` (active watch
 level), `BatteryHistory`/`BatteryInsights` (trend + charging/voltage/time-to-empty), `Connect`, `Disconnect`+`LinkPause`,
 `Pair`+`PairStatus`, `Repair`, `Unpair`, `WatchInfoText` (free-text details panel).
 

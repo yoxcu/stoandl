@@ -938,7 +938,7 @@ stoandl developer start            # prints the host's LAN address(es) + a secur
 # on your dev machine (in a watchapp project):
 pebble install --phone <host-ip>   # install + run on the watch
 pebble logs    --phone <host-ip>   # stream app + PKJS logs
-stoandl developer status           # active / inactive
+stoandl developer status           # active / inactive / failed (exit 1, e.g. port 9000 taken)
 stoandl developer stop             # tear the server down
 ```
 
@@ -947,12 +947,13 @@ stoandl developer stop             # tear the server down
 > the watch. It's therefore off by default and started explicitly; stop it when you're done developing.
 > It's a plain LAN listener — nothing is uploaded anywhere (no egress).
 
-The server lives in the watch's connection scope, so it goes away when the watch disconnects. Set the
-key below to bring it back up automatically on every connect (handy for a dedicated dev device):
+Once started, the server comes back by itself when the watch reconnects (libpebble3 re-arms it) until
+`stoandl developer stop`; that memory doesn't outlive the daemon. Set the key below to start it on the
+first watch connect after the daemon starts (handy for a dedicated dev device):
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `developer.autostart` | `false` | Auto-start the developer connection (LAN server, port 9000) on every watch connect. Leave off unless you accept the unauthenticated-LAN-listener exposure above; `stoandl developer start`/`stop` work on demand regardless. |
+| `developer.autostart` | `false` | Auto-start the developer connection (LAN server, port 9000) on the first watch connect after a daemon start; it then survives reconnects by itself. Leave off unless you accept the unauthenticated-LAN-listener exposure above; `stoandl developer start`/`stop` work on demand regardless. |
 
 ## Health / activity
 

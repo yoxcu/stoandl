@@ -1503,9 +1503,14 @@ private fun watchList() = withControl { control ->
             val parts = entry.split('\t')
             val battery = parts.getOrElse(2) { "" }
             val transport = parts.getOrElse(3) { "" }
+            val updating = parts.getOrElse(7) { "" }
             val tail = buildString {
                 if (battery.isNotBlank()) append("  ${battery}%")
                 if (transport.isNotBlank()) append("  $transport")
+                when {
+                    updating.startsWith("reboot:") -> append("  installing PebbleOS ${updating.removePrefix("reboot:")}")
+                    updating.startsWith("prf:") -> append("  rebooting into recovery to install ${updating.removePrefix("prf:")}")
+                }
             }
             println("  %-24s %-12s%s".format(parts.getOrElse(0) { entry }, parts.getOrElse(1) { "" }, tail))
         }
@@ -2733,6 +2738,13 @@ private fun ctlDeveloper(rest: List<String>) {
                 val (kind, body) = splitStatus(resp)
                 if (kind != "ok") { handleStatusResponse(resp); return }
                 val port = body.ifEmpty { "9000" }
+                // The server binds after the call returns; a taken port shows in the status a moment later.
+                Thread.sleep(500)
+                val (now, why) = splitStatus(control.DevConnectionStatus())
+                if (now == "error") {
+                    System.err.println("Developer connection failed: $why")
+                    System.exit(EXIT_FAILURE); return
+                }
                 println("Developer connection started (port $port).")
                 println()
                 println("Install / live-debug with the Pebble SDK, from this host or another machine on the LAN:")
@@ -2752,8 +2764,12 @@ private fun ctlDeveloper(rest: List<String>) {
             "status" -> {
                 val resp = control.DevConnectionStatus()
                 val (kind, body) = splitStatus(resp)
-                if (kind == "ok") println("Developer connection is ${if (body == "active") "active (port 9000)" else "inactive"}.")
-                else handleStatusResponse(resp)
+                when (kind) {
+                    "ok" -> println("Developer connection is ${if (body == "active") "active (port 9000)" else "inactive"}.")
+                    // Not running because its last start failed (e.g. port 9000 taken).
+                    "error" -> { println("Developer connection failed: $body"); System.exit(EXIT_FAILURE) }
+                    else -> handleStatusResponse(resp)
+                }
             }
             else -> {
                 System.err.println("Usage: stoandl developer <start | stop | status>")
@@ -2931,7 +2947,10 @@ private fun ctlStatus() = withControl { control ->
 
     ask { control.VoiceStatus() }?.let { println("Speech to text: ${engineState(it)}") }
     ask { control.TtsStatus() }?.let { println("Text to speech: ${engineState(it)}") }
-    if (ask { control.DevConnectionStatus() } == "ok:active") println("Developer connection: on (LAN port 9000)")
+    ask { control.DevConnectionStatus() }?.let { dev ->
+        if (dev == "ok:active") println("Developer connection: on (LAN port 9000)")
+        else if (dev.startsWith("error:")) println("Developer connection: failed (${dev.removePrefix("error:")})")
+    }
 
     if (live == null) exitProcess(EXIT_FAILURE)
 }

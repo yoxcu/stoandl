@@ -522,8 +522,10 @@ stoandl developer status   # query state
 Pebble-protocol frames to/from the watch, installs `.pbw` bundles, and streams PKJS logs. Wiring-only:
 the whole feature already lives in libpebble3; stoandl just pins `WatchConfig.lanDevConnection=true`
 (so the transport picks the LAN server, not the token-gated CloudPebble proxy it can't use), adds the
-D-Bus methods + CLI, and an opt-in `developer.autostart` that re-arms the server on every connect (the
-server lives in the per-connection scope, so it dies on disconnect). **Security**: the server binds
+D-Bus methods + CLI, and an opt-in `developer.autostart` that starts the server on the first connect after a
+daemon start (libpebble3 re-arms a started server on every reconnect itself; _to be tested_ with the SDK's
+firmware install and the bind error, see [Developer connection: firmware, reconnects,
+errors](#developer-connection-firmware-reconnects-errors)). **Security**: the server binds
 `0.0.0.0:9000` with no authentication — while running, anyone on the network can install apps and
 relay protocol traffic to the watch — so it's off by default, started explicitly, and the CLI prints
 the warning. No egress. _**Hardware-verified.** [TESTING.md §5.19](../TESTING.md)._ See
@@ -733,6 +735,26 @@ tested_ ([TESTING.md §5.77](../TESTING.md)). What changes for a user:
   ([TESTING 5.77v](../TESTING.md)).
 - **Startup:** if libpebble3 never lists the known watches, the daemon exits after 2 minutes so systemd
   restarts it ([TESTING 5.77w](../TESTING.md)).
+
+### Watch list: case colour and shape, a firmware install's reboot
+
+As on the official app's watches screen, each known watch on the Watch tab leads with its case: a rounded
+rectangle, or a circle for a Time Round or Round 2, in the case's colour and ringed with its accent (a Time 2
+Black/Red: black with a red ring); the active watch's card shows it before the name. The colours come from
+libpebble3's model table through `ListWatches` (new `color`, `accent`, `shape` columns), so the GUI keeps no
+table of its own. While a watch reboots for a firmware install, its row reads "Installing PebbleOS
+<version>…" (a downgrade: "Rebooting into recovery to install <version>") instead of Connecting, and `stoandl
+watch list` says the same (the `updating` column) ([TESTING 5.75q, 5.77h](../TESTING.md)).
+
+### Developer connection: firmware, reconnects, errors
+
+With libpebble3 `de47e36f` the developer connection also installs firmware from the SDK (`pebble install
+--phone <ip> <firmware>.pbz`, with the SDK's progress), and a started connection survives the watch's
+reconnects by itself, until `developer stop` or a daemon restart. stoandl no longer starts it a second time
+on a reconnect (`developer.autostart` now matters only for the first connect after a daemon start), and a
+server that couldn't start, e.g. with port 9000 taken, is reported: `stoandl developer start` and `status`
+print `Developer connection failed: …` and exit 1, and Watch details shows the error under its switch, which
+goes back off ([TESTING 5.198, 5.19b–5.19d](../TESTING.md)).
 
 ### Heart rate zones and each workout's heart rate
 

@@ -908,8 +908,10 @@ val GUI_CONFIG_FIELDS: List<ConfigField> = listOf(
     // === Developer (shown at the top of Diagnostics & developer) ===
     toggle("developer.autostart", S_DEVELOPER, "Start developer connection automatically",
         "No password: anyone on your network can install apps",
-        help = "Starts the developer connection (port 9000, all interfaces) whenever a watch connects, so the " +
-            "Pebble SDK and CloudPebble can install and debug apps. Leave off and start it by hand when needed.") {
+        help = "Starts the developer connection (port 9000, all interfaces) when a watch first connects after " +
+            "stoandl starts, so the Pebble SDK and CloudPebble can install apps and firmware and debug apps. A " +
+            "started connection survives the watch's reconnects by itself, so this only matters after a " +
+            "restart. Leave off and start it by hand when needed.") {
         it.developerAutostart
     },
     toggle("datalog.enabled", S_DEVELOPER, "Save app data logs",

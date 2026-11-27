@@ -154,6 +154,9 @@ import io.rebble.libpebblecommon.notification.NotificationListenerConnection
 import io.rebble.libpebblecommon.packets.DataLoggingOutgoingPacket
 import io.rebble.libpebblecommon.packets.ProtocolCapsFlag
 import io.rebble.libpebblecommon.metadata.supportsHrm
+import io.rebble.libpebblecommon.metadata.WatchColor
+import io.rebble.libpebblecommon.metadata.WatchType
+import io.rebble.libpebblecommon.connection.color
 import io.rebble.libpebblecommon.services.WatchInfo
 import io.rebble.libpebblecommon.services.FirmwareVersion
 import java.time.LocalDate
@@ -737,7 +740,7 @@ class PebbleIntegration(
         screenshotControl = ScreenshotControl(libPebbleRef)
         logsControl = LogsControl(libPebbleRef)
         debugControl = DebugControl(libPebbleRef)
-        developerControl = DeveloperControl(libPebbleRef)
+        developerControl = DeveloperControl { libPebbleRef.connectedDevice<ConnectedPebbleDevice>() }
         // Always built (the per-app store always exists now); per_app only gates enforcement in push().
         notificationAppsControl = NotificationAppsControl(jvm.notificationApps, appNamePlacements, vibePatterns::custom)
         watchConnector = jvm.watchConnector
@@ -2065,13 +2068,14 @@ class PebbleIntegration(
         }
     }
 
-    /** Auto-start the developer connection (LAN server, port 9000) on every fresh watch connect when
-     *  `developer.autostart` is on. The server lives in the watch's per-connection scope and dies on
-     *  disconnect, so re-arming it on each reconnect is what makes autostart actually persistent. Off
-     *  by default — the server is an unauthenticated LAN listener (see [DeveloperControl]). */
+    /** Auto-start the developer connection (LAN server, port 9000) on a fresh watch connect when
+     *  `developer.autostart` is on. Once started, libpebble3 re-arms it on every reconnect by itself (an
+     *  in-memory resumer), so this matters for the first connect after a daemon start; on the later ones
+     *  [DeveloperControl.start] finds it running and leaves it alone. Off by default — the server is an
+     *  unauthenticated LAN listener (see [DeveloperControl]). */
     private fun startDeveloperAutostart() {
         log.info {
-            if (config.developerAutostart) "Developer connection autostart on (LAN server :9000 on every watch connect)"
+            if (config.developerAutostart) "Developer connection autostart on (LAN server :9000 from the first watch connect)"
             else "Developer connection autostart off (developer.autostart=false)"
         }
         // The hook is always registered and the switch checked INSIDE it (like the firmware notifier
@@ -3027,13 +3031,20 @@ private fun clearStalePebbleBonds(): List<String> {
 }
 
 /**
- * One `ListWatches` record, `name\tstate\tbattery\ttransport`; the WatchesChanged signal diffs the same
- * records. `recovery` is a watch connected in its recovery firmware (PRF): reachable for a firmware flash,
- * a core dump and logs (they take any [CommonConnectedDevice]), but not a [ConnectedPebbleDevice], so
- * everything else treats it as absent. Battery and transport (`ActiveDevice.usingBtClassic`) are only
- * known on a live link; empty otherwise.
+ * One `ListWatches` record, `name\tstate\tbattery\ttransport\tcolor\taccent\tshape\tupdating`; the
+ * WatchesChanged signal diffs the same records. `recovery` is a watch connected in its recovery firmware
+ * (PRF): reachable for a firmware flash, a core dump and logs (they take any [CommonConnectedDevice]), but
+ * not a [ConnectedPebbleDevice], so everything else treats it as absent. Battery and transport
+ * (`ActiveDevice.usingBtClassic`) are only known on a live link; empty otherwise.
+ *
+ * The case: `color`/`accent` are `#rrggbb` from libpebble3's [WatchColor] table (the one colour source; the
+ * GUI keeps no copy), empty for a watch that reports none or one the table lacks; `shape` is `round` for a
+ * Time Round or Round 2 case, else `rect`. `updating` is `reboot:<version>` while a watch reconnects after
+ * an install rebooted it, `prf:<version>` while it reboots into recovery to install a downgrade, else
+ * empty: libpebble3 keeps that only on a connecting watch, from the state its last link ended in, so it
+ * clears once the watch is back (a later link that ends without an install replaces it).
  */
-private fun watchRecord(d: PebbleDevice): String {
+internal fun watchRecord(d: PebbleDevice): String {
     val state = when (d) {
         is ConnectedPebbleDevice -> "connected"
         is ConnectedPebbleDeviceInRecovery -> "recovery"
@@ -3043,8 +3054,19 @@ private fun watchRecord(d: PebbleDevice): String {
     val live = d as? CommonConnectedDevice
     val battery = live?.batteryLevel?.toString() ?: ""
     val transport = live?.let { if (it.usingBtClassic) "classic" else "ble" } ?: ""
-    return "${d.displayName()}\t$state\t$battery\t$transport"
+    val color = d.color()?.takeIf { it != WatchColor.Unknown }
+    val shape = if (color?.platform == WatchType.CHALK || color?.platform == WatchType.GABBRO) "round" else "rect"
+    val updating = (d as? ConnectingPebbleDevice)?.rebootingForFirmwareUpdate?.let {
+        (if (it.viaPrf) "prf:" else "reboot:") + it.update.version.stringVersion
+    } ?: ""
+    return listOf(
+        d.displayName(), state, battery, transport,
+        color?.let { rgbHex(it.color) } ?: "", color?.accentColor?.let(::rgbHex) ?: "", shape, updating,
+    ).joinToString("\t")
 }
+
+/** An ARGB colour as `#rrggbb` (alpha dropped). */
+private fun rgbHex(argb: Long): String = "#%06x".format(argb and 0xFFFFFF)
 
 /** Extracts /org/bluez/hciN/dev_XX… from a PebbleBleIdentifier asString ({"object_path":"…"}). */
 private fun bluezObjectPath(identifierAsString: String): String? =

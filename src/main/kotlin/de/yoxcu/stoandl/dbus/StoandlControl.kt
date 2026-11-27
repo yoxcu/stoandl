@@ -245,11 +245,16 @@ interface StoandlControl : DBusInterface {
      *  to show a "Bluetooth is off" state instead of an empty no-watch screen. */
     fun BluetoothStatus(): String
 
-    /** List known watches, one per entry, tab-separated `name\tstate\tbattery\ttransport` (state:
-     *  connected / recovery / connecting / disconnected; battery is the 0–100 level for a connected
-     *  watch, else empty; transport is `ble`/`classic` for a connected watch, else empty). `recovery` is
-     *  a watch connected in its recovery firmware (PRF): only the firmware, core-dump, logs and watch-info
-     *  methods work on it. Empty list if none are known. */
+    /** List known watches, one per entry, tab-separated
+     *  `name\tstate\tbattery\ttransport\tcolor\taccent\tshape\tupdating` (state: connected / recovery /
+     *  connecting / disconnected; battery is the 0–100 level for a connected watch, else empty; transport
+     *  is `ble`/`classic` for a connected watch, else empty). `recovery` is a watch connected in its
+     *  recovery firmware (PRF): only the firmware, core-dump, logs and watch-info methods work on it.
+     *  `color`/`accent` are the case's `#rrggbb` colours from libpebble3's model table (empty when the
+     *  watch reports none, accent empty for a one-colour case), `shape` is `round` (Time Round, Round 2)
+     *  or `rect`. `updating` is `reboot:<version>` while a watch reconnects after a firmware install
+     *  rebooted it, `prf:<version>` while it reboots into recovery to install a downgrade, else empty.
+     *  Empty list if none are known. */
     fun ListWatches(): List<String>
 
     /** The connected watch's battery level. Status-prefixed: `ok:<name>\t<level>` (0–100),
@@ -615,13 +620,17 @@ interface StoandlControl : DBusInterface {
     /** Start the developer connection: a LAN WebSocket server (port 9000) that bridges the Pebble SDK
      *  (`pebble install --phone <ip>`) / CloudPebble to the connected watch over BLE for installing and
      *  live-debugging apps. The server binds all interfaces with no auth, so it's started on demand.
-     *  Returns `ok:9000` (server port), `notready:<msg>` (no watch), or `error:<msg>`. */
+     *  libpebble3 keeps it across the watch's reconnects until [StopDevConnection] (in memory: a daemon
+     *  start needs `developer.autostart` or a new start); starting it while it runs changes nothing.
+     *  Returns `ok:9000` (server port), `notready:<msg>` (no watch), or `error:<msg>`. The server binds
+     *  after this returns: a failed bind shows in [DevConnectionStatus]. */
     fun StartDevConnection(): String
 
     /** Stop the developer connection server. Returns `ok:`, `notready:<msg>`, or `error:<msg>`. */
     fun StopDevConnection(): String
 
-    /** Whether the developer connection server is running. Returns `ok:active`/`ok:inactive` or
+    /** Whether the developer connection server is running. Returns `ok:active`, `ok:inactive`,
+     *  `error:<msg>` (not running because its last start failed, e.g. port 9000 taken) or
      *  `notready:<msg>`. */
     fun DevConnectionStatus(): String
 

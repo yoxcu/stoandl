@@ -349,8 +349,9 @@ language.download = false
 #
 # ⚠ This opens an UNAUTHENTICATED WebSocket server on 0.0.0.0:9000 (all interfaces): while it runs,
 # anyone on your network can install apps and relay protocol traffic to the watch. So it's off by
-# default and you start it explicitly. Set the key below to auto-start it on every watch connect
-# (e.g. a dedicated dev device) — leave it false unless you understand the exposure.
+# default and you start it explicitly. A started connection survives the watch's reconnects; set the
+# key below to also start it on the first watch connect after stoandl starts (e.g. a dedicated dev
+# device) — leave it false unless you understand the exposure.
 developer.autostart = false
 
 # ── Health / activity ──────────────────────────────────────────────────────────────────────────
