@@ -189,8 +189,9 @@ class WatchPrefsControlTest {
             WatchPreference(QuicklaunchWatchPref.QlUp, QuickLaunchSetting(true, SystemAppIDs.AIRPLANE_MODE_UUID)),
         )
         val rows = control.list().map { it.split('\t') }
-        assertEquals(listOf("Quiet Time", "Timeline Future", "Airplane Mode"), rows.map { it[2] })
-        assertEquals(listOf("Quiet Time", "Timeline Future", "off"), rows.map { it[3] })
+        assertEquals(listOf("qlUp", "qlBack", "qlSingleClickDown"), rows.map { it[0] }, "WatchPrefText's order")
+        assertEquals(listOf("Airplane Mode", "Quiet Time", "Timeline Future"), rows.map { it[2] })
+        assertEquals(listOf("off", "Quiet Time", "Timeline Future"), rows.map { it[3] })
         assertEquals(
             "off|Quiet Time|Backlight|Motion Backlight|Airplane Mode|Toggle Touch|Timeline Past|Timeline Future|" +
                 "Clear Notifications|<app name or uuid>",
@@ -336,7 +337,7 @@ class WatchPrefsControlTest {
 
     @Test
     fun `with no watch known the language pref stays listed`() {
-        assertEquals(listOf("language", "clock24h"), languageRows().map { it[0] })
+        assertEquals(listOf("clock24h", "language"), languageRows().map { it[0] })
     }
 
     @Test
@@ -382,6 +383,27 @@ class WatchPrefsControlTest {
         assertEquals("ok:Set unitsWind = m/s (syncs to the watch on next connect)", control.setOne("unitsWind", "m/s"))
         firmware = null
         assertEquals("Automatic|km/h|mph|m/s|knots", windRow()[4], "no watch known: every option")
+    }
+
+    /** Away, the reply judges the watch that `allowed` and `needsfw` do: the one last seen. */
+    @Test
+    fun `setting knots while the watch is away names the firmware it last ran`() {
+        val away = WatchPrefsControl(
+            fakeLibPebble(),
+            resolveAppUuid = { null },
+            appName = { null },
+            lastKnownFirmware = { fw("v4.41.2") },
+        )
+        assertEquals(
+            "ok:Set unitsWind = knots (knots needs PebbleOS 4.42 or later, the watch runs v4.41.2; " +
+                "it syncs once the watch is updated)",
+            away.setOne("unitsWind", "knots"),
+        )
+        assertEquals(
+            "ok:Set speakerMuted = true (needs PebbleOS 4.48 or later, the watch runs v4.41.2; " +
+                "it syncs once the watch is updated)",
+            away.setOne("speakerMuted", "on"),
+        )
     }
 
     @Test

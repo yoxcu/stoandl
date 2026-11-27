@@ -4,6 +4,7 @@ import de.yoxcu.stoandl.assertGuiFixture
 import io.rebble.libpebblecommon.connection.LibPebble
 import io.rebble.libpebblecommon.database.dao.WatchPreference
 import io.rebble.libpebblecommon.database.entity.BoolWatchPref
+import io.rebble.libpebblecommon.database.entity.ColorWatchPref
 import io.rebble.libpebblecommon.database.entity.EnumWatchPref
 import io.rebble.libpebblecommon.database.entity.NumberWatchPref
 import io.rebble.libpebblecommon.database.entity.QuickLaunchSetting
@@ -118,6 +119,24 @@ class WatchPrefTextTest {
         assertEquals(listOf("", "lightPreset=Advanced", ""), rows.map { it[10] })
     }
 
+    /**
+     * The table's order, not libpebble3's (which lists the schedules after the colours): Dark Mode's schedule
+     * follows Dark Mode also where the firmware drops its requires (a watch below 4.48, or none known yet).
+     */
+    @Test
+    fun `a schedule follows its switch without a requires`() {
+        listed = listOf(
+            WatchPreference(ColorWatchPref.ThemeHighlightColor, null),
+            WatchPreference(ScheduleWatchPref.DarkModeSchedule, null),
+            WatchPreference(EnumWatchPref.DarkMode, null),
+        )
+        for (lastKnown in listOf(fw("v4.47.3"), null, fw("v4.48.0"))) {
+            val rows = control(lastKnown = lastKnown).list().map { it.split('\t') }
+            assertEquals(listOf("darkMode", "darkModeSchedule", "themeHighlightColor"), rows.map { it[0] }, "$lastKnown")
+            assertEquals(if (lastKnown == null || lastKnown.minor < 48) "" else "darkMode=Schedule", rows[1][10])
+        }
+    }
+
     /** Firmware before 4.22 has no backlight preset, so the settings it bundles are the user's own there. */
     @Test
     fun `a requires clause on a pref the firmware lacks is dropped`() {
@@ -154,7 +173,7 @@ class WatchPrefTextTest {
      */
     @Test
     fun `the gui mock's watch-pref fixture is current`() {
-        val rendered = all.sortedBy { WatchPrefText.sectionIndex(WatchPrefText.section(it)) }.joinToString("") { pref ->
+        val rendered = all.sortedWith(WatchPrefText.displayOrder).joinToString("") { pref ->
             listOf(pref.id, WatchPrefText.section(pref), WatchPrefText.help(pref), WatchPrefText.requires(pref))
                 .joinToString("\t", postfix = "\n")
         }

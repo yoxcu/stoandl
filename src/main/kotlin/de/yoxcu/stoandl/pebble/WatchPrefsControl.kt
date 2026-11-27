@@ -157,7 +157,9 @@ class WatchPrefsControl(
             libPebble.setWatchPref(wp)
             // Keep a pinned `watch.<id>` in stoandl.conf in step, else it would revert this on reconnect.
             syncPinnedPref?.invoke(pref.id, raw.trim())
-            val sync = (tooOldFor(pref, connectedFirmware()) ?: optionTooOldFor(wp, connectedFirmware()))
+            // The watch `allowed` and `needsfw` judge: the fork's gate holds the record back from it on connect too.
+            val firmware = lastKnownFirmware()
+            val sync = (tooOldFor(pref, firmware) ?: optionTooOldFor(wp, firmware))
                 ?.let { "$it; it syncs once the watch is updated" }
                 ?: "syncs to the watch on next connect"
             val audience = gatedAction(wp)?.takeIf { !watchKnown() }?.audience?.let { "; $it" } ?: ""
@@ -184,8 +186,8 @@ class WatchPrefsControl(
     }
 
     /**
-     * Tab-separated records, grouped by [WatchPrefText] section: `id \t type \t current \t default \t allowed
-     * \t flags \t name \t description \t section \t help \t requires`. `flags` is a comma list: `debug` for an
+     * Tab-separated records in [WatchPrefText.displayOrder] (by section, then as its table lists them): `id \t type \t
+     * current \t default \t allowed \t flags \t name \t description \t section \t help \t requires`. `flags` is a comma list: `debug` for an
      * advanced pref, `needsfw` for one the watch's firmware ([lastKnownFirmware]) is too old for. A requires clause naming a pref the
      * watch's firmware ([lastKnownFirmware]) is too old for is left out: that firmware ignores it, so it gates
      * nothing. So is one naming a pref only some firmware has while no firmware is known, rather than lock
@@ -196,7 +198,7 @@ class WatchPrefsControl(
     fun list(): List<String> {
         val current = loadPrefs()?.let(::readByLastKnownWatch) ?: return emptyList()
         val firmware = lastKnownFirmware()
-        return current.sortedBy { WatchPrefText.sectionIndex(WatchPrefText.section(it.pref)) }.map { wp ->
+        return current.sortedWith(compareBy(WatchPrefText.displayOrder) { it.pref }).map { wp ->
             val pref = wp.pref
             val gatedBy = WatchPrefText.requiredPref(pref)?.let { WatchPref.from(it) }
             val gateMissing = gatedBy?.minFirmware != null && (firmware == null || tooOldFor(gatedBy, firmware) != null)

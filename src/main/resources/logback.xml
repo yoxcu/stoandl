@@ -62,9 +62,11 @@
     <logger name="PebbleProtocol" level="${logLevel}"/>
     <logger name="PebbleProtocolRunner" level="${logLevel}"/>
 
-    <!-- Watch-side blobdb write-back for pref keys libpebble3 doesn't map (DnD schedule,
-         HRM prefs, etc.). Harmless — watch firmware has more pref types than we know about. -->
-    <logger name="WatchPrefItem" level="WARN"/>
+    <!-- Watch prefs: follows STOANDL_LOG. At DEBUG it says why a set pref waits ("Not sending watch pref
+         unitsWind = 4: the option needs PebbleOS 4.42 …", a key too new, retired or a quick-launch action the
+         watch lacks); the keys the firmware has and libpebble3 doesn't map are TRACE. -->
+    <logger name="WatchPrefItem" level="${logLevel}"/>
+    <!-- Watch-side blobdb write-back it can't decode. Harmless: the firmware has more pref types than we know. -->
     <logger name="WatchPrefRealDao" level="WARN"/>
 
     <!-- Suppress permanently — these are never useful at normal verbosity -->

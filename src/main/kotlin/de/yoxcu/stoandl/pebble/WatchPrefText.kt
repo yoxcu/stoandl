@@ -191,8 +191,18 @@ internal object WatchPrefText {
     fun requires(pref: WatchPref<*>): String =
         requiresOf[pref.id]?.let { (id, values) -> values.joinToString("|") { "$id=$it" } }.orEmpty()
 
-    /** Display order: by [SECTIONS], stable within a section. */
-    fun sectionIndex(section: String): Int = SECTIONS.indexOf(section).let { if (it < 0) SECTIONS.size else it }
+    /** Where [sectionOf] lists each pref: its place within its section. */
+    private val tableIndex: Map<String, Int> = sectionOf.keys.withIndex().associate { (i, id) -> id to i }
+
+    /**
+     * Display order: by [SECTIONS], then as this table lists a section's prefs (a schedule right after the switch
+     * it waits for: `darkModeSchedule` after `darkMode`, also where the firmware leaves no `requires` to pair them
+     * by); a pref the table doesn't list follows, in libpebble3's order. The GUI keeps it as it comes.
+     */
+    val displayOrder: Comparator<WatchPref<*>> = compareBy(
+        { SECTIONS.indexOf(section(it)).let { i -> if (i < 0) SECTIONS.size else i } },
+        { tableIndex[it.id] ?: Int.MAX_VALUE },
+    )
 
     /** The ids this table mentions, for the test that keeps it in step with libpebble3. */
     internal val knownIds: Set<String> get() = sectionOf.keys + helpOf.keys + requiresOf.keys + nameOf.keys +

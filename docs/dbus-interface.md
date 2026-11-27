@@ -269,7 +269,8 @@ except where two prefs would share a name: `systemTextSize` reads **Menu Text Si
 **Schedule 5**. `section` is the GUI section title, in this order: *Quick launch*, *Backlight &
 display*, *Theme*, *Notifications & timeline*, *Quiet Time*, *Vibration*, *Speaker*, *Music*, *Time, units &
 language*, *Health*, *Motion & menus*, *Advanced* (diagnostic prefs), and *Other* for a pref stoandl doesn't know
-yet. A pref the watch's firmware reads as something else is left out (`language` on multi-pack firmware, 4.42 and
+yet. Within a section the records come in `WatchPrefText`'s order, a schedule right after the switch it waits for
+(`darkModeSchedule` after `darkMode`, also where its `requires` is dropped), and a client keeps that order. A pref the watch's firmware reads as something else is left out (`language` on multi-pack firmware, 4.42 and
 later; judged by the connected, else the last connected watch), and so is one it no longer takes from a phone:
 from PebbleOS 4.42 the four weekday and weekend Quiet Time rows (`dndWeekdayScheduleEnabled`, `dndWeekdaySchedule`,
 `dndWeekendScheduleEnabled`, `dndWeekendSchedule`), which that firmware only mirrors from its first two schedules.
