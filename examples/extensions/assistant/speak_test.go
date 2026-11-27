@@ -396,6 +396,42 @@ func TestKeepAwakeRenews(t *testing.T) {
 	}
 }
 
+// With no total (a question, which can wait on tools past the 60 s cap) the hold renews until released.
+func TestKeepAwakeUntilReleased(t *testing.T) {
+	defer func(m, e time.Duration) { awakeHoldMax, awakeRenewEarly = m, e }(awakeHoldMax, awakeRenewEarly)
+	awakeHoldMax, awakeRenewEarly = 100*time.Millisecond, 40*time.Millisecond
+	f := newFakeAPI(t)
+	a, out := newTestAssistant(t, f, nil)
+	var mu sync.Mutex
+	next := 0
+	defer fakeHost(a, out, func(l map[string]any) map[string]any {
+		if l["method"] != "keepAwake" {
+			return nil
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		next++
+		return map[string]any{"token": string(rune('a' + next - 1))}
+	})()
+	release := a.keepAwake("answering a question", 0)
+	isHold := func(l map[string]any) bool { return l["method"] == "keepAwake" }
+	waitFor(t, out, "sixth hold", func(map[string]any) bool { return count(out, isHold) >= 6 })
+	release()
+	n := count(out, isHold)
+	time.Sleep(150 * time.Millisecond)
+	if count(out, isHold) != n {
+		t.Fatalf("renewed after the release")
+	}
+	waitFor(t, out, "last release", func(map[string]any) bool {
+		return count(out, func(l map[string]any) bool { return l["method"] == "release" }) >= n
+	})
+	for _, l := range out.lines() {
+		if isHold(l) && params(l)["maxMs"].(float64) != 100 {
+			t.Fatalf("hold %v", params(l))
+		}
+	}
+}
+
 // The vendored copies must not drift from the shared ones.
 func TestVendoredCopies(t *testing.T) {
 	for local, shared := range map[string]string{

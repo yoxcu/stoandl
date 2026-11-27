@@ -484,8 +484,10 @@ func runAsk(parent context.Context, client anthropic.Client, req askRequest, hoo
 	params := req.params()
 	var text strings.Builder
 	var content []json.RawMessage
-	gap := false // a non-text block came after the last text
-	rounds := 0  // requests that carried tool results
+	gap := false      // a non-text block came after the last text
+	rounds := 0       // requests that carried tool results
+	waiting := true   // firstTimer runs: this request has streamed no text yet
+	var read []string // the tool results sent back, for a search request made after them
 
 	for resend := 0; ; resend++ {
 		stream := client.Beta.Messages.NewStreaming(ctx, params)
@@ -522,6 +524,9 @@ func runAsk(parent context.Context, client anthropic.Client, req askRequest, hoo
 				if ev.Delta.Type == "text_delta" && ev.Delta.Text != "" {
 					if res.TTFT == 0 {
 						res.TTFT = time.Since(start)
+					}
+					if waiting {
+						waiting = false
 						firstTimer.Stop()
 					}
 					text.WriteString(ev.Delta.Text)
@@ -583,9 +588,14 @@ func runAsk(parent context.Context, client anthropic.Client, req askRequest, hoo
 		case anthropic.BetaStopReasonToolUse:
 			if !req.Searching && callsLookup(msg) {
 				req.Searching = true
+				if len(read) > 0 {
+					// The search request has no client tools, so it can't carry the tool round: its results go as text.
+					req.Prompt += "\n\nAlready read for this question:\n" + strings.Join(read, "\n")
+				}
 				params = req.params()
 				content = nil
 				gap = text.Len() > 0
+				waiting = true
 				firstTimer.Reset(firstTextTimeout)
 				if hooks.Searching != nil {
 					hooks.Searching()
@@ -594,6 +604,7 @@ func runAsk(parent context.Context, client anthropic.Client, req askRequest, hoo
 			}
 			if calls := localToolCalls(msg); len(calls) > 0 && hooks.Tool != nil {
 				// The tools wait on the daemon and the wrist, not on the API: neither limit runs meanwhile.
+				waiting = false
 				firstTimer.Stop()
 				capTimer.Stop()
 				if !anyDataCall(calls) || rounds == maxToolRounds {
@@ -620,6 +631,7 @@ func runAsk(parent context.Context, client anthropic.Client, req askRequest, hoo
 				for _, c := range calls {
 					o := hooks.Tool(ctx, c)
 					results = append(results, anthropic.NewBetaToolResultBlock(c.ID, o.Result, o.IsError))
+					read = append(read, toolNote(c, o))
 				}
 				if ctx.Err() != nil {
 					res.Err = classify(ctx.Err(), context.Cause(ctx))
@@ -630,6 +642,7 @@ func runAsk(parent context.Context, client anthropic.Client, req askRequest, hoo
 				content = nil
 				gap = text.Len() > 0
 				capTimer.Reset(requestTimeout)
+				waiting = true
 				firstTimer.Reset(firstTextTimeout)
 				continue
 			}
@@ -641,6 +654,15 @@ func runAsk(parent context.Context, client anthropic.Client, req askRequest, hoo
 		res.Content = echoable(append(content, blocks...))
 		return res
 	}
+}
+
+// toolNote is one tool call and its result as a line of text.
+func toolNote(c toolCall, o toolOutcome) string {
+	s := c.Name + " " + strings.TrimSpace(string(c.Input))
+	if o.IsError {
+		return s + " failed: " + o.Result
+	}
+	return s + ": " + o.Result
 }
 
 func callsLookup(msg anthropic.BetaMessage) bool {

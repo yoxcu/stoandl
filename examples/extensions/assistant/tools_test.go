@@ -250,6 +250,47 @@ func TestActionAskedOnTheWrist(t *testing.T) {
 	}
 }
 
+// An action the daemon doesn't answer in time, or answers TIMEOUT, may still happen: the answer says so.
+func TestActionTimeoutMayStillHappen(t *testing.T) {
+	defer func(d time.Duration) { invokeWait = d }(invokeWait)
+	invokeWait = 100 * time.Millisecond
+	in := actionInput{Plugin: "m-uuid", Action: "set_playing", Args: map[string]any{"on": false},
+		Question: "Pause the music?", Confirmation: "Music paused."}
+	for name, answer := range map[string]map[string]any{
+		"no answer": nil,
+		"TIMEOUT":   {"ok": false, "code": "TIMEOUT", "message": "no response in 20s"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			withCatalogWait(t)
+			f := newFakeAPI(t, toolResponse("toolu_1", actionTool, in))
+			a, out := newTestAssistant(t, f, map[string]string{"tools.watch_actions": "true"})
+			stop := fakeHost(a, out, func(l map[string]any) map[string]any {
+				switch l["method"] {
+				case "listPlugins":
+					return map[string]any{"plugins": testCatalog}
+				case "invokePlugin":
+					return answer
+				case "keepAwake":
+					return map[string]any{"token": "t"}
+				}
+				return nil
+			})
+			defer stop()
+			a.onReply("item1", anchorToken, "pause the music")
+			card := params(waitFor(t, out, "confirmation card", func(l map[string]any) bool {
+				return isNotify(l) && strings.HasPrefix(fmt.Sprint(params(l)["extToken"]), confirmPrefix)
+			}))
+			a.onAction("item9", card["extToken"].(string), actionYes)
+			n := params(waitFor(t, out, "answer card", func(l map[string]any) bool {
+				return isNotify(l) && params(l)["extToken"] != card["extToken"]
+			}))
+			if n["body"] != "No answer yet: it may still happen." {
+				t.Fatalf("body %q", n["body"])
+			}
+		})
+	}
+}
+
 // A timer and a reminder become one addReminder each, the moment sent with its offset, the answer saying it.
 func TestTimerAndReminder(t *testing.T) {
 	now := time.Date(2026, 10, 21, 23, 2, 0, 0, berlin(t))

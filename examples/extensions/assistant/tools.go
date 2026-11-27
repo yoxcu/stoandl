@@ -219,7 +219,9 @@ var (
 	catalogAge  = time.Minute      // a list older than this is fetched again
 	readWait    = 20 * time.Second // the daemon's read gives up after 15 s
 	confirmWait = 45 * time.Second // a confirmation not answered by then is a no
-	hostWait    = 10 * time.Second // a reminder, an action, a reply
+	hostWait    = 10 * time.Second // a reminder, a reply
+	// The daemon gives an action 20 s (a .pbw plugin's own request limit) before it answers TIMEOUT.
+	invokeWait = 25 * time.Second
 )
 
 // pluginCatalog is the host's plugin list for this question, fetched again when older than catalogAge: from
@@ -293,13 +295,16 @@ func (a *assistant) runTool(ctx context.Context, j *job, ts toolSet, c toolCall)
 
 func said(s string) toolOutcome   { return toolOutcome{Say: s, Result: s} }
 func failed(s string) toolOutcome { return toolOutcome{Say: s, Result: s, IsError: true} }
+
+const noAnswer = "no answer from stoandl"
+
 func waitHost[T any](ctx context.Context, ch <-chan T, d time.Duration) (T, string) {
 	var zero T
 	select {
 	case v := <-ch:
 		return v, ""
 	case <-time.After(d):
-		return zero, "no answer from stoandl"
+		return zero, noAnswer
 	case <-ctx.Done():
 		return zero, "cancelled"
 	}
@@ -401,12 +406,15 @@ func (a *assistant) runAction(ctx context.Context, ts toolSet, raw json.RawMessa
 	}
 	ch := make(chan outcome, 1)
 	a.ext.InvokePlugin(plugin.UUID, action.Name, in.Args, func(ok bool, text, code, err string) { ch <- outcome{ok, text, code, err} })
-	o, werr := waitHost(ctx, ch, hostWait)
+	o, werr := waitHost(ctx, ch, invokeWait)
 	if werr != "" {
 		o.err = werr
 	}
 	a.ext.Logf("tools: action %s/%s ok=%t code=%s err=%q", plugin.Name, action.Name, o.ok, o.code, o.err)
 	switch {
+	case o.err == noAnswer || !o.ok && o.code == "TIMEOUT":
+		// Given up on, not refused: the plugin may still be doing it, so asking again could do it twice.
+		return failed("No answer yet: it may still happen.")
 	case o.err != "":
 		return failed(hostError("do that", o.err, pluginsOffHint))
 	case !o.ok:

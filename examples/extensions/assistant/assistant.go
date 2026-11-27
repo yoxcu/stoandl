@@ -313,7 +313,9 @@ func (a *assistant) cancelLocked(cause error) {
 func (a *assistant) prefix() string { return prefixKey(a.cfg.systemExtra(), a.cfg.WebSearch) }
 
 func (a *assistant) run(j *job, req askRequest) {
-	release := a.keepAwake("answering a question", awakeHoldMax)
+	// Until the answer is in: a question with tools can outlast the 60 s request limit, which stops
+	// while a tool waits (a Do it card, an action, a read) and restarts with each read round.
+	release := a.keepAwake("answering a question", 0)
 	defer release()
 
 	var res askResult

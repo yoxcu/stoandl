@@ -214,13 +214,16 @@ old for to-dos" (a daemon without `addTodo`).
 
 A tool that can't do its job says why instead: "Plugins are off: …", "Couldn't set the reminder: that time has
 passed", "Couldn't do that: <the plugin's message>", "Couldn't save the note: <error>", or "this stoandl is too old
-for it" (a daemon without the method). While a tool waits on the daemon or on the wrist, the 20 s and 60 s
-limits are paused; a read's second request gets them afresh.
+for it" (a daemon without the method). An action the plugin hasn't finished within the daemon's 20 s answers
+"No answer yet: it may still happen." (it can still finish: don't ask again at once). While a tool waits on
+the daemon or on the wrist, the 20 s and 60 s limits are paused; a read's second request gets them afresh. A
+web lookup after a read gets what was read as text, since its one-off search request carries no other tools.
 
 No text within 20 s, or a network error, gives `Claude: no answer`; a request is capped at 60 s (any text
 by then is shown, marked cut). HTTP 401/403 → `key rejected`; 429/529/overloaded → `busy`; a refusal →
 `Claude declined`; other API errors → `Claude: error <status>` with the API's message. Only one question
-runs at a time: a new one cancels the running one. While a question runs the extension holds a short
-logind sleep block (`keepAwake`, at most 60 s), so a phone doesn't suspend mid-answer.
+runs at a time: a new one cancels the running one. While a question runs the extension holds a logind sleep
+block (`keepAwake`, 60 s at a time, renewed until the answer is in: a tool's wait can outlast the 60 s
+request cap), so a phone doesn't suspend mid-answer.
 
 _Implemented — to be tested ([TESTING.md §5.50](../TESTING.md); to-dos §5.76; tools §5.94)._

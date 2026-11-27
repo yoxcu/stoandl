@@ -34,6 +34,7 @@ type fakeResponse struct {
 	errTyp string // error type for non-200
 	events []string
 	delay  time.Duration // before the first event
+	gap    time.Duration // between events
 }
 
 func newFakeAPI(t *testing.T, responses ...fakeResponse) *fakeAPI {
@@ -71,7 +72,14 @@ func (f *fakeAPI) handle(w http.ResponseWriter, r *http.Request) {
 	case <-r.Context().Done():
 		return
 	}
-	for _, ev := range resp.events {
+	for i, ev := range resp.events {
+		if i > 0 && resp.gap > 0 {
+			select {
+			case <-time.After(resp.gap):
+			case <-r.Context().Done():
+				return
+			}
+		}
 		var typ struct {
 			Type string `json:"type"`
 		}
@@ -654,6 +662,55 @@ func TestLookupEscalatesToOneOffSearch(t *testing.T) {
 	}
 	if hist := fmt.Sprint(reqs[1]["messages"]); strings.Contains(hist, "thinking") || !strings.Contains(hist, "Hello!") {
 		t.Fatalf("search request replays history as plain text: %s", hist)
+	}
+}
+
+// A web lookup after a read: the one-off search request has no client tools, so the read's result
+// reaches it as text in the user turn.
+func TestLookupAfterReadCarriesTheRead(t *testing.T) {
+	f := newFakeAPI(t,
+		toolResponse("toolu_r", readTool, readInput{Category: "weather", Item: "location"}),
+		fakeResponse{events: sseMessage("tool_use", 300, 15, lookupBlock())},
+		fakeResponse{events: sseMessage("end_turn", 6000, 20, searchBlock(), textBlock("Rain tomorrow, and the match is on."))},
+	)
+	req := testClient(f)
+	req.Model, req.WebSearch = modelSonnet, true
+	tool := func(_ context.Context, c toolCall) toolOutcome {
+		return toolOutcome{Result: "Berlin: tomorrow rain, 12°C"}
+	}
+	res := runAsk(context.Background(), newClient("sk-test", f.srv.URL), req, streamHooks{Tool: tool})
+	if res.Err != nil || res.Text != "Rain tomorrow, and the match is on." {
+		t.Fatalf("result %+v", res)
+	}
+	reqs := f.requests()
+	if len(reqs) != 3 {
+		t.Fatalf("requests: %d", len(reqs))
+	}
+	msgs, _ := json.Marshal(reqs[2]["messages"])
+	if !strings.Contains(string(msgs), "Already read for this question:\\nread_watch_data {") ||
+		!strings.Contains(string(msgs), "}: Berlin: tomorrow rain, 12°C") || strings.Contains(string(msgs), "tool_result") {
+		t.Fatalf("search request: %s", msgs)
+	}
+}
+
+// Text before a read doesn't leave the next round's first-text limit running: it stops on that round's text.
+func TestFirstTextLimitPerRound(t *testing.T) {
+	defer func(a, b time.Duration) { firstTextTimeout, requestTimeout = a, b }(firstTextTimeout, requestTimeout)
+	firstTextTimeout, requestTimeout = 150*time.Millisecond, 5*time.Second
+	words := make([]string, 10)
+	for i := range words {
+		words[i] = "word "
+	}
+	f := newFakeAPI(t,
+		fakeResponse{events: sseMessage("tool_use", 300, 40, textBlock("Let me check."),
+			toolUseBlock("toolu_r", readTool, readInput{Category: "weather", Item: "location"}))},
+		// About 40 ms to the first text, 400 ms in all: well past the limit, which must not cut it.
+		fakeResponse{gap: 20 * time.Millisecond, events: sseMessage("end_turn", 20, 10, textBlock(words...))},
+	)
+	tool := func(_ context.Context, c toolCall) toolOutcome { return toolOutcome{Result: "12°C"} }
+	res := runAsk(context.Background(), newClient("k", f.srv.URL), testClient(f), streamHooks{Tool: tool})
+	if res.Err != nil || !strings.HasSuffix(res.Text, strings.Join(words, "")) {
+		t.Fatalf("result %+v", res)
 	}
 }
 

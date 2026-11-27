@@ -352,8 +352,8 @@ func speechErrorCard(err string) Notification {
 	return speechCard("Couldn't read aloud", cutUTF8(err, 100))
 }
 
-// keepAwake holds off suspend for up to total, renewing the host's holds (at most 60 s each) before
-// they expire. The returned func releases it, also when a token arrives after the work ended.
+// keepAwake holds off suspend for up to total (0: until released), renewing the host's holds (at most
+// 60 s each) before they expire. The returned func releases it, also when a token arrives after the work ended.
 func (a *assistant) keepAwake(why string, total time.Duration) func() {
 	var mu sync.Mutex
 	var tok string
@@ -363,8 +363,12 @@ func (a *assistant) keepAwake(why string, total time.Duration) func() {
 	holdMax, renewEarly := awakeHoldMax, awakeRenewEarly
 	var take func()
 	take = func() {
-		left := time.Until(deadline)
-		ms := int((min(left, holdMax) + time.Millisecond - 1) / time.Millisecond) // whole ms, rounded up
+		hold, more := holdMax, true
+		if total > 0 {
+			left := time.Until(deadline)
+			hold, more = min(left, holdMax), left > holdMax
+		}
+		ms := int((hold + time.Millisecond - 1) / time.Millisecond) // whole ms, rounded up
 		a.ext.KeepAwake(why, ms, func(t string) {
 			mu.Lock()
 			defer mu.Unlock()
@@ -376,7 +380,7 @@ func (a *assistant) keepAwake(why string, total time.Duration) func() {
 				tok = t
 			}
 		})
-		if left > holdMax {
+		if more {
 			mu.Lock()
 			if !released {
 				timer = time.AfterFunc(holdMax-renewEarly, take)
