@@ -180,7 +180,7 @@ class PreferencesPlugin internal constructor(
                 val units = units(
                     imperial = imperial,
                     fahrenheit = weatherFahrenheit(prefs, imperial, firmware()),
-                    wind = windUnits(prefs, imperial),
+                    wind = windUnits(prefs, imperial, firmware()),
                     clock24h = prefs.firstOrNull { it.pref == BoolWatchPref.Clock24h }?.valueOrDefault() as? Boolean
                         ?: BoolWatchPref.Clock24h.defaultValue,
                     locale = language?.takeIf { it.isNotBlank() }?.replace('_', '-') ?: defaultLocale(),

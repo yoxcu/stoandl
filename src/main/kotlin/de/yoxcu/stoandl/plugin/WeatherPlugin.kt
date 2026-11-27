@@ -171,7 +171,7 @@ class WeatherPlugin internal constructor(
         val wanted = { property: String -> properties == null || property in properties }
         return combine(entries, imperialUnits, watchPrefs) { ordered, imperial, prefs ->
             val unit = if (weatherFahrenheit(prefs, imperial, firmware())) "°F" else "°C"
-            val wind = windUnits(prefs, imperial)
+            val wind = windUnits(prefs, imperial, firmware())
             SourceEnvelope(
                 pluginUuid = pluginUuid.toString(),
                 validUntilMs = null,

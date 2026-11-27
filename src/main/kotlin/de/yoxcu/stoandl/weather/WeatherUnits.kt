@@ -29,11 +29,24 @@ fun weatherFahrenheit(prefs: List<WatchPreference<*>>, imperial: Boolean, firmwa
     return chosen.isFahrenheit(imperial)
 }
 
-/** The unit the watch shows wind in: its `unitsWind` pref, whose Automatic follows the distance units ([imperial]).
- *  What the Weather plugin labels wind speeds by and the Preferences plugin reports (weather always goes in mph). */
-fun windUnits(prefs: List<WatchPreference<*>>, imperial: Boolean): WindUnits =
-    (prefs.firstOrNull { it.pref == EnumWatchPref.WindSpeed }?.valueOrDefault() as? WindUnits ?: WindUnits.FromDistance)
-        .resolved(imperial)
+/**
+ * The unit the watch shows wind in: its `unitsWind` pref, whose Automatic follows the distance units ([imperial]).
+ * What the Weather plugin labels wind speeds by and the Preferences plugin reports (weather always goes in mph).
+ * The same firmware gate as [weatherFahrenheit]: a watch before 4.37 never received the pref, and one before 4.42
+ * never received m/s or knots, so either shows wind by its distance units whatever is stored.
+ */
+fun windUnits(prefs: List<WatchPreference<*>>, imperial: Boolean, firmware: FirmwareVersion?): WindUnits {
+    val pref = EnumWatchPref.WindSpeed
+    val stored = prefs.firstOrNull { it.pref == pref }
+    val chosen = if (stored == null || WatchPrefsControl.tooOldFor(pref, firmware) != null ||
+        WatchPrefsControl.optionTooOldFor(stored, firmware) != null
+    ) {
+        WindUnits.FromDistance
+    } else {
+        stored.valueOrDefault() as? WindUnits ?: WindUnits.FromDistance
+    }
+    return chosen.resolved(imperial)
+}
 
 /**
  * [weatherFahrenheit] on every units change on the host or the watch, the temperature pref included, repeats
