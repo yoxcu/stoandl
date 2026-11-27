@@ -400,7 +400,8 @@ interface StoandlControl : DBusInterface {
      *    minutes in heart-rate zones 1–3; the five HR fields empty when the watch measured none during it).
      *  - `spo2` → `day`: the minutes with a blood oxygen reading, `minuteOfDay\tpct\tquality` (quality = the
      *    watch's HeartRateQuality code); `week`/`month`: one row per day `label\tavgPct\tminPct` (both empty
-     *    = no reading that day). Only a Time 2 on PebbleOS 4.38+ measures SpO2 (`spo2` in [GetHealthProfile]).
+     *    = no reading that day). Only a Time 2 measures SpO2 (`spo2` in [GetHealthProfile]), and its minute records carry it on
+     *    PebbleOS 4.38.0–4.38.1 and from 4.39.0 (4.38.2 went back to records without it).
      *  Unknown metric → empty list. */
     fun GetHealthSeries(metric: String, periodType: String, offset: Int): List<String>
 

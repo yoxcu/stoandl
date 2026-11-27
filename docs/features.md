@@ -792,8 +792,8 @@ rate one. stoandl reads and writes it: `stoandl health profile set spo2 on|off` 
 wrist shows up in `stoandl health profile`. The record also holds the watch's *during activities* toggle,
 which stoandl hands back unchanged. Below 4.42 the firmware has another layout, so libpebble3 holds the record
 back until the watch runs 4.42; `health profile` and the GUI say why the rows don't apply (`needs a Time 2`,
-`needs PebbleOS 4.42`), and a set is still stored. The readings themselves have come in every minute record
-since PebbleOS 4.38 (v14) and were dropped; libpebble3 now stores them (database version 55, the fork's own;
+`needs PebbleOS 4.42`), and a set is still stored. The readings themselves come in every minute record (v14)
+on PebbleOS 4.38.0–4.38.1 and from 4.39.0 (4.38.2 went back to v13, without them) and were dropped; libpebble3 now stores them (database version 55, the fork's own;
 earlier minutes keep 0). They reach `samples/<date>.ndjson` (`spo2`, `spo2_q`), `daily.ndjson` (`spo2_avg`,
 `spo2_min`), `GetHealthSeries("spo2")`, and the GUI: a *Blood oxygen* card on the Health tab (a day's readings
 as dots with the average and lowest, daily average bars for a week or month) and on the Health profile page.
