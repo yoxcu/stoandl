@@ -588,3 +588,8 @@ plugins.ask_legacy_apps = false
 # entries in slot order, `-` for an empty slot. The default is the official app's: temperature, phone battery,
 # next event, conditions. `stoandl plugins list` shows the category/item of every source.
 plugins.complications = weather/location[0].temperature, phone/phone_state[0].battery_level, calendar/event[0].starts_at, weather/location[0].condition
+# The plugin that answers for a source several plugins serve, as category/item=<plugin uuid> entries (empty:
+# built-ins first). weather/location's also feeds the watch's Weather app and timeline pins instead of
+# Open-Meteo, for the places it has. `stoandl plugins list` shows the uuids; the GUI picks by name.
+# Example: plugins.preferred = weather/location=<the uuid of an installed weather plugin>
+plugins.preferred =

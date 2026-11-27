@@ -1,10 +1,14 @@
+@file:OptIn(kotlin.uuid.ExperimentalUuidApi::class)
+
 package de.yoxcu.stoandl.config
 
 import de.yoxcu.stoandl.notification.AppNamePlacement
 import de.yoxcu.stoandl.plugin.ComplicationSlot
+import de.yoxcu.stoandl.plugin.PreferredSources
 import de.yoxcu.stoandl.util.ConfFile
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.io.File
+import kotlin.uuid.Uuid
 
 private val log = KotlinLogging.logger {}
 
@@ -255,6 +259,10 @@ data class StoandlConfig(
     /** The readings the user wants in complication slots (the Preferences plugin's `preferences/complications`):
      *  always [ComplicationSlot.SLOT_COUNT] long, null = an empty slot. Upstream's four until set. */
     val pluginsComplications: List<ComplicationSlot?>,
+    /** The plugin chosen for a source several serve, by `category/item` ([PreferredSources]): which plugin answers
+     *  apps that name none, and for `weather/location` which feeds the Weather app and pins. Empty = libpebble3's
+     *  order (built-ins first). stoandl.conf's copy is written over libpebble3's own. */
+    val pluginsPreferred: Map<String, Uuid>,
     /** Capture datalog frames from custom watchapps (PebbleKit DataLogging) to NDJSON files under
      *  `~/.config/stoandl/datalog/<uuid>/<tag>.ndjson`. Local-only (no egress), but it writes
      *  app-supplied data to disk, so it's off by default — enable it to see which apps log data. */
@@ -569,6 +577,9 @@ data class StoandlConfig(
                 },
                 pluginsAskLegacyApps = parseBool(map["plugins.ask_legacy_apps"]),
                 pluginsComplications = parseComplications(list("plugins.complications", ComplicationSlot.entries(ComplicationSlot.DEFAULTS))),
+                pluginsPreferred = PreferredSources.choices(list("plugins.preferred")) { entry ->
+                    log.warn { "Ignoring plugins.preferred entry '$entry' (expected category/item=<plugin uuid>)" }
+                },
                 datalog = parseBool(map["datalog.enabled"]),
                 firmwareGithub = parseBool(map["firmware.github"]),
                 firmwareGithubRepo = map["firmware.github_repo"]?.trim()?.takeIf { it.isNotEmpty() }

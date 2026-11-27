@@ -160,6 +160,21 @@ class ConfigSchemaTest {
     }
 
     @Test
+    fun `preferred plugins take one category-item=uuid entry per source`() {
+        val f = field("plugins.preferred")
+        val met = "d8e4c1a2-5b3f-4e7a-9c10-2f6b8a4d3e91"
+        assertEquals("weather/location=$met,music/track=00000000-0000-0000-0001-000000000003",
+            ok(f, "weather/location=$met, music/track=00000000-0000-0000-0001-000000000003"))
+        assertEquals("", ok(f, ""), "every source automatic")
+        assertEquals("", f.defaultValue())
+        assertContains(err(f, "weather/location"), "category/item=<plugin uuid>")
+        assertContains(err(f, "weather/location=Met Weather"), "category/item=<plugin uuid>")
+        assertContains(err(f, "weather/location=$met,weather/location=00000000-0000-0000-0001-000000000002"), "named twice")
+        assertEquals("plugins.enabled=true", f.requires)
+        assertEquals("", f.egress, "a plugin's own requests are under its network permission")
+    }
+
+    @Test
     fun `structured text fields validate their shape`() {
         val repo = field("firmware.github_repo")
         assertEquals("coredevices/PebbleOS", ok(repo, "coredevices/PebbleOS"))
@@ -391,6 +406,7 @@ class ConfigSchemaTest {
         else -> when (f.key) {
             "weather.locations" -> "Testville:1.5:2.5"
             "plugins.complications" -> "-,finance/stock[0].price"
+            "plugins.preferred" -> "weather/location=00000000-0000-0000-0001-000000000002"
             "voice.url" -> "http://127.0.0.1:8080/v1/audio/transcriptions"
             "tts.url" -> "http://127.0.0.1:8000/v1/audio/speech"
             "voice.language" -> "de"

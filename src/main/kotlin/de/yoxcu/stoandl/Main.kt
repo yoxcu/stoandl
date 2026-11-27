@@ -3155,6 +3155,7 @@ private fun ctlPlugins(rest: List<String>) {
                 r.getOrNull(3)?.takeIf { it.isNotBlank() }?.let { println("    $it") }
                 r.getOrNull(4)?.takeIf { it.isNotBlank() }?.let { println("    sources: ${it.replace(",", ", ")}") }
                 r.getOrNull(5)?.takeIf { it.isNotBlank() }?.let { println("    actions: ${it.replace(",", ", ")}") }
+                r.getOrNull(6)?.takeIf { it.isNotBlank() }?.let { println("    preferred for: ${it.replace(",", ", ")}") }
             }
         }
         "read" -> {

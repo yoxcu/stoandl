@@ -53,6 +53,33 @@ stoandl daemon set plugins.complications 'weather/location[0].temperature, -, ca
 
 _Implemented — to be tested ([TESTING.md §5.92](../TESTING.md))._ Off-device: `PreferencesPluginTest`.
 
+## Preferred plugins
+
+When more than one plugin serves a source (a weather plugin from a `.pbw` beside the built-in Weather), an app
+that reads or subscribes to it without naming a plugin gets the built-in one, else the first by name, unless
+you chose one: `plugins.preferred` in `stoandl.conf`, one `category/item=<plugin uuid>` entry per source (the
+GUI's Apps & Faces → Plugins → *Preferred plugins* picks by name; `stoandl plugins list` shows each plugin's
+uuid and the sources it is preferred for). stoandl writes it over libpebble3's own copy at start and on every
+change, so the choice is in `stoandl.conf` and goes with `backup`/`restore`.
+
+`weather/location`'s choice also decides where the watch's **Weather app and timeline pins** come from, as in the
+official app: each sync reads the plugin once (45 s at most; it learns the places from
+`preferences/weather_location`) and sends its forecast for every place it has (converted to the watch's
+temperature unit, wind to mph: the v3 record, and the v4 days, hours, UV, wind, humidity and UTC offset it
+gives). A place it lacks, or one whose instance misses the current temperature and `condition_code` or two
+complete days (`daily_high`, `daily_low`, `daily_condition_code`, `daily_sunrise`, `daily_sunset`), and every
+place when the read fails, comes from Open-Meteo as before. The log's `Weather updated` line names the source of
+each place. The built-in Weather plugin can't be the provider (it serves what weather sync wrote, so choosing it
+means Open-Meteo); an app asking it by name then gets the provider's forecast as weather sync sent it. Weather sync itself still needs
+`weather.enabled`; the plugin's own requests go under its network permission.
+
+```sh
+stoandl daemon set plugins.preferred 'weather/location=<uuid from stoandl plugins list>'
+```
+
+_Implemented — to be tested ([TESTING.md §5.93](../TESTING.md))._ Off-device: `PluginWeatherTest`,
+`WeatherProviderTest`, `PreferredSourcesTest`.
+
 ## Permissions
 
 Apps declare what they need in their `package.json` (`usesPermissions`); older apps keep what they had.

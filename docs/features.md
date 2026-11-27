@@ -312,7 +312,8 @@ stoandl weather search Lyon [--add [n]]  # find a city, add it (weather.place_se
 _Hardware-verified. (Watch firmware only surfaces the next ~2–3 days of timeline, so the furthest
 pins sync but may not display.)_ Following the watch's units instead of the removed `weather.units`, and
 non-ASCII location names such as "München" on fw ≥ 4.34, are _to be tested_ ([TESTING.md §4.4–4.4c,
-§5.33i](../TESTING.md)). See [configuration.md](configuration.md#weather).
+§5.33i](../TESTING.md)). See [configuration.md](configuration.md#weather). A weather plugin you choose can take
+Open-Meteo's place ([below](#weather-from-a-plugin-the-preferred-plugin-per-source), to be tested).
 
 ### Calendar sync / timeline pins
 
@@ -899,6 +900,26 @@ instances; Location permission only). The GUI edits the slots as a list row unde
 permissions, and lists the plugin in Apps & Faces → Plugins. No egress, no new switch: it is there while
 `plugins.enabled` is on ([plugins.md](plugins.md#preferences)). Off-device: `PreferencesPluginTest`,
 `ConfigSchemaTest`, `ConfigReloadTest`. _Implemented — to be tested ([TESTING.md §5.92](../TESTING.md))._
+
+### Weather from a plugin: the preferred plugin per source
+
+As in the official app, a weather plugin (upstream's met-weather from `pebble-plugins`, say) can feed the watch's
+**Weather app and timeline pins** in Open-Meteo's place. The choice is the new list key `plugins.preferred`
+(`category/item=<plugin uuid>`, default empty), which also decides which plugin answers apps that read or
+subscribe to a source several plugins serve; stoandl writes it over libpebble3's own copy at start and on every
+change (only where it differs), so it lives in `stoandl.conf` and survives backup and restore. GUI: Apps & Faces →
+Plugins → *Preferred plugins*, a picker per source two or more plugins serve (Automatic, or a plugin by name);
+`stoandl plugins list` names what each plugin is preferred for (`PluginList`'s new `preferredFor` column). Each
+weather sync reads the chosen plugin once (45 s at most, beside the GPS fix; it learns the places from
+`preferences/weather_location`) and builds each place it has from its instance (`weather/PluginWeather.kt`, from
+upstream's `PluginWeather.kt`): the v3 record and the v4 days, hours, UV, wind (to mph), feels-like, humidity and
+UTC offset, in the watch's unit (°F converted), and the pins' days. A place it lacks, an instance without the
+current temperature, condition and two complete days, or a failed read falls back to Open-Meteo; the log's
+`Weather updated` line names each place's source. The built-in Weather plugin can't be chosen as the provider.
+No new egress: weather sync stays under `weather.enabled`, the plugin's requests under its network permission, and
+the key needs `plugins.enabled`. Off-device: `PluginWeatherTest`, `WeatherProviderTest`, `PreferredSourcesTest`,
+`ConfigSchemaTest`, `ServiceForConfigKeyTest`; GUI smoke (`stoandl-smoke: preferred …`). _Implemented — to be
+tested ([TESTING.md §5.93](../TESTING.md))._
 
 ### PKJS: WebSocket, audio streams, permission queries
 

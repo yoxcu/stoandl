@@ -54,4 +54,9 @@ class ServiceForConfigKeyTest {
         assertNull(serviceForConfigKey("plugins.complications"))
         assertEquals("plugins", serviceForConfigKey("plugins.enabled"))
     }
+
+    @Test
+    fun `preferred plugins re-project libpebble3's choice, which a weather sync then asks`() {
+        assertEquals("libpebble", serviceForConfigKey("plugins.preferred"))
+    }
 }

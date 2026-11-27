@@ -2,6 +2,7 @@ package de.yoxcu.stoandl.config
 
 import de.yoxcu.stoandl.notification.AppNamePlacement
 import de.yoxcu.stoandl.plugin.ComplicationSlot
+import de.yoxcu.stoandl.plugin.PreferredSources
 import de.yoxcu.stoandl.util.ConfFile
 import de.yoxcu.stoandl.voice.ModelKind
 import de.yoxcu.stoandl.voice.VoiceModels
@@ -850,6 +851,16 @@ val GUI_CONFIG_FIELDS: List<ConfigField> = listOf(
         requires = "plugins.enabled=true", placeholder = "weather/location[0].temperature",
         validate = { ComplicationSlot.invalid(ConfList.decode(it)) }) {
         ComplicationSlot.entries(it.pluginsComplications)
+    },
+    list("plugins.preferred", S_PLUGINS, "Preferred plugins",
+        "The plugin that answers for a source, as category/item=plugin uuid",
+        help = "For a source more than one plugin serves, the one apps read when they don't name one. " +
+            "weather/location's also feeds the watch's Weather app and timeline pins instead of Open-Meteo, for " +
+            "the places it has. Empty: built-ins first. Apps & Faces → Plugins picks by name; `stoandl plugins " +
+            "list` shows the uuids.",
+        requires = "plugins.enabled=true", placeholder = "weather/location=<plugin uuid>",
+        validate = { PreferredSources.invalid(ConfList.decode(it)) }) {
+        PreferredSources.entries(it.pluginsPreferred)
     },
     text("weather.gps_desktop_id", advanced(P_APPS), "Location service app id",
         "Must match the GeoClue allow rule",

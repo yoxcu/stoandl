@@ -54,6 +54,8 @@ import de.yoxcu.stoandl.plugin.PhoneState
 import de.yoxcu.stoandl.plugin.PluginSecretStore
 import de.yoxcu.stoandl.plugin.PluginControl
 import de.yoxcu.stoandl.plugin.PreferencesPlugin
+import de.yoxcu.stoandl.plugin.PreferredSources
+import de.yoxcu.stoandl.plugin.projectPreferredSources
 import de.yoxcu.stoandl.plugin.WeatherPlugin
 import de.yoxcu.stoandl.voice.ModelKind
 import de.yoxcu.stoandl.voice.StoandlTranscriptionProvider
@@ -784,6 +786,8 @@ class PebbleIntegration(
             complications = configStore.updates.map { it.pluginsComplications },
             places = forecastPlaces,
         ))
+        // stoandl.conf's plugins.preferred over what libpebble3 kept in its Java Preferences.
+        applyPreferredSources()
         // Plugin subscriptions re-poll on the coroutine clock, which stops during suspend: re-read on resume.
         scope.launch {
             wakeups().collect {
@@ -2211,11 +2215,30 @@ class PebbleIntegration(
         log.info { if (config.calendarEnabled) "Calendar sync on (refresh requested)" else "Calendar sync off (pins being removed)" }
     }
 
+    /**
+     * `plugins.preferred` → libpebble3's preferred source plugins, only where they differ (libpebble3 writes its Java
+     * Preferences on every set, and stoandl.conf's copy is the one that counts): at start and on every config apply.
+     * A new choice for `weather/location` refreshes the weather at once, since it changes where it comes from.
+     */
+    private fun applyPreferredSources() {
+        val wanted = configStore.current().pluginsPreferred
+        val changed = projectPreferredSources(wanted, libPebble.preferredSourcePlugins.value, libPebble::setPreferredSourcePlugin)
+        if (changed.isEmpty()) return
+        val names = libPebble.getAllPlugins().associate { it.pluginUuid to it.name }
+        changed.forEach { source ->
+            log.info { "Preferred plugin for $source: ${wanted[source]?.let { names[it] ?: "$it (not installed)" } ?: "automatic"}" }
+        }
+        if (PreferredSources.WEATHER in changed) weatherSyncRef.get()?.let { ws ->
+            scope.launch { runCatching { ws.syncNow() }.onFailure { log.warn { "Weather sync after a provider change failed: ${it.message}" } } }
+        }
+    }
+
     /** Re-apply a sync service against the (just-reloaded) config — the live half of SetSyncEnabled/SetConfig. */
     private fun reconcile(service: String) {
         // Fields libpebble3 reads live (the calendar and plugin knobs) follow stoandl.conf at once. Written only
         // on a change: libpebble3 persists every update.
         libPebbleConfigOf(configStore.current()).let { if (it != libPebble.config.value) libPebble.updateConfig(it) }
+        applyPreferredSources()
         when (service) {
             "weather" -> applyWeather()
             "calendar" -> applyCalendar()
@@ -4723,7 +4746,8 @@ private class StoandlControlImpl(
  *  each synthesis; calendar.todos → the to-do writer; call.* → each call; plugins.complications → the
  *  Preferences plugin). `libpebble` only re-projects the
  *  config libpebble3 reads live: the catch-up window, notification.respect_dnd, notification.window_state
- *  (offered to the watch at its next connect), and the calendar knobs, on which PhoneCalendarSyncer
+ *  (offered to the watch at its next connect), plugins.preferred (whose weather/location choice also refreshes
+ *  the weather), and the calendar knobs, on which PhoneCalendarSyncer
  *  re-syncs by itself (a `calendar` refresh on top would be a second sync). */
 internal fun serviceForConfigKey(key: String): String? = when {
     key.startsWith("weather.") -> "weather"
@@ -4735,6 +4759,7 @@ internal fun serviceForConfigKey(key: String): String? = when {
     key in LIBPEBBLE_CALENDAR_KEYS -> "libpebble"
     key.startsWith("calendar.") -> "calendar"
     key == "plugins.complications" -> null
+    key == "plugins.preferred" -> "libpebble"
     key.startsWith("plugins.") -> "plugins"
     key.startsWith("apps.") -> "apps"
     key == "notification.forward" -> "notifications"

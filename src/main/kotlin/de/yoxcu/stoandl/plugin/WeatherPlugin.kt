@@ -64,6 +64,33 @@ internal fun conditionCodeOf(code: Byte) = when (WeatherType.entries.firstOrNull
     else -> WeatherPlugin.ICON_UNKNOWN
 }
 
+/** [conditionCodeOf] the other way, for a weather plugin's `condition_code`: anything else is [WeatherType.Generic]. */
+internal fun weatherTypeOf(conditionCode: String): WeatherType = when (conditionCode) {
+    WeatherPlugin.ICON_SUN -> WeatherType.Sun
+    WeatherPlugin.ICON_PARTLY_CLOUDY -> WeatherType.PartlyCloudy
+    WeatherPlugin.ICON_CLOUDY -> WeatherType.CloudyDay
+    WeatherPlugin.ICON_LIGHT_RAIN -> WeatherType.LightRain
+    WeatherPlugin.ICON_HEAVY_RAIN -> WeatherType.HeavyRain
+    WeatherPlugin.ICON_LIGHT_SNOW -> WeatherType.LightSnow
+    WeatherPlugin.ICON_HEAVY_SNOW -> WeatherType.HeavySnow
+    WeatherPlugin.ICON_RAIN_AND_SNOW -> WeatherType.RainAndSnow
+    else -> WeatherType.Generic
+}
+
+/** The condition in words: the Weather plugin's `condition` text, and a weather plugin's condition that came
+ *  without any. */
+internal fun conditionNameOf(code: Byte) = when (WeatherType.entries.firstOrNull { it.code == code }) {
+    WeatherType.PartlyCloudy -> "Partly cloudy"
+    WeatherType.CloudyDay -> "Cloudy"
+    WeatherType.LightSnow -> "Light snow"
+    WeatherType.LightRain -> "Light rain"
+    WeatherType.HeavyRain -> "Heavy rain"
+    WeatherType.HeavySnow -> "Heavy snow"
+    WeatherType.Sun -> "Sunny"
+    WeatherType.RainAndSnow -> "Rain and snow"
+    else -> "Unknown"
+}
+
 /**
  * Built-in weather plugin, on the official app's contract: one `weather/location` instance per weather
  * location in WeatherSync's order (GPS location first, then `weather.locations`), carrying today's scalars and
@@ -249,7 +276,7 @@ class WeatherPlugin internal constructor(
     )
 
     private fun SeriesShape.conditionSeries(codes: List<Byte>, iconSize: IconPixelSize?) = copy(
-        shortText = TextSeries(codes.map(::conditionName)),
+        shortText = TextSeries(codes.map(::conditionNameOf)),
         icon = iconSize?.let { size -> BitmapSeries(codes.map { iconShape(it, size) }) },
         image = iconSize?.let { size -> BitmapSeries(codes.map { imageShape(it, size) }) },
     )
@@ -329,7 +356,7 @@ class WeatherPlugin internal constructor(
      * the expensive half of an emission, and a tile showing the word doesn't want them.
      */
     private fun conditionShapes(code: Byte, forecast: String?, iconSize: IconPixelSize?) = buildMap {
-        put(SourceShapeNames.SHORT_TEXT, encode(ShortTextShape(conditionName(code))))
+        put(SourceShapeNames.SHORT_TEXT, encode(ShortTextShape(conditionNameOf(code))))
         forecast?.let { put(SourceShapeNames.LONG_TEXT, encode(LongTextShape(it))) }
         iconSize?.let { size ->
             put(SourceShapeNames.ICON, encode(iconShape(code, size)))
@@ -363,17 +390,6 @@ class WeatherPlugin internal constructor(
     private fun conditionCode(code: Byte) =
         mapOf(SourceShapeNames.LONG_TEXT to encode(LongTextShape(conditionCodeOf(code))))
 
-    private fun conditionName(code: Byte) = when (WeatherType.entries.firstOrNull { it.code == code }) {
-        WeatherType.PartlyCloudy -> "Partly cloudy"
-        WeatherType.CloudyDay -> "Cloudy"
-        WeatherType.LightSnow -> "Light snow"
-        WeatherType.LightRain -> "Light rain"
-        WeatherType.HeavyRain -> "Heavy rain"
-        WeatherType.HeavySnow -> "Heavy snow"
-        WeatherType.Sun -> "Sunny"
-        WeatherType.RainAndSnow -> "Rain and snow"
-        else -> "Unknown"
-    }
 
     private inline fun <reified T> encode(value: T): JsonElement = Json.encodeToJsonElement(value)
 

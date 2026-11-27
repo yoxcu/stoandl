@@ -22,6 +22,7 @@ import io.rebble.libpebblecommon.connection.LibPebble
 import io.rebble.libpebblecommon.database.dao.WatchPreference
 import io.rebble.libpebblecommon.database.entity.BoolWatchPref
 import io.rebble.libpebblecommon.database.entity.NumberWatchPref
+import io.rebble.libpebblecommon.plugin.PluginMetadata
 import io.rebble.libpebblecommon.services.FirmwareVersion
 import io.rebble.libpebblecommon.weather.WeatherDailyForecast
 import io.rebble.libpebblecommon.weather.WeatherHourlyForecast
@@ -31,6 +32,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -50,6 +52,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.offsetAt
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -132,6 +136,12 @@ class WeatherSync(
     // Where [places] is published: the daemon passes one flow that outlives each instance (weather turned off and
     // on again builds a new one), so the Preferences plugin follows them all.
     private val publishedPlaces: MutableStateFlow<List<WeatherPlace>> = MutableStateFlow(emptyList()),
+    // The weather plugin the user chose for weather/location (plugins.preferred, which stoandl projects into
+    // libpebble3's choice), asked at each sync; null = Open-Meteo for every place.
+    private val provider: () -> PluginMetadata? = {
+        weatherProvider(libPebble.preferredSourcePlugins.value, libPebble.getAllPlugins())
+    },
+    private val readProvider: suspend (PluginMetadata) -> ProviderWeather? = { libPebble.readProviderWeather(it) },
 ) {
     /** The places the last sync forecast for, in the watch's order (the current location first); empty before the
      *  first sync and after [stop]. */
@@ -254,11 +264,34 @@ class WeatherSync(
      * Fetch all configured locations and push them to the watch. Returns the number of locations that
      * were successfully populated. A location whose fetch fails is sent as [WeatherLocationData.WeatherLocationDataFailed]
      * so its last-known data on the watch is preserved (rather than wiped) on transient network errors.
+     *
+     * With a weather plugin chosen ([provider]) it is read once, beside the GPS fix and the DE's places, and its
+     * instance answers each place it has ([placeForecast]); a place it lacks, or every place when the read fails,
+     * is fetched from Open-Meteo as without one.
      */
     suspend fun syncNow(): Int = syncMutex.withLock {
         val tasks = mutableListOf<Deferred<LocationForecast>>()
         val prefs = watchPrefsNow()
         val fahrenheit = weatherFahrenheit(prefs, libPebble.healthSettings.first().imperialUnits, firmware())
+        val now = Clock.System.now()
+        val phoneOffsetMin = TimeZone.currentSystemDefault().offsetAt(now).totalSeconds / 60
+        // Started once the places are published below (the plugin learns them from preferences/weather_location);
+        // a place awaiting it first starts it.
+        val chosen = provider()
+        val fromProvider = chosen?.let { plugin ->
+            scope.async(start = CoroutineStart.LAZY) {
+                try {
+                    readProvider(plugin)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    log.warn { "Weather from ${plugin.name} failed (${e.message}); using Open-Meteo" }
+                    null
+                }
+            }
+        }
+        suspend fun forecast(place: WeatherPlace, fallback: suspend () -> LocationForecast) =
+            placeForecast(fromProvider?.await(), place, fahrenheit, now, phoneOffsetMin, fallback)
 
         // GPS current location first, so it sorts to the top of the watch's Weather app (and is the
         // primary location for timeline pins).
@@ -274,18 +307,20 @@ class WeatherSync(
                 val coords = position.resolve(retry)
                 if (coords == null) {
                     // No fix yet: send a "failed" marker so the entry's last-known data is preserved
-                    // on the watch rather than wiped.
+                    // on the watch rather than wiped (unless the chosen plugin still has the place).
                     log.info { "GPS enabled but no fix yet — keeping last-known current location" }
-                    failedForecast(currentLocationKey, gpsFallbackName, isCurrentLocation = true)
+                    forecast(currentPlace) { failedForecast(currentLocationKey, gpsFallbackName, isCurrentLocation = true) }
                 } else {
                     val (lat, lon) = coords
                     val name = (if (reverseGeocodeEnabled) nominatim.nameAt(lat, lon) else null) ?: gpsFallbackName
                     currentPlace = WeatherPlace(currentLocationKey, name, lat, lon, current = true)
-                    runCatching { fetchAt(currentLocationKey, name, lat, lon, isCurrentLocation = true, fahrenheit = fahrenheit) }
-                        .getOrElse {
-                            log.warn { "Weather fetch failed for current location: ${it.message}" }
-                            failedForecast(currentLocationKey, name, isCurrentLocation = true)
-                        }
+                    forecast(currentPlace) {
+                        runCatching { fetchAt(currentLocationKey, name, lat, lon, isCurrentLocation = true, fahrenheit = fahrenheit) }
+                            .getOrElse {
+                                log.warn { "Weather fetch failed for current location: ${it.message}" }
+                                failedForecast(currentLocationKey, name, isCurrentLocation = true)
+                            }
+                    }
                 }
             }
         }
@@ -294,19 +329,30 @@ class WeatherSync(
         val deLocations = runCatching { extraLocations?.invoke() ?: emptyList() }
             .getOrElse { log.warn { "Importing DE locations failed: ${it.message}" }; emptyList() }
         val fixed = (locations + deLocations).distinctBy { it.name.lowercase() }
-        fixed.forEach { location ->
+        val fixedPlaces = fixed.map { WeatherPlace(keyFor(it.name), it.name, it.latitude, it.longitude, current = false) }
+        fixed.zip(fixedPlaces).forEach { (location, place) ->
             tasks += scope.async {
-                runCatching { fetchAt(keyFor(location.name), location.name, location.latitude, location.longitude, isCurrentLocation = false, fahrenheit = fahrenheit) }
-                    .getOrElse {
-                        log.warn { "Weather fetch failed for ${location.name}: ${it.message}" }
-                        failedForecast(keyFor(location.name), location.name, isCurrentLocation = false)
-                    }
+                forecast(place) {
+                    runCatching { fetchAt(place.key, location.name, location.latitude, location.longitude, isCurrentLocation = false, fahrenheit = fahrenheit) }
+                        .getOrElse {
+                            log.warn { "Weather fetch failed for ${location.name}: ${it.message}" }
+                            failedForecast(place.key, location.name, isCurrentLocation = false)
+                        }
+                }
             }
+        }
+        fun placesNow() = listOfNotNull(currentPlace.takeIf { position != null }) + fixedPlaces
+        // The chosen plugin reads the places from the Preferences plugin, so it must have them before it is read:
+        // the first sync of an instance has published none yet.
+        if (fromProvider != null) {
+            if (places.value.isEmpty()) publishedPlaces.value = placesNow()
+            fromProvider.start()
         }
 
         val results = tasks.awaitAll()
-        publishedPlaces.value = listOfNotNull(currentPlace.takeIf { position != null }) +
-            fixed.map { WeatherPlace(keyFor(it.name), it.name, it.latitude, it.longitude, current = false) }
+        // No place asked for it (none configured): don't leave the read running.
+        fromProvider?.cancel()
+        publishedPlaces.value = placesNow()
         val populated = results.count { it.appData is WeatherLocationData.WeatherLocationDataPopulated }
         // Nothing fetched (a 503, no network): leave the watch's Weather app on the last forecast rather than
         // replacing it with empty entries; the retry below fills it in.
@@ -316,7 +362,10 @@ class WeatherSync(
         }
         lastSyncOk = populated == results.size
         if (lastSyncOk) lastCompleteSyncMs = System.currentTimeMillis()
-        log.info { "Weather updated: $populated/${results.size} location(s) populated (${unitName(fahrenheit)})" }
+        log.info {
+            "Weather updated: $populated/${results.size} location(s) populated (${unitName(fahrenheit)})" +
+                if (chosen != null) "; " + sourcesText(results) else ""
+        }
 
         if (weatherPins) {
             pinsCleared = false
@@ -528,12 +577,18 @@ private const val DAILY_FIELDS = "weather_code,temperature_2m_max,temperature_2m
 private const val HOURLY_FIELDS = "temperature_2m,weather_code,precipitation_probability,precipitation,uv_index"
 
 /** The days the watch's v4 forecast list holds (firmware WEATHER_DB_MAX_FORECAST_DAYS). */
-private const val FORECAST_DAYS = 7
+internal const val FORECAST_DAYS = 7
 /** The days of timeline pins. */
-private const val PIN_DAYS = 3
-private const val HOURS_PER_DAY = 24
+internal const val PIN_DAYS = 3
+internal const val HOURS_PER_DAY = 24
 
 private fun unitName(fahrenheit: Boolean) = if (fahrenheit) "°F" else "°C"
+
+/** Where each place's weather came from: `Met Weather: Home, Work; Open-Meteo: Berlin`. */
+internal fun sourcesText(results: List<LocationForecast>): String =
+    results.groupBy({ it.source ?: "Open-Meteo" }, { it.name }).entries.joinToString("; ") { (source, names) ->
+        "$source: ${names.joinToString(", ")}"
+    }
 
 /** A minute of the day as `HH:MM`. */
 private fun clockText(minute: Int) = String.format(java.util.Locale.ROOT, "%02d:%02d", minute / 60, minute % 60)

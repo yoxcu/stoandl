@@ -75,16 +75,19 @@ internal class PluginControl(
 ) {
     private val json = Json { encodeDefaults = false; explicitNulls = false }
 
-    /** `uuid\tkind\tname\tdescription\tsources\tactions` per plugin (sources as `category/item` and actions
-     *  as names, comma-separated). Empty while plugins are off. */
+    /** `uuid\tkind\tname\tdescription\tsources\tactions\tpreferredFor` per plugin (sources as `category/item`
+     *  and actions as names, comma-separated; preferredFor the sources it is the user's choice for,
+     *  `plugins.preferred`). Empty while plugins are off. */
     fun list(): List<String> {
-        libPebble() ?: return emptyList()
+        val lp = libPebble() ?: return emptyList()
         if (!enabled()) return emptyList()
+        val preferred = lp.preferredSourcePlugins.value
         return plugins().sortedWith(compareBy({ kindOf(it).ordinal }, { it.name.lowercase() })).map { p ->
-            val sources = p.sources.flatMap { s -> s.items.map { "${s.category}/$it" } }.joinToString(",")
+            val served = p.sources.flatMap { s -> s.items.map { "${s.category}/$it" } }
             val actions = p.actions.joinToString(",") { it.name }
-            listOf(p.pluginUuid.toString(), kindOf(p).name.lowercase(), p.name.clean(), p.description.clean(), sources, actions)
-                .joinToString("\t")
+            val preferredFor = served.filter { preferred[it] == p.pluginUuid }.joinToString(",")
+            listOf(p.pluginUuid.toString(), kindOf(p).name.lowercase(), p.name.clean(), p.description.clean(),
+                served.joinToString(","), actions, preferredFor).joinToString("\t")
         }
     }
 

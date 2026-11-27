@@ -34,12 +34,14 @@ internal data class DayForecast(
 
 /** A location's full fetch result: the [appData] pushed to the watch Weather app (always present,
  *  possibly a "failed" marker) plus up to three [days] of forecast used to build timeline pins
- *  (empty when the fetch failed or returned no hourly data). */
+ *  (empty when the fetch failed or returned no hourly data). [source] names the weather plugin it came
+ *  from (`plugins.preferred`), null for Open-Meteo. */
 internal data class LocationForecast(
     val appData: WeatherLocationData,
     val name: String,
     val isCurrentLocation: Boolean,
     val days: List<DayForecast>,
+    val source: String? = null,
 )
 
 /**

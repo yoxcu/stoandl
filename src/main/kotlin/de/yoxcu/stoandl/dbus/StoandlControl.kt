@@ -700,8 +700,9 @@ interface StoandlControl : DBusInterface {
     // --- Plugins and app permissions (`stoandl plugins`, `stoandl perms`) ---------------------------
 
     /** Installed plugins while `plugins.enabled` is on (empty while off), one record each:
-     *  `uuid\tkind\tname\tdescription\tsources\tactions`. kind ∈ {builtin, pbw, extension}; sources are
-     *  `category/item`, comma-separated; actions are names, comma-separated. Re-read on [PluginsChanged]. */
+     *  `uuid\tkind\tname\tdescription\tsources\tactions\tpreferredFor`. kind ∈ {builtin, pbw, extension}; sources
+     *  are `category/item`, comma-separated; actions are names, comma-separated; preferredFor the sources this
+     *  plugin is chosen for (`plugins.preferred`), comma-separated. Re-read on [PluginsChanged]. */
     fun PluginList(): List<String>
 
     /** One reading of the source `category/item`, preferably from [plugin] (a uuid; empty = any plugin that
