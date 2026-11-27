@@ -347,13 +347,20 @@ internal fun permissionRecords(
 
 internal data class PendingRequest(val row: LockerAppPermission, val running: Boolean)
 
-/** The rows still [PermissionStatus.Waiting] per app's [statuses], oldest request first. */
+/**
+ * The rows still [PermissionStatus.Waiting] per app's [statuses] that the app has asked for, oldest request first.
+ * An optional permission is waiting from install on, but asks only once the app uses it
+ * ([LockerAppPermission.askedAtMs]), as libpebble3's active requests do.
+ */
 internal fun pendingRequests(
     rows: List<LockerAppPermission>,
     statuses: Map<Uuid, List<AppPermissionStatus>>,
     running: Set<Uuid>,
 ): List<PendingRequest> = rows
-    .filter { r -> r.granted == null && statuses[r.appUuid].orEmpty().any { it.permission == r.permission && it.status == PermissionStatus.Waiting } }
+    .filter { r ->
+        r.granted == null && r.askedAtMs != null &&
+            statuses[r.appUuid].orEmpty().any { it.permission == r.permission && it.status == PermissionStatus.Waiting }
+    }
     .sortedBy { it.requestedAtMs }
     .map { PendingRequest(it, it.appUuid in running) }
 

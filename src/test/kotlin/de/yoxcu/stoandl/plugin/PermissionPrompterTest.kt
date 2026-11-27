@@ -7,6 +7,8 @@ import io.rebble.libpebblecommon.connection.LibPebble
 import io.rebble.libpebblecommon.connection.endpointmanager.timeline.CustomTimelineActionHandler
 import io.rebble.libpebblecommon.database.entity.LockerAppPermission
 import io.rebble.libpebblecommon.database.entity.TimelineNotification
+import io.rebble.libpebblecommon.permissions.AppPermissionStatus
+import io.rebble.libpebblecommon.permissions.PermissionStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
@@ -32,15 +34,16 @@ import kotlin.uuid.Uuid
 class PermissionPrompterTest {
     private val app = Uuid.parse("11111111-1111-1111-1111-111111111111")
 
-    private fun row(key: String, granted: Boolean? = null, seen: Long? = null, reason: String? = null, required: Boolean? = null) =
-        LockerAppPermission(app, key, granted, requestedAtMs = 0, seenAtMs = seen, askedAtMs = 1, reason = reason, required = required)
+    private fun row(key: String, granted: Boolean? = null, seen: Long? = null, reason: String? = null, required: Boolean? = null,
+                    asked: Long? = 1) =
+        LockerAppPermission(app, key, granted, requestedAtMs = 0, seenAtMs = seen, askedAtMs = asked, reason = reason, required = required)
 
-    /** libpebble3's three flows, a fake wall clock, and what the prompter showed and decided. */
+    /** libpebble3's request and status flows, a fake wall clock, and what the prompter showed and decided. */
     private inner class Rig(private val scope: CoroutineScope) {
         val rows = MutableStateFlow<List<LockerAppPermission>>(emptyList())
         val running = MutableStateFlow(false)
         val active = MutableStateFlow<List<LockerAppPermission>>(emptyList())
-        val waiting = MutableStateFlow<Set<Uuid>>(emptySet())
+        val statuses = MutableStateFlow<List<AppPermissionStatus>>(emptyList())
         val clock = MutableStateFlow(0L)
         val watchPosts: MutableList<Map<UByte, CustomTimelineActionHandler>> = Collections.synchronizedList(mutableListOf())
         val watchRead: MutableList<Uuid> = Collections.synchronizedList(mutableListOf())
@@ -48,19 +51,27 @@ class PermissionPrompterTest {
         val desktopClosed: MutableList<UInt32> = Collections.synchronizedList(mutableListOf())
         val decisions: MutableList<Map<String, Boolean>> = Collections.synchronizedList(mutableListOf())
 
-        /** The rows as libpebble3 would derive both request flows from them (every row waiting by policy). */
-        fun set(vararg r: LockerAppPermission, running: Boolean = this.running.value) {
+        /** The rows as libpebble3 would derive its requests and statuses from them: every undecided row waiting
+         *  by policy, except [auto] (allowed automatically). */
+        fun set(vararg r: LockerAppPermission, running: Boolean = this.running.value, auto: Set<String> = emptySet()) {
             this.running.value = running
             rows.value = r.toList()
-            val pending = r.filter { it.granted == null }
-            waiting.value = pending.map { it.appUuid }.toSet()
-            active.value = if (running) pending else emptyList()
+            val pending = r.filter { it.granted == null && it.permission !in auto }
+            statuses.value = r.map { row ->
+                AppPermissionStatus(row.appUuid, row.permission, when {
+                    row.granted == true -> PermissionStatus.Granted
+                    row.granted == false -> PermissionStatus.Denied
+                    row.permission in auto -> PermissionStatus.AllowedAutomatically
+                    else -> PermissionStatus.Waiting
+                })
+            }
+            active.value = if (running) pending.filter { it.askedAtMs != null } else emptyList()
         }
 
         private val libPebble = Proxy.newProxyInstance(LibPebble::class.java.classLoader, arrayOf(LibPebble::class.java)) { proxy, method, args ->
             when (method.name) {
                 "activePermissionRequests" -> active
-                "getAppsWithPendingPermissionRequests" -> waiting
+                "appPermissionStatuses" -> statuses
                 "pluginPermissions" -> flowOf(emptyMap<String, Nothing>())
                 "permissionDecisions" -> rows.map { all -> all.filter { it.granted != null } }
                 "sendNotification" -> {
@@ -140,6 +151,18 @@ class PermissionPrompterTest {
         settle()
         set(row("Calendar", seen = 5))  // `perms later`: still waiting by policy, no longer asked
         awaitUntil("put off: retracted") { watchRead.size == 2 }
+    }
+
+    @Test
+    fun `a prompt goes at once when the policy now allows it, though another request still waits`() = rig {
+        set(row("Location"), row("Notifications", asked = null), running = true)
+        awaitUntil("posted") { watchPosts.size == 1 }
+        set(row("Location"), row("Notifications", asked = null), running = false)
+        settle()
+        assertTrue(watchRead.isEmpty(), "still waiting: kept")
+        set(row("Location"), row("Notifications", asked = null), auto = setOf("Location"))  // policy now never_ask
+        awaitUntil("allowed by the policy: retracted") { watchRead.size == 1 && desktopClosed.size == 1 }
+        assertTrue(decisions.isEmpty(), "nothing written over the policy")
     }
 
     @Test

@@ -151,8 +151,8 @@ class PluginsTest {
 
     private val appA = Uuid.parse("11111111-1111-1111-1111-111111111111")
     private val appB = Uuid.parse("22222222-2222-2222-2222-222222222222")
-    private fun row(app: Uuid, key: String, granted: Boolean? = null, at: Long = 0, seen: Long? = null) =
-        LockerAppPermission(app, key, granted, requestedAtMs = at, seenAtMs = seen)
+    private fun row(app: Uuid, key: String, granted: Boolean? = null, at: Long = 0, seen: Long? = null, asked: Long? = at) =
+        LockerAppPermission(app, key, granted, requestedAtMs = at, seenAtMs = seen, askedAtMs = asked)
 
     @Test
     fun `perms list shows the effective status, blocked where libpebble3 lists none`() {
@@ -250,6 +250,17 @@ class PluginsTest {
         assertEquals(listOf(false, false, true), pending.map { it.running })
         assertEquals(listOf(null, 25L, null), pending.map { it.row.seenAtMs })
         assertTrue(pendingRequests(rows, emptyMap(), emptySet()).isEmpty(), "an app libpebble3 doesn't know asks nothing")
+    }
+
+    @Test
+    fun `an optional permission the app hasn't used yet isn't pending`() {
+        val rows = listOf(
+            row(appA, "Internet/x.org", at = 10),               // required: asked at install
+            row(appA, "Location", at = 10, asked = null),      // optional, never used
+        )
+        val statuses = mapOf(appA to listOf(AppPermissionStatus(appA, "Internet/x.org", PermissionStatus.Waiting),
+            AppPermissionStatus(appA, "Location", PermissionStatus.Waiting)))
+        assertEquals(listOf("Internet/x.org"), pendingRequests(rows, statuses, emptySet()).map { it.row.permission })
     }
 }
 

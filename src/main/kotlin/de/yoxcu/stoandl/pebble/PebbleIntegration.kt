@@ -2597,12 +2597,16 @@ class PebbleIntegration(
             .drop(1)
             .onEach { emit(StoandlControl.PluginsChanged(STOANDL_OBJECT_PATH)) }
             .launchIn(scope)
-        // PermPending covers apps that aren't running and the put-off flag, so watch the undecided rows too.
+        // PermPending covers apps that aren't running, the put-off flag, whether the app asked yet and the app's
+        // own words (an update rewrites a waiting row's reason or required flag), so watch the undecided rows too.
         combine(
             libPebble.activePermissionRequests().map { reqs -> reqs.map { "${it.appUuid}|${it.permission}" }.sorted() },
             libPebble.appsWithPendingPermissionRequests,
-            jvm.appPermissions.allFlow()
-                .map { rows -> rows.filter { it.granted == null }.map { "${it.appUuid}|${it.permission}|${it.seenAtMs != null}" } },
+            jvm.appPermissions.allFlow().map { rows ->
+                rows.filter { it.granted == null }.map {
+                    "${it.appUuid}|${it.permission}|${it.seenAtMs != null}|${it.askedAtMs != null}|${it.reason}|${it.required}"
+                }
+            },
             libPebble.config.map { it.watchConfig },
         ) { active, apps, undecided, wc -> listOf(active, apps, undecided, wc) }
             .distinctUntilChanged()

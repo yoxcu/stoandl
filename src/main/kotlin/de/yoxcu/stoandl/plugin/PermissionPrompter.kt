@@ -12,6 +12,8 @@ import io.rebble.libpebblecommon.connection.endpointmanager.timeline.CustomTimel
 import io.rebble.libpebblecommon.database.entity.buildTimelineNotification
 import io.rebble.libpebblecommon.database.entity.LockerAppPermission
 import io.rebble.libpebblecommon.packets.blobdb.TimelineActionType
+import io.rebble.libpebblecommon.permissions.AppPermissionStatus
+import io.rebble.libpebblecommon.permissions.PermissionStatus
 import io.rebble.libpebblecommon.packets.blobdb.TimelineAttribute
 import io.rebble.libpebblecommon.packets.blobdb.TimelineIcon
 import io.rebble.libpebblecommon.services.blobdb.TimelineActionResult
@@ -50,8 +52,8 @@ private val WATCH_BODY_BYTES = TimelineAttribute.Body.maxLength
  * A prompt follows the running apps' requests ([LibPebble.activePermissionRequests]), but an app that stops
  * with its requests still waiting keeps it until [PROMPT_LIFETIME] after it was posted (on the wall clock, via
  * [waitUntil]), as upstream's PermissionRequestNotifier does. A request the app adds re-posts it; one answered
- * of several doesn't. [permissionRows] (every app's rows) says which listed requests are still open once the app
- * no longer runs: one put off (`later`) or decided takes the prompt down at once.
+ * of several doesn't. Once the app no longer runs, [openRequests] says which listed requests are still open: one
+ * put off (`later`), decided, or allowed by the policy now takes the prompt down at once.
  */
 class PermissionPrompter(
     private val scope: CoroutineScope,
@@ -73,12 +75,11 @@ class PermissionPrompter(
     private val prompts = HashMap<Uuid, Prompt>()
 
     fun start() {
-        combine(libPebble.activePermissionRequests(), libPebble.appsWithPendingPermissionRequests, permissionRows, ::Triple)
-            .onEach { (active, waiting, rows) ->
+        combine(libPebble.activePermissionRequests(), libPebble.appPermissionStatuses(null), permissionRows, ::Triple)
+            .onEach { (active, statuses, rows) ->
                 // A request put off (`perms later`, the GUI's Later) is left waiting but no longer asked.
                 val asking = active.filter { it.seenAtMs == null }.groupBy { it.appUuid }
-                val open = rows.filter { it.granted == null && it.seenAtMs == null }
-                    .groupBy({ it.appUuid }, { it.permission }).mapValues { it.value.toSet() }
+                val open = openRequests(rows, statuses.orEmpty())
                 val labels = runCatching { libPebble.pluginPermissions().first().mapValues { it.value.label } }.getOrDefault(emptyMap())
                 synchronized(prompts) {
                     asking.forEach { (app, requests) ->
@@ -95,7 +96,7 @@ class PermissionPrompter(
                         val p = prompts.getValue(app)
                         when {
                             // Answered (here or elsewhere), put off, or allowed by the policy now: down at once.
-                            app !in waiting || open[app].orEmpty().none { it in p.keys } -> retract(app)
+                            open[app].orEmpty().none { it in p.keys } -> retract(app)
                             // Stopped while still waiting: give the user time to see it.
                             p.retraction == null -> p.retraction = scope.launch {
                                 waitUntil(p.postedAtMs + PROMPT_LIFETIME.inWholeMilliseconds)
@@ -173,6 +174,16 @@ class PermissionPrompter(
         p.watchItem?.let { item -> scope.launch { runCatching { libPebble.markNotificationRead(item) } } }
         p.desktopId?.takeIf { it.toLong() != 0L }?.let { id -> runCatching { closeDesktop(id) } }
     }
+}
+
+/**
+ * Per app, the requests still open to an answer: waiting by the policy in libpebble3's [statuses] (every app's),
+ * so undecided and not allowed automatically, and not put off ([rows]' seenAtMs, which the statuses don't carry).
+ */
+internal fun openRequests(rows: List<LockerAppPermission>, statuses: List<AppPermissionStatus>): Map<Uuid, Set<String>> {
+    val waiting = statuses.filter { it.status == PermissionStatus.Waiting }.map { it.appUuid to it.permission }.toSet()
+    return rows.filter { it.seenAtMs == null && (it.appUuid to it.permission) in waiting }
+        .groupBy({ it.appUuid }, { it.permission }).mapValues { it.value.toSet() }
 }
 
 /**
