@@ -145,7 +145,7 @@ out of backups, and is deleted with the app.
 ```sh
 stoandl plugins                     # what is installed
 stoandl plugins read weather/location
-stoandl plugins invoke Music set_playing '{"playing":false}'
+stoandl plugins invoke Music set_playing '{"on":false}'
 stoandl plugins log Stocks           # what Stocks had plugins do (newest first, failures with their error)
 stoandl config Stocks               # an app's own settings page (it can talk to its plugin while open)
 ```

@@ -64,14 +64,18 @@ back unchanged.
 | Forwarding | `notification.only_when_locked` | toggle | live | read per push; asks logind (`SessionLock`) only while on | `false` |
 | Forwarding | `dnd.sync` | combo | live | `applyDnd()` rebuilds the mirror; one of off/to_watch/to_host/both | `Off` |
 | Forwarding | `notification.catch_up_minutes` | int | live | projected into the pinned `LibPebbleConfig` (`NotificationConfigFlow`), which the fork reads at each connection; 0–1440 min | `60` |
+| Forwarding | `notification.respect_dnd` | toggle | live | projected into the pinned `LibPebbleConfig` (`respectDoNotDisturb`) for a watch without watch prefs; the host's Do Not Disturb is read per notification and per call. A watch that takes prefs follows its own Respect Phone Do Not Disturb (`watch.notifRespectPhoneSilence`, PebbleOS 4.44+) instead | `false` |
 | On the watch | `notification.app_name` | combo | live | read per push and per firmware-update notification; an app's own override (`NotifSetAppName`) wins while `notification.per_app` is on; small/subtitle/off | `Small line` |
 | On the watch | `notification.images` | toggle | live | read per push; turning it off deletes the stored pictures | `true` |
 | On the watch | `notification.canned_replies` | list | live | read per notification in `WatchNotifier.push` | `Ok,Yes,No,Call me,Call you later` |
 | On the watch | `notification.open_action` | toggle | live | read per desktop notification in `DbusNotificationListenerConnection.forward` | `true` |
 | On the watch | `notification.sync_dismissals` | toggle | live | read per desktop close / withdrawal | `true` |
+| On the watch | `notification.window_state` | toggle | live | projected (`notificationWindowState`); the window-state capability is claimed at each connect, so a change applies from the next connection (PebbleOS 4.40+) | `false` |
 | Per app | `notification.per_app` | toggle | live | read per push in `WatchNotifier.push` | `true` |
 | Per app | `notification.default_mute` | combo | live | read per newly-tracked app; never/always/weekdays/weekends | `Unmuted` |
 | Calls | `call.dialer_apps` | list | live | read per notification | `calls` |
+| Calls | `call.dnd_allow` | list | live | read per incoming call by `DndCallFilter` while the host is in Do Not Disturb; numbers match exactly, names against the vCard contacts | _(empty)_ |
+| Calls | `call.answer_on_speaker` | toggle | live | read as each watch-answered call starts (`CallSpeaker`, callaudiod; not with a headset or Bluetooth audio, told by pactl) | `false` |
 | Calls | `contacts.vcard_paths` | list | live | `ContactResolver` re-reads on its file-signature check | `~/.local/share/kpeoplevcard` |
 | Messages from stoandl | `alerts.enabled` and `alerts.pairing`, `alerts.bluetooth`, `alerts.extensions`, `alerts.permissions`, `alerts.battery_full`, `alerts.scan_failed` | toggle | live | read per alert via `alertsAllow` | `true` |
 | Advanced notifications | `notification.sync_to_watch` | toggle | **restart** | a `JvmHost` parameter (`syncNotificationApps` → libpebble3's `PlatformConfig`) read once when `init()` builds libpebble3 | `false` |

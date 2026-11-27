@@ -384,7 +384,7 @@ developer.autostart = false
 health.sync = true
 health.export = true
 
-# Also export minute-level samples (steps + heart rate per minute) to health/samples/<date>.ndjson.
+# Also export minute-level samples (steps, heart rate and SpO2 per minute) to health/samples/<date>.ndjson.
 # Much higher volume than the daily summary, so off by default.
 health.export_samples = false
 

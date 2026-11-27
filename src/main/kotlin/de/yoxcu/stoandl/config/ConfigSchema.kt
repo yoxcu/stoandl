@@ -820,7 +820,7 @@ val GUI_CONFIG_FIELDS: List<ConfigField> = listOf(
             "that asks gets your location.") { it.geolocation },
     toggle("plugins.enabled", S_PLUGINS, "Plugins",
         "Data and actions from this device that apps can use",
-        help = "Lets watchapps use built-in plugins (weather, music, calendar, phone, watch settings), plugins an " +
+        help = "Lets watchapps use built-in plugins (weather, music, calendar, phone, watch settings, preferences), plugins an " +
             "app brings, and those extensions offer. Also turns on app permissions. Off by default: no plugin " +
             "code runs and nothing is fetched. While off, apps can't use the watch microphone (audio streams, " +
             "local capture on PebbleOS 4.43+).",
