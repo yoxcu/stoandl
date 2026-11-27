@@ -7,7 +7,10 @@ import io.rebble.libpebblecommon.database.entity.BoolWatchPref
 import io.rebble.libpebblecommon.database.entity.ColorWatchPref
 import io.rebble.libpebblecommon.database.entity.EnumWatchPref
 import io.rebble.libpebblecommon.database.entity.QuickLaunchSetting
+import io.rebble.libpebblecommon.database.entity.NumberWatchPref
 import io.rebble.libpebblecommon.database.entity.QuicklaunchWatchPref
+import io.rebble.libpebblecommon.database.entity.UnknownWatchPrefEnum
+import io.rebble.libpebblecommon.database.entity.WindUnits
 import io.rebble.libpebblecommon.metadata.WatchType
 import io.rebble.libpebblecommon.packets.ProtocolCapsFlag
 import io.rebble.libpebblecommon.services.FirmwareVersion
@@ -37,10 +40,12 @@ class WatchPrefsControlTest {
     private var firmware: FirmwareVersion? = null
     private var watchType: WatchType? = null
     private var capabilities: Set<ProtocolCapsFlag>? = null
+    private val pinned = mutableListOf<Pair<String, String>>()
     private val control = WatchPrefsControl(
         fakeLibPebble(),
         resolveAppUuid = { if (it.equals("Music", true)) musicUuid else null },
         appName = { if (it == musicUuid) "Music" else null },
+        syncPinnedPref = { id, raw -> pinned += id to raw },
         connectedFirmware = { firmware },
         connectedWatchType = { watchType },
         connectedCapabilities = { capabilities },
@@ -346,6 +351,104 @@ class WatchPrefsControlTest {
         capabilities = multiPack
         control.applyConfigured(pins)
         assertEquals(listOf("clock24h"), written.map { it.pref.id }, "multi-pack: the key holds a pack slot")
+    }
+
+    // ---- enum options newer than the firmware, codes newer than libpebble3 -----------------------------------
+
+    private fun windRow(value: WindUnits? = null): List<String> {
+        listed = listOf(WatchPreference(EnumWatchPref.WindSpeed, value))
+        return control.list().single().split('\t')
+    }
+
+    /** v4.41 `prv_set_s_units_wind` resets the watch to Automatic for a code >= 3; UnitsWind has 5 from v4.42.0. */
+    @Test
+    fun `wind in m per s and knots is offered from 4_42`() {
+        firmware = fw("v4.41.2")
+        assertEquals("Automatic|km/h|mph", windRow()[4])
+        assertEquals(
+            "ok:Set unitsWind = knots (knots needs PebbleOS 4.42 or later, the watch runs v4.41.2; " +
+                "it syncs once the watch is updated)",
+            control.setOne("unitsWind", "knots"),
+        )
+        assertEquals(listOf<Any?>(WindUnits.Knots), written.map { it.value }, "kept for later, as a key too new")
+        firmware = fw("v4.42.0")
+        assertEquals("Automatic|km/h|mph|m/s|knots", windRow()[4])
+        assertEquals("ok:Set unitsWind = m/s (syncs to the watch on next connect)", control.setOne("unitsWind", "m/s"))
+        firmware = null
+        assertEquals("Automatic|km/h|mph|m/s|knots", windRow()[4], "no watch known: every option")
+    }
+
+    @Test
+    fun `a pinned knots waits for 4_42`() {
+        val pins = mapOf("unitsWind" to "Knots", "clock24h" to "true")
+        firmware = fw("v4.41.2")
+        control.applyConfigured(pins)
+        assertEquals(listOf("clock24h"), written.map { it.pref.id })
+        written.clear()
+        firmware = fw("v4.42.0")
+        control.applyConfigured(pins)
+        assertEquals(listOf<Any?>(WindUnits.Knots, true), written.map { it.value })
+    }
+
+    /** The vibe scores 15 to 20 are VIBE_DEFs of v4.38.0. */
+    @Test
+    fun `the new vibe scores are offered from 4_38`() {
+        listed = listOf(WatchPreference(EnumWatchPref.VibeScoreNotifications, null))
+        firmware = fw("v4.37.0")
+        val old = control.list().single().split('\t')[4].split('|')
+        assertTrue("Heartbeat" !in old && "Mario" in old, old.toString())
+        firmware = fw("v4.38.0")
+        assertContains(control.list().single().split('\t')[4].split('|'), "Heartbeat")
+    }
+
+    /** A code the watch holds that libpebble3 has no option for reads as itself, not as the default. */
+    @Test
+    fun `an unknown code lists as itself and resets to the default`() {
+        val unknown = UnknownWatchPrefEnum(7u)
+        listed = listOf(WatchPreference(EnumWatchPref.WindSpeed, unknown))
+        val row = control.list().single().split('\t')
+        assertEquals(listOf("unitsWind", "enum", "Unknown (7)", "Automatic"), row.take(4))
+        assertTrue("Unknown (7)" !in row[4].split('|'), row[4])
+
+        assertEquals("ok:Set unitsWind = Unknown (7) (syncs to the watch on next connect)", control.setOne("unitsWind", "7"))
+        assertEquals(listOf<Any?>(unknown), written.map { it.value }, "the code it holds round-trips")
+        assertTrue(control.setOne("unitsWind", "8").startsWith("error:"), "any other code is refused")
+
+        written.clear()
+        pinned.clear()
+        assertEquals("ok:Reset 1 watch settings to their defaults (syncs to the watch on next connect)", control.resetAll())
+        assertEquals(listOf<Any?>(WindUnits.FromDistance), written.map { it.value })
+        assertEquals(listOf("unitsWind" to "FromDistance"), pinned)
+    }
+
+    @Test
+    fun `a pin of an unknown code is its number`() {
+        listed = listOf(WatchPreference(EnumWatchPref.VibeScoreNotifications, UnknownWatchPrefEnum(21u)))
+        assertEquals("ok:Set vibeScoreNotifications = Unknown (21) (syncs to the watch on next connect)",
+            control.setOne("vibeScoreNotifications", " 21 "))
+        assertEquals(listOf("vibeScoreNotifications" to "21"), pinned, "setOne pins the raw text it was given")
+    }
+
+    // ---- the `needsfw` flag: the same table as the description's "Needs PebbleOS" note ---------------------
+
+    private fun flagsOn(tag: String): Map<String, String> {
+        listed = listOf(
+            WatchPreference(EnumWatchPref.DarkMode, null),
+            WatchPreference(NumberWatchPref.SpeakerVolume, null),
+            WatchPreference(BoolWatchPref.QuietTimeTouchBacklight, null),
+            WatchPreference(NumberWatchPref.AmbientLightThreshold, null),
+        )
+        firmware = fw(tag)
+        return control.list().map { it.split('\t') }.associate { it[0] to it[5] }
+    }
+
+    @Test
+    fun `a pref the watch's firmware is too old for is flagged needsfw`() {
+        assertEquals(
+            mapOf("darkMode" to "needsfw", "speakerVolume" to "needsfw", "dndTouchBacklight" to "", "lightAmbientThreshold" to "debug"),
+            flagsOn("v4.47.3"),
+        )
+        assertTrue(flagsOn("v4.48.0").filterKeys { it != "lightAmbientThreshold" }.values.all { it.isEmpty() })
     }
 
     private fun fw(tag: String) = FirmwareVersion.from(

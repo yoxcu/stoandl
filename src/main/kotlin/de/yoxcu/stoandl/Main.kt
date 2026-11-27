@@ -2353,7 +2353,7 @@ private fun printWatchPrefs(records: List<String>, filter: String?) {
     val rows = records.mapNotNull { rec ->
         val f = rec.split('\t')
         if (f.size < 8) null
-        else Row(id = f[0], name = f[6], current = f[2], default = f[3], allowed = f[4], description = f[7], debug = f[5] == "debug",
+        else Row(id = f[0], name = f[6], current = f[2], default = f[3], allowed = f[4], description = f[7], debug = "debug" in f[5].split(','),
             help = f.getOrElse(9) { "" })
     }.let { all ->
         if (filter.isNullOrBlank()) all

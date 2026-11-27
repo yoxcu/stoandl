@@ -71,6 +71,8 @@ internal object WatchPrefText {
             "is let through.")
         put("vibeScoreNotifications", "Single apps can have their own pattern on the Alerts tab.")
         put("musicShowAlbumArt", "Uses the cover stoandl sends from your player.")
+        put("stationaryMode", "Before PebbleOS 4.43, turning this off from stoandl doesn't reach the watch until it is " +
+            "toggled on the watch, the charger is plugged or the watch restarts.")
         put("timezoneSource", "stoandl updates the watch when this device's time zone changes.")
         put("language", "Install packs under Firmware & language or on the Watch tab.")
         put("notifRespectPhoneSilence", "stoandl marks no notification as silenced, so this changes nothing; " +

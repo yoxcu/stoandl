@@ -725,6 +725,22 @@ tested_ ([TESTING.md §5.77](../TESTING.md)). What changes for a user:
 - **Startup:** if libpebble3 never lists the known watches, the daemon exits after 2 minutes so systemd
   restarts it ([TESTING 5.77w](../TESTING.md)).
 
+### Watch settings the watch's firmware can't take yet
+
+What a watch's firmware takes now comes from one table in libpebble3 (fork), and stoandl shows it
+([TESTING §5.80](../TESTING.md)):
+
+- **Newer prefs:** on firmware too old for a pref (the 14 of PebbleOS main on 4.47.x: dark mode, touch,
+  speaker, theme colour, …) `ListWatchPrefs` flags it `needsfw`, and the GUI's Watch preferences put such rows
+  read-only in a last collapsed group, *Needs newer watch firmware*. The dark-mode schedule sits under Dark Mode.
+- **Newer options:** wind in m/s or knots needs PebbleOS 4.42 (4.41 resets the watch to Automatic), the vibe
+  scores Double Pulse Medium to Imperial 4.38. An older watch isn't offered them; one set anyway (a `watch.*`
+  pin, `settings set`) waits until the watch is updated, and `settings set` says so.
+- **Unknown values:** a code the watch holds that libpebble3 has no option for (a vibe score newer than it)
+  reads `Unknown (n)` instead of the default, is written back as it is, and `settings reset` resets it.
+- **Standby Mode:** before PebbleOS 4.43 switching it off from stoandl only takes effect once the watch toggles
+  it, charges or restarts; the row's help says so.
+
 ### Find my phone
 
 The watch can ring this device: libpebble3's built-in **Find My Phone** plugin (a watchapp subscribing to

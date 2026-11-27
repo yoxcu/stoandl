@@ -261,10 +261,17 @@ dropped when the watch's firmware lacks that pref, so a classic watch on older f
 editable; "the watch's firmware" is the connected watch's, else the firmware the most recently connected
 known watch last ran, and with none known the clause is dropped too. The section, help and requires text
 lives in `pebble/WatchPrefText.kt`; `gui/tools/watch-pref-text.tsv` is its generated copy for the GUI mock
-([GUI mock fixtures](#gui-mock-fixtures)). `flags` carries `debug` for advanced settings. `type` ∈ **`bool`** (`current`/`allowed`
+([GUI mock fixtures](#gui-mock-fixtures)). `flags` is a comma list: `debug` for advanced settings, `needsfw`
+for a pref the watch's firmware is too old for (the release the description's *Needs PebbleOS … or later* note
+names, from the same libpebble3 table; judged by the connected, else the last connected watch, and never set with
+none known). Such a pref can still be set: it syncs once the watch is updated. `type` ∈ **`bool`** (`current`/`allowed`
 = `true|false`), **`number`** (`current` is the value with its unit appended, e.g. `3000 ms`; `allowed`
 is `min..max[ unit]`), **`enum`** (`current` + `allowed` are **display names** like `Standard - Low`,
-not the Kotlin constant — round-trip-safe, `SetWatchPref` accepts either), **`quicklaunch`** (`current`
+not the Kotlin constant — round-trip-safe, `SetWatchPref` accepts either. A code the watch holds that libpebble3
+has no option for reads `Unknown (<n>)`, is in no `allowed` list and is kept as it is; `SetWatchPref` takes
+`<n>` back while the watch holds it, and `ResetWatchPrefs` resets it. An option newer than the watch's firmware
+is left out of `allowed`: wind in `m/s` or `knots` below 4.42, the vibe scores *Double Pulse Medium* to *Imperial*
+below 4.38; `SetWatchPref` still takes it, and it syncs once the watch is updated), **`quicklaunch`** (`current`
 is a system action / an app name / `off` / a raw uuid; `allowed` is `off|Quiet Time|Backlight|Motion
 Backlight|Airplane Mode|Toggle Touch|Timeline Past|Timeline Future|Clear Notifications|<app name or uuid>`: the
 firmware system actions libpebble3 lists (`SystemAppIDs.SYSTEM_SHORTCUTS`, the official app's picker), then the
@@ -535,7 +542,7 @@ per-service masters (notifications, weather, calendar, music, health, dnd) are o
 |---|---|
 | `ListWatches` | `name` · `state`(connected/recovery/connecting/disconnected) · `battery`(0–100 or empty) · `transport`(ble/classic or empty) |
 | `ListApps` | `uuid` · `type` · `order` · `flags`(⊆ active,sideloaded,config,system,synced) · `title` · `developer` · `version` |
-| `ListWatchPrefs` | `id` · `type` · `current` · `default` · `allowed` · `flags` · `name` · `description` · `section` · `help` · `requires` |
+| `ListWatchPrefs` | `id` · `type` · `current` · `default` · `allowed` · `flags`(⊆ debug,needsfw) · `name` · `description` · `section` · `help` · `requires` |
 | `ListCalendars` | `id` · `name` · `enabled`/`disabled` · `accountId`(owning source id, `discover`, or empty) |
 | `ListCalendarSources` | `id`(`caldav:`/`ical:`/`ics:`…) · `type`(caldav/ical/ics) · `url` · `username` · `label` · `lastError` · `lastSync`(epoch s or empty) — never the password |
 | `ListLanguages` | `id` · `isoLocal` · `displayName` · `installed`(yes/no) · `source`(rebble/github) |

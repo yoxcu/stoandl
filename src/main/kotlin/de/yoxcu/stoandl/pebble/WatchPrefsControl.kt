@@ -16,10 +16,12 @@ import io.rebble.libpebblecommon.database.entity.QuicklaunchWatchPref
 import io.rebble.libpebblecommon.database.entity.QuietTimeSchedule
 import io.rebble.libpebblecommon.database.entity.RgbColorWatchPref
 import io.rebble.libpebblecommon.database.entity.ScheduleWatchPref
+import io.rebble.libpebblecommon.database.entity.UnknownWatchPrefEnum
 import io.rebble.libpebblecommon.database.entity.WatchPref
 import io.rebble.libpebblecommon.database.entity.WatchPrefEnum
 import io.rebble.libpebblecommon.database.entity.isReadBy
 import io.rebble.libpebblecommon.database.entity.minFirmware
+import io.rebble.libpebblecommon.database.entity.optionMinFirmware
 import io.rebble.libpebblecommon.database.entity.retiredBy
 import io.rebble.libpebblecommon.metadata.WatchType
 import io.rebble.libpebblecommon.packets.ProtocolCapsFlag
@@ -46,8 +48,10 @@ private val log = KotlinLogging.logger {}
  *
  * One firmware gate: libpebble3's (the fork's `minFirmware`, read in `WatchPrefItem.value()`) decides
  * whether a key is sent; below its release nothing is, and the record waits for a firmware update.
- * [tooOldFor] only reads that same table, for the messages here and for skipping pins on connect; it adds
- * no rule of its own. Upstream's retry of a key the watch answered DataStale (3c417558) covers the keys
+ * [tooOldFor] only reads that same table, for the messages here, the `needsfw` flag and for skipping pins on
+ * connect; it adds no rule of its own. The same goes for an enum option newer than the key (the fork's
+ * `optionMinFirmware`: wind in m/s or knots, the vibe scores of 4.38): [optionTooOldFor] reads it, and the option
+ * isn't offered to such a watch. Upstream's retry of a key the watch answered DataStale (3c417558) covers the keys
  * without a gate, so the two never act on the same record. The fork's second gate, `retiredBy`, is a
  * capability whose firmware reads the key as something else (`language` on multi-pack firmware);
  * [retiredOn] reads it, and such a pref is neither listed, set nor applied for that watch.
@@ -103,7 +107,7 @@ class WatchPrefsControl(
             }
             try {
                 val wp = parse(pref, raw)
-                val cannotRun = cannotRun(wp)
+                val cannotRun = cannotRun(wp) ?: optionTooOldFor(wp, firmware)
                 if (cannotRun != null) {
                     val message = "Not applying watch pref $id: $cannotRun"
                     if (tooNewReported.add("$id@${firmware?.stringVersion}")) log.info { message } else log.debug { message }
@@ -127,7 +131,8 @@ class WatchPrefsControl(
             libPebble.setWatchPref(wp)
             // Keep a pinned `watch.<id>` in stoandl.conf in step, else it would revert this on reconnect.
             syncPinnedPref?.invoke(pref.id, raw.trim())
-            val sync = tooOldFor(pref, connectedFirmware())?.let { "$it; it syncs once the watch is updated" }
+            val sync = (tooOldFor(pref, connectedFirmware()) ?: optionTooOldFor(wp, connectedFirmware()))
+                ?.let { "$it; it syncs once the watch is updated" }
                 ?: "syncs to the watch on next connect"
             val audience = gatedAction(wp)?.takeIf { !watchKnown() }?.audience?.let { "; $it" } ?: ""
             "ok:Set ${pref.id} = ${format(pref, wp.valueOrDefault())} ($sync$audience)"
@@ -154,7 +159,8 @@ class WatchPrefsControl(
 
     /**
      * Tab-separated records, grouped by [WatchPrefText] section: `id \t type \t current \t default \t allowed
-     * \t debug \t name \t description \t section \t help \t requires`. A requires clause naming a pref the
+     * \t flags \t name \t description \t section \t help \t requires`. `flags` is a comma list: `debug` for an
+     * advanced pref, `needsfw` for one the watch's firmware ([lastKnownFirmware]) is too old for. A requires clause naming a pref the
      * watch's firmware ([lastKnownFirmware]) is too old for is left out: that firmware ignores it, so it gates
      * nothing. So is one naming a pref only some firmware has while no firmware is known, rather than lock
      * rows that may be the user's to set. A pref the watch ([lastKnownCapabilities]) reads as something else
@@ -174,7 +180,10 @@ class WatchPrefsControl(
                 format(pref, wp.valueOrDefault()),
                 format(pref, pref.defaultValue),
                 allowed(pref),
-                if (pref.isDebugSetting) "debug" else "",
+                listOfNotNull(
+                    "debug".takeIf { pref.isDebugSetting },
+                    "needsfw".takeIf { tooOldFor(pref, firmware) != null },
+                ).joinToString(","),
                 WatchPrefText.name(pref),
                 describe(pref, quickLaunchNote(pref)),
                 WatchPrefText.section(pref),
@@ -207,6 +216,16 @@ class WatchPrefsControl(
             val min = pref.minFirmware ?: return null
             if (firmware == null || min.isMetBy(firmware)) return null
             return "needs PebbleOS $min or later, the watch runs ${firmware.stringVersion}"
+        }
+
+        /** Why [firmware] can't take the enum option [wp] sets (it refuses a code newer than it, or resets it to
+         *  the default), or null when it can, [wp] is no such option or no firmware is known. */
+        fun optionTooOldFor(wp: WatchPreference<*>, firmware: FirmwareVersion?): String? {
+            val pref = wp.pref as? EnumWatchPref ?: return null
+            val option = wp.value as? WatchPrefEnum ?: return null
+            val min = pref.optionMinFirmware(option.code) ?: return null
+            if (firmware == null || min.isMetBy(firmware)) return null
+            return "${option.displayName} needs PebbleOS $min or later, the watch runs ${firmware.stringVersion}"
         }
 
         /** Why a watch with [capabilities] doesn't take [pref] (its firmware reads the key as something else),
@@ -299,13 +318,31 @@ class WatchPrefsControl(
         return n
     }
 
+    /** One of [pref]'s options, by name, display name or code; or, by its code, the [UnknownWatchPrefEnum] the
+     *  watch holds now, so a `watch.<id>` pin [resetAll] or [setOne] wrote for it ([confValue]) reads back. */
     private fun parseEnum(pref: EnumWatchPref, raw: String): WatchPrefEnum {
         val t = raw.trim()
-        pref.options.firstOrNull { (it as Enum<*>).name.equals(t, true) || it.displayName.equals(t, true) }
+        pref.options.firstOrNull { optionName(it).equals(t, true) || it.displayName.equals(t, true) }
             ?.let { return it }
-        t.toUByteOrNull()?.let { code -> pref.options.firstOrNull { it.code == code }?.let { return it } }
-        val allowed = pref.options.joinToString(", ") { (it as Enum<*>).name }
+        t.toUByteOrNull()?.let { code ->
+            pref.options.firstOrNull { it.code == code }?.let { return it }
+            (currentValue(pref) as? UnknownWatchPrefEnum)?.takeIf { it.code == code }?.let { return it }
+        }
+        val allowed = pref.options.joinToString(", ") { optionName(it) }
         throw IllegalArgumentException("'$raw' is not valid for ${pref.id}; allowed: $allowed")
+    }
+
+    /** The Kotlin constant (`StandardShortPulseLow`) of an option, the code of a value no option has. */
+    private fun optionName(option: WatchPrefEnum): String = (option as? Enum<*>)?.name ?: option.code.toString()
+
+    /** The value [pref] has now, or null when the prefs aren't loaded. */
+    private fun currentValue(pref: WatchPref<*>): Any? =
+        loadPrefs()?.firstOrNull { it.pref == pref }?.valueOrDefault()
+
+    /** [pref]'s options the watch's firmware ([lastKnownFirmware]) takes (all of them when none is known). */
+    private fun offeredOptions(pref: EnumWatchPref): List<WatchPrefEnum> {
+        val firmware = lastKnownFirmware() ?: return pref.options
+        return pref.options.filter { pref.optionMinFirmware(it.code)?.isMetBy(firmware) != false }
     }
 
     private fun parseQuickLaunch(raw: String): QuickLaunchSetting {
@@ -367,7 +404,8 @@ class WatchPrefsControl(
         // Human display names (e.g. "Standard - Low"), not the Kotlin constant ("StandardShortPulseLow"),
         // for the CLI/GUI — round-trip-safe because [parseEnum] also accepts the display name and the
         // names are unique within each pref's option list. Pipe-joined (a display name can contain ',').
-        is EnumWatchPref -> pref.options.joinToString("|") { it.displayName }
+        // An option newer than the watch's firmware is left out ([offeredOptions]); [parseEnum] still takes it.
+        is EnumWatchPref -> offeredOptions(pref).joinToString("|") { it.displayName }
         is QuicklaunchWatchPref -> (listOf("off") + offeredActions().map { it.name } + "<app name or uuid>").joinToString("|")
         is RgbColorWatchPref -> "RRGGBB|" + pref.presets.joinToString("|") { it.displayName }
         is ColorWatchPref -> choices(pref).joinToString("|") { it.displayName }
@@ -378,7 +416,7 @@ class WatchPrefsControl(
      *  app title, which might name more than one app. */
     private fun confValue(pref: WatchPref<*>, value: Any?): String = when (pref) {
         is NumberWatchPref -> value.toString()
-        is EnumWatchPref -> (value as WatchPrefEnum).let { (it as Enum<*>).name }
+        is EnumWatchPref -> optionName(value as WatchPrefEnum)
         is QuicklaunchWatchPref -> (value as QuickLaunchSetting).let { q ->
             val u = q.uuid
             if (!q.enabled || u == null) "off" else QuickLaunchActions.nameOf(u) ?: u.toString()

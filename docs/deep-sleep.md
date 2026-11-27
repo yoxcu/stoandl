@@ -149,6 +149,10 @@ The link is paused while all of these hold, and comes back as soon as one doesn'
   buzz for a call, so the link stays on (logged once per window);
 - no pairing window, firmware or language update or call is running.
 
+A watch task (screenshot, logs, core dump) does not hold the pause off. On firmware before 4.43 a
+disconnect in the middle of a core dump can leave the watch at 99% CPU until it restarts (PebbleOS
+ea37b0f31), so take core dumps while the link is up.
+
 The pause starts once pending watch traffic is delivered, a pin, weather, app or settings sync in progress included
 (a suspend doesn't wait for those; the pause does, or it would hold their rest until the window ends). On a phone that sleeps through the window's
 start or end, it starts or ends at the first wake after it, or at once when the display comes on. The
