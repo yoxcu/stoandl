@@ -522,7 +522,8 @@ notification.respect_dnd = false
 # engine with libopus. See docs/voice.md for engines and models.
 voice.backend = off
 # A second engine (local, command or http; the same settings below) for when voice.backend isn't ready, fails,
-# hears nothing or is too slow: the first then gets 7 of the watch's 14 seconds, the fallback the rest.
+# hears nothing or is too slow: the first then gets 7 of the watch's 14 seconds, the fallback the rest (on
+# PebbleOS 4.47+ the watch waits again for the fallback, so each gets the full time).
 # off = none. http sends the audio off this machine.
 voice.fallback_backend = off
 # voice.backend = local: the model's id (`stoandl voice models`), one that is downloaded.
