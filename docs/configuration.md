@@ -83,6 +83,7 @@ unchanged). A starter file is shipped at [`packaging/stoandl.conf.example`](../p
 | `weather.gps_name` | string | `Current location` | Label for the GPS entry (used as-is unless `weather.reverse_geocode` is on). |
 | `weather.reverse_geocode` | bool | `false` | Reverse-geocode GPS coordinates to a place name via OSM Nominatim. Off by default — it discloses your coordinates to a third-party web service. |
 | `weather.pins` | bool | `true` | Also emit weather **timeline pins** (a sunrise + sunset pin per day, today … +2 days) for the primary location. On by default whenever weather is enabled; set `false` to keep the Weather app but leave the timeline clear. |
+| `weather.backlight_sun_times` | bool | `true` | After each weather refresh, write today's sunrise and sunset at the primary location (the GPS current location if on, else the first location) into the watch's night-backlight times (`lightColorSunriseMinute`/`lightColorSunsetMinute`, in this device's time zone), as the official app does. Only acts while the watch's *Change Backlight Color at Night* is on and its time zone isn't set by hand: Pebble Time 2 (RGB backlight), PebbleOS 4.42+. While this and `weather.enabled` are on, `watch.lightColorSunriseMinute`/`SunsetMinute` pins are skipped and the GUI shows the two times read-only. Contacts nothing of its own. |
 | `weather.intercept_pkjs` | bool | `false` | Answer the weather APIs classic watchfaces call from PKJS (Yahoo YQL, dead since 2019; OpenWeatherMap 2.5 when OWM rejects the app's own key) from Open-Meteo, in the shape each API returned. Place names are looked up with Open-Meteo geocoding (a `weather.locations` name answers without a lookup); coordinates are named via `weather.reverse_geocode` if on, else the nearest `weather.locations` entry within 10 km. Off by default — it sends the watchface's coordinates or place name to a web service. Location-based watchfaces also need `geolocation.enabled`. Read live. |
 | `weather.place_search` | bool | `false` | Let `stoandl weather search <city>` and the GUI's *Find a location* look a city up by name (Open-Meteo geocoding) to add it to `weather.locations`; the found coordinates are rounded to 4 decimals and a same-named entry is replaced. Off by default — it sends the typed name to a web service, and only when you search. Refused while `weather.enabled` is off. Read live. |
 | `weather.enabled` | bool | `true` | Master switch for weather sync, the first row of the GUI's Settings → Weather (`stoandl sync enable\|disable weather` is an alias). Weather runs only when this is on **and** a source is configured — turning it off stops the sync while leaving the locations in place. |
@@ -319,12 +320,15 @@ weather.interval = 30
 search under its Weather settings. The search is refused while weather sync is off, and nothing is sent
 until you search.
 
-**Units.** There is no weather unit setting: temperatures are sent in the watch's own units, the
-metric/imperial choice that also sets the Health app's distances. Change it with
-`stoandl health profile set units imperial` (or `metric`); weather refreshes in the new unit straight
-away. They have to be one setting: from PebbleOS 4.37 the watch converts its weather-warning
-thresholds to °F when its units are imperial, so °C readings on an imperial watch warned "Below
-freezing" on a warm day. The first time weather starts, stoandl writes its units to the watch if none were
+**Units.** There is no weather unit setting: temperatures are sent in the watch's own unit. On PebbleOS
+4.45 and later that is its *Temperature* watch pref (`stoandl settings set unitsTemperature °C`, or
+Watch preferences → Time, units & language), whose *Automatic* means the metric/imperial choice that also
+sets the Health app's distances (`stoandl health profile set units imperial` or `metric`); older firmware
+always uses the distance units. Weather refreshes in the new unit straight away, and a watch that wants
+another unit than the last fetch's refetches as it connects. They have to agree: the watch converts its
+weather-warning thresholds by its unit (from PebbleOS 4.37 by the distance units, from 4.45 by the
+Temperature pref), so °C readings on a °F watch warned "Below freezing" on a warm day. Wind always goes in
+mph; the watch shows it in its own *Wind Speed* unit. The first time weather starts, stoandl writes its units to the watch if none were
 ever stored, so a watch still on its factory default (miles) follows the host too; a units row that
 exists (set from the host or on the watch) is never overwritten. A `weather.units` line left over from an older
 stoandl is ignored (the daemon logs a warning).
@@ -332,6 +336,9 @@ stoandl is ignored (the daemon logs a warning).
 Data comes from [Open-Meteo](https://open-meteo.com/) — a free, no-API-key, no-account provider, which
 fits stoandl's headless, sign-in-free model (unlike the official app's account-gated weather proxy). The
 first location's current temperature, today's high/low and tomorrow's forecast appear in the Weather app.
+A watch that reads the v4 weather record (Pebble Time 2 and Round 2, PebbleOS 4.39+) also gets the 7-day
+forecast, today's and tomorrow's hours, UV, wind, feels-like, humidity and precipitation from the same
+request.
 
 stoandl refreshes on the configured interval and again immediately whenever a watch connects, so a
 freshly-connected watch shows current weather within seconds. Force a refresh any time with `stoandl
@@ -350,6 +357,15 @@ never produces overlapping pin sets. The other configured locations appear insid
 view as a temperature comparison. Set `weather.pins = false` to keep the Weather app but leave the
 timeline clear. (Note: current watch firmware only surfaces the next ~2–3 days of timeline, so the
 furthest pins may not be visible even though they sync.)
+
+### Night backlight
+
+With `weather.backlight_sun_times` (on by default), each refresh also sets the Pebble Time 2's night
+backlight to the primary location's sunrise and sunset: the watch's *Change Backlight Color at Night*
+(PebbleOS 4.42) switches to the night colour at sunset and back at sunrise. Nothing is written while that
+watch setting is off, while the watch's time zone is set by hand (its clock wouldn't match this device's),
+on a polar day or night, or when the times are already right. `stoandl settings lightColorSunriseMinute`
+shows the time it set.
 
 ### Importing the location from your desktop
 

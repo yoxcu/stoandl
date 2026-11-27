@@ -509,8 +509,9 @@ val GUI_CONFIG_FIELDS: List<ConfigField> = listOf(
     toggle("weather.enabled", S_WEATHER, "Weather",
         "Send forecasts to the watch's Weather app",
         help = "Forecasts come from Open-Meteo (free, no account) for the places below; nothing is fetched until a " +
-            "place exists. Off stops these fetches and the pins but keeps your places. Weather for classic " +
-            "watchfaces and Name places from coordinates have their own switches and keep working.",
+            "place exists. Time 2 and Round 2 also get the hourly and 7-day forecast. Off stops these fetches and " +
+            "the pins but keeps your places. Weather for classic watchfaces and Name places from coordinates have " +
+            "their own switches and keep working.",
         egress = "api.open-meteo.com") { it.weatherEnabled },
     list("weather.locations", S_WEATHER, "Places",
         "Fixed places, as Name:latitude:longitude",
@@ -541,6 +542,13 @@ val GUI_CONFIG_FIELDS: List<ConfigField> = listOf(
         "Add them to the watch's timeline",
         help = "Pins for today and the next two days for the main place, with the other places in the details, as " +
             "the original app did.") { it.weatherPins },
+    toggle("weather.backlight_sun_times", S_WEATHER_WATCH, "Night backlight follows the sun",
+        "Set the watch's sunrise and sunset times from the forecast",
+        help = "After each refresh, today's sunrise and sunset at the main place become the times Change " +
+            "Backlight Color at Night switches at, as the official app does; the two times can't be set by hand " +
+            "then. Pebble Time 2 only (its backlight has a colour), PebbleOS 4.42 or later. A watch whose time " +
+            "zone is set by hand is left alone.",
+        requires = "weather.enabled=true") { it.weatherBacklightSunTimes },
     toggle("weather.intercept_pkjs", S_WEATHER_WATCH, "Weather for classic watchfaces",
         "Answer old watchfaces whose weather service shut down",
         help = "Many 2014–2016 faces ask Yahoo or OpenWeatherMap 2.5, which no longer answer, so they show \"--\". " +

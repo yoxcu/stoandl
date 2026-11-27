@@ -178,6 +178,11 @@ weather.reverse_geocode = false
 # locations shown in the pin's detail view. Replicates the original Core app. On by default whenever
 # weather is enabled; set to false to keep the Weather app but leave the timeline clear.
 weather.pins = true
+# Night backlight follows the sun: after each weather refresh, today's sunrise and sunset at the primary
+# location become the times the watch's "Change Backlight Color at Night" switches at (Pebble Time 2,
+# PebbleOS 4.42+), as the official app does. Nothing is written while that is off or while the watch's
+# time zone is set by hand; watch.lightColorSunriseMinute / SunsetMinute pins are skipped while this is on.
+weather.backlight_sun_times = true
 # Weather for classic watchfaces. Many 2014–2016 watchfaces fetch weather from their phone-side
 # JavaScript via Yahoo's YQL API (shut down in 2019) or OpenWeatherMap 2.5 with a key that no longer
 # works, and show "--". When on, stoandl answers those requests itself from Open-Meteo, as the official

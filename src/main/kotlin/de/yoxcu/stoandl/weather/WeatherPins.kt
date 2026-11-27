@@ -67,12 +67,12 @@ internal class WeatherPins(
     private val written = HashMap<Uuid, PinContent>()
 
 
-    /** Insert/refresh pins from the latest fetch. The primary location is the first one that has
-     *  forecast data (the GPS "current location", when enabled, sorts first), so a transient failure
+    /** Insert/refresh pins from the latest fetch. The primary location is [primaryForecast]'s, the first one
+     *  that has forecast data (the GPS "current location", when enabled, sorts first), so a transient failure
      *  of one location doesn't wipe the timeline as long as another has data. */
     @Synchronized
     fun sync(forecasts: List<LocationForecast>) {
-        val primary = forecasts.firstOrNull { it.days.isNotEmpty() }
+        val primary = primaryForecast(forecasts)
         if (primary == null) {
             // Every fetch failed (a 503, no network): the pins on the watch still hold the last forecast.
             log.info { "Weather pins kept: no forecast this time" }

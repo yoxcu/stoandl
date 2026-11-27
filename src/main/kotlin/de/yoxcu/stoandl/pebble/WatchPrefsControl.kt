@@ -34,6 +34,7 @@ import io.rebble.libpebblecommon.timeline.TimelineColor
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
@@ -89,13 +90,19 @@ class WatchPrefsControl(
     private val connectedCapabilities: () -> Set<ProtocolCapsFlag>? = { null },
     /** The connected watch's capabilities, else the most recently connected watch's, as [lastKnownFirmware]. */
     private val lastKnownCapabilities: () -> Set<ProtocolCapsFlag>? = connectedCapabilities,
+    /** Whether weather sync owns the night-backlight times ([WatchPrefText.MINUTE_OF_DAY]: `weather.enabled` and
+     *  `weather.backlight_sun_times` on), so [applyConfigured] leaves their pins alone. */
+    private val sunTimesFromWeather: () -> Boolean = { false },
 ) {
     /** `<id>@<firmware>` pins already reported as too new for the watch, so a reconnect logs them at DEBUG. */
     private val tooNewReported: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    /** The night-backlight pins skipped for weather already logged at INFO. */
+    private val sunPinsReported: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /** Apply every configured `watch.<id> = value`. Unknown ids / bad values are logged and skipped
      *  (one bad entry never blocks the rest). Called on each connect so config stays authoritative.
-     *  A pin the connected firmware is too old for is skipped: that firmware rejects the key. */
+     *  A pin the connected firmware is too old for is skipped: that firmware rejects the key. So are the
+     *  night-backlight times while weather sync sets them ([sunTimesFromWeather]): one owner for the value. */
     fun applyConfigured(prefs: Map<String, String>) {
         if (prefs.isEmpty()) return
         val firmware = connectedFirmware()
@@ -104,6 +111,12 @@ class WatchPrefsControl(
             val pref = WatchPref.from(id)
             if (pref == null) {
                 log.warn { "Unknown watch pref '$id' in config — ignoring (try 'stoandl settings')" }
+                return@forEach
+            }
+            if (id in WatchPrefText.MINUTE_OF_DAY && sunTimesFromWeather()) {
+                val message = "Not applying watch pref $id: Night backlight follows the sun " +
+                    "(weather.backlight_sun_times) sets it from the forecast"
+                if (sunPinsReported.add(id)) log.info { message } else log.debug { message }
                 return@forEach
             }
             retiredFor(pref, firmware)?.let { why ->
@@ -223,6 +236,9 @@ class WatchPrefsControl(
         runBlocking { withTimeoutOrNull(5_000) { libPebble.watchPrefs.first() } }
 
     internal companion object {
+        /** `HH:MM` or `H:MM`, as [parseTime] takes a time. */
+        private val TIME = Regex("""(\d{1,2}):(\d{2})""")
+
         /** A firmware tag as [KnownPebbleDevice][io.rebble.libpebblecommon.connection.KnownPebbleDevice]
          *  stores it (`v4.4.0`), or null when it doesn't parse. */
         fun firmwareOf(tag: String): FirmwareVersion? = FirmwareVersion.from(
@@ -317,7 +333,8 @@ class WatchPrefsControl(
 
     private fun parse(pref: WatchPref<*>, raw: String): WatchPreference<*> = when (pref) {
         is BoolWatchPref -> WatchPreference(pref, parseBool(raw))
-        is NumberWatchPref -> WatchPreference(pref, parseNumber(pref, raw))
+        is NumberWatchPref ->
+            WatchPreference(pref, if (isTime(pref)) parseTime(pref, raw) else parseNumber(pref, raw))
         is EnumWatchPref -> WatchPreference(pref, parseEnum(pref, raw))
         is QuicklaunchWatchPref -> WatchPreference(pref, parseQuickLaunch(raw))
         is RgbColorWatchPref -> WatchPreference(pref, parseColor(pref, raw))
@@ -342,6 +359,19 @@ class WatchPrefsControl(
             throw IllegalArgumentException("${pref.id} must be ${pref.min}..${pref.max}${pref.unitSuffix()} (got $n)")
         }
         return n
+    }
+
+    /** A minute of the day ([isTime]) as `HH:MM` (24 h) or a plain minute count. */
+    private fun parseTime(pref: NumberWatchPref, raw: String): Long {
+        val t = raw.trim()
+        if (t.toLongOrNull() != null) return parseNumber(pref, t)
+        val m = TIME.matchEntire(t)
+        val hour = m?.groupValues?.get(1)?.toInt()
+        val minute = m?.groupValues?.get(2)?.toInt()
+        if (hour == null || minute == null || hour > 23 || minute > 59) {
+            throw IllegalArgumentException("'$raw' is not a time (HH:MM, 24 h, or minutes after midnight) for ${pref.id}")
+        }
+        return hour * 60L + minute
     }
 
     /** One of [pref]'s options, by name, display name or code; or, by its code, the [UnknownWatchPrefEnum] the
@@ -425,9 +455,12 @@ class WatchPrefsControl(
 
     // ---- display ---------------------------------------------------------------------------------
 
+    /** A number pref that is a minute of the day ([WatchPrefText.MINUTE_OF_DAY]): listed as type `time`, `HH:MM`. */
+    private fun isTime(pref: WatchPref<*>) = pref is NumberWatchPref && pref.id in WatchPrefText.MINUTE_OF_DAY
+
     private fun typeName(pref: WatchPref<*>): String = when (pref) {
         is BoolWatchPref -> "bool"
-        is NumberWatchPref -> "number"
+        is NumberWatchPref -> if (isTime(pref)) "time" else "number"
         is EnumWatchPref -> "enum"
         is QuicklaunchWatchPref -> "quicklaunch"
         is RgbColorWatchPref -> "color"
@@ -439,7 +472,7 @@ class WatchPrefsControl(
 
     private fun allowed(pref: WatchPref<*>): String = when (pref) {
         is BoolWatchPref -> "true|false"
-        is NumberWatchPref -> "${pref.min}..${pref.max}" + pref.unitSuffix()
+        is NumberWatchPref -> if (isTime(pref)) "HH:MM" else "${pref.min}..${pref.max}" + pref.unitSuffix()
         // Human display names (e.g. "Standard - Low"), not the Kotlin constant ("StandardShortPulseLow"),
         // for the CLI/GUI — round-trip-safe because [parseEnum] also accepts the display name and the
         // names are unique within each pref's option list. Pipe-joined (a display name can contain ',').
@@ -456,7 +489,7 @@ class WatchPrefsControl(
     /** [value] as `stoandl.conf`'s `watch.<id>` takes it back ([parse]): unlike [format], no unit suffix and no
      *  app title, which might name more than one app. */
     private fun confValue(pref: WatchPref<*>, value: Any?): String = when (pref) {
-        is NumberWatchPref -> value.toString()
+        is NumberWatchPref -> if (isTime(pref)) format(pref, value) else value.toString()
         is EnumWatchPref -> optionName(value as WatchPrefEnum)
         is QuicklaunchWatchPref -> (value as QuickLaunchSetting).let { q ->
             val u = q.uuid
@@ -468,7 +501,9 @@ class WatchPrefsControl(
 
     private fun format(pref: WatchPref<*>, value: Any?): String = when (pref) {
         is BoolWatchPref -> (value as? Boolean)?.toString() ?: "?"
-        is NumberWatchPref -> (value as? Long)?.let { "$it" + pref.unitSuffix() } ?: "?"
+        is NumberWatchPref -> (value as? Long)?.let {
+            if (isTime(pref)) String.format(Locale.ROOT, "%02d:%02d", it / 60, it % 60) else "$it" + pref.unitSuffix()
+        } ?: "?"
         is EnumWatchPref -> (value as? WatchPrefEnum)?.displayName ?: "?"
         is QuicklaunchWatchPref -> (value as? QuickLaunchSetting)?.let {
             val u = it.uuid

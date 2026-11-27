@@ -60,7 +60,11 @@ internal object WatchPrefText {
     private val QUICK_LAUNCH_HELP = "Choose an app, a system action (${QuickLaunchActions.names.joinToString(", ")}) " +
         "or Off. Actions the connected watch can't run are left out."
     private const val DIAGNOSTIC_HELP = "Diagnostic setting."
-    private const val MINUTE_OF_DAY_HELP = "Minutes after midnight: 360 is 06:00, 1080 is 18:00."
+    /** The number prefs that are a minute of the day, listed as type `time` (`HH:MM`): the night-backlight
+     *  times, which weather sync can set from the forecast (`weather.backlight_sun_times`). */
+    val MINUTE_OF_DAY = setOf("lightColorSunriseMinute", "lightColorSunsetMinute")
+    private const val MINUTE_OF_DAY_HELP =
+        "With Weather → Night backlight follows the sun on, stoandl sets this from the forecast."
     private const val QUIET_TIME_SLOT_HELP = "A period past midnight belongs to the day it starts: a Wednesday " +
         "22:00-07:00 schedule covers Thursday 02:00. Schedules carried over from older firmware keep the old rule " +
         "until their days change."
@@ -86,8 +90,9 @@ internal object WatchPrefText {
         put("language", "Install packs under Firmware & language or on the Watch tab.")
         put("notifRespectPhoneSilence", "stoandl marks no notification as silenced, so this changes nothing; " +
             "Mirror Do Not Disturb (Notifications) follows your desktop instead.")
-        put("lightColorSunriseMinute", MINUTE_OF_DAY_HELP)
-        put("lightColorSunsetMinute", MINUTE_OF_DAY_HELP)
+        MINUTE_OF_DAY.forEach { put(it, MINUTE_OF_DAY_HELP) }
+        // The description (upstream's) says what Automatic means.
+        put("unitsTemperature", "stoandl fetches weather in this unit.")
         put("motionSensitivity", DIAGNOSTIC_HELP)
         put("lightAmbientThreshold", DIAGNOSTIC_HELP)
     }

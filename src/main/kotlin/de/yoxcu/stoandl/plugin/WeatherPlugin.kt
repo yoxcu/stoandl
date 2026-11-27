@@ -1,8 +1,10 @@
 // Ported from the official Pebble app (coredevices/libpebble3 pebble/…/weather/WeatherPlugin.kt, GPLv3, at
 // de47e36f): stoandl has no saved-locations table, so instances come in the order WeatherSync writes them,
-// and temperatures are labelled in the unit WeatherSync fetched them in.
+// and temperatures are labelled by the unit rule WeatherSync fetches by (weatherFahrenheit, with the fork's
+// firmware gate).
 package de.yoxcu.stoandl.plugin
 
+import de.yoxcu.stoandl.weather.weatherFahrenheit
 import io.rebble.libpebblecommon.connection.LibPebble
 import io.rebble.libpebblecommon.database.dao.WatchPreference
 import io.rebble.libpebblecommon.database.entity.EnumWatchPref
@@ -28,6 +30,7 @@ import io.rebble.libpebblecommon.plugin.SourceShapeNames
 import io.rebble.libpebblecommon.plugin.TextSeries
 import io.rebble.libpebblecommon.plugin.TimestampSeries
 import io.rebble.libpebblecommon.plugin.TimestampShape
+import io.rebble.libpebblecommon.services.FirmwareVersion
 import io.rebble.libpebblecommon.weather.WeatherType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -67,19 +70,23 @@ internal fun conditionCodeOf(code: Byte) = when (WeatherType.entries.firstOrNull
  * the hourly and daily series. It reads whatever WeatherSync last wrote to the weather blobdb — no fetching of
  * its own, so subscribing never triggers network traffic; a property the forecast didn't carry is left off.
  *
- * [imperialUnits] is the unit the temperatures were fetched in (WeatherSync follows the watch's distance
- * units), so the labels always match the numbers; [watchPrefs] gives the wind unit the watch shows.
+ * The temperatures are labelled °F or °C by [weatherFahrenheit], the rule WeatherSync fetches them by, from
+ * the watch's distance units ([imperialUnits]), its prefs ([watchPrefs]) and its firmware ([firmware]: the
+ * connected watch's, else the last one's), so the labels match the numbers; the wind is shown in the watch's
+ * `unitsWind`, whose Automatic follows the distance units.
  */
 class WeatherPlugin internal constructor(
     private val entries: Flow<List<WeatherAppEntry>>,
     private val imperialUnits: Flow<Boolean>,
     private val watchPrefs: Flow<List<WatchPreference<*>>>,
+    private val firmware: () -> FirmwareVersion? = { null },
 ) : NativePlugin {
 
-    constructor(libPebble: LibPebble) : this(
+    constructor(libPebble: LibPebble, firmware: () -> FirmwareVersion?) : this(
         libPebble.currentWeather,
         libPebble.healthSettings.map { it.imperialUnits },
         libPebble.watchPrefs,
+        firmware,
     )
 
     override val pluginUuid: Uuid = BUILT_IN_WEATHER_UUID
@@ -136,7 +143,7 @@ class WeatherPlugin internal constructor(
         if (!serves(category, item)) return emptyFlow()
         val wanted = { property: String -> properties == null || property in properties }
         return combine(entries, imperialUnits, watchPrefs) { ordered, imperial, prefs ->
-            val unit = if (imperial) "°F" else "°C"
+            val unit = if (weatherFahrenheit(prefs, imperial, firmware())) "°F" else "°C"
             val wind = (prefs.firstOrNull { it.pref == EnumWatchPref.WindSpeed }?.valueOrDefault() as? WindUnits
                 ?: WindUnits.FromDistance).resolved(imperial)
             SourceEnvelope(

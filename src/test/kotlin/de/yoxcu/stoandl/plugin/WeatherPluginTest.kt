@@ -1,7 +1,13 @@
 package de.yoxcu.stoandl.plugin
 
+import de.yoxcu.stoandl.pebble.WatchPrefsControl
+import de.yoxcu.stoandl.util.LenientJson
+import de.yoxcu.stoandl.weather.OpenMeteoForecast
+import de.yoxcu.stoandl.weather.OpenMeteoReply
+import de.yoxcu.stoandl.weather.populatedFrom
 import io.rebble.libpebblecommon.database.dao.WatchPreference
 import io.rebble.libpebblecommon.database.entity.EnumWatchPref
+import io.rebble.libpebblecommon.database.entity.TemperatureUnits
 import io.rebble.libpebblecommon.database.entity.WeatherAppEntry
 import io.rebble.libpebblecommon.database.entity.WindUnits
 import io.rebble.libpebblecommon.plugin.IconPixelSize
@@ -63,7 +69,8 @@ class WeatherPluginTest {
         entries: List<WeatherAppEntry>,
         imperial: Boolean = false,
         prefs: List<WatchPreference<*>> = emptyList(),
-    ) = WeatherPlugin(flowOf(entries), flowOf(imperial), flowOf(prefs))
+        firmware: String? = null,
+    ) = WeatherPlugin(flowOf(entries), flowOf(imperial), flowOf(prefs)) { firmware?.let(WatchPrefsControl::firmwareOf) }
 
     private fun read(p: WeatherPlugin, properties: List<String>? = null, icons: IconPixelSize? = null): SourceEnvelope =
         runBlocking { p.observe(WeatherPlugin.CATEGORY, WeatherPlugin.ITEM_LOCATION, properties, icons).first() }
@@ -160,5 +167,51 @@ class WeatherPluginTest {
         val drawn = series(read(plugin(listOf(full(here, "Here"))), icons = IconPixelSize(25, 25)), WeatherPlugin.PROPERTY_HOURLY_CONDITION)
         assertEquals(25, drawn.icon?.values?.size)
         assertEquals(25, drawn.image?.values?.size)
+    }
+
+    @Test
+    fun `temperatures are labelled by the watch's temperature unit from 4_45`() {
+        fun label(firmware: String?) = read(
+            plugin(listOf(v3(here, "Here")), imperial = true,
+                prefs = listOf(WatchPreference(EnumWatchPref.Temperature, TemperatureUnits.Celsius)), firmware = firmware),
+        ).props().getValue("temperature").shape<ShortTextShape>(SourceShapeNames.SHORT_TEXT).text
+        assertEquals("10°C", label("v4.45.0"), "°C with imperial distance")
+        assertEquals("10°F", label("v4.44.0"), "older firmware: the distance units, as WeatherSync fetched")
+    }
+
+    /** What WeatherSync builds from a full Open-Meteo reply, as libpebble3 stores it (its `toWeatherAppEntry`). */
+    private fun synced(): WeatherAppEntry {
+        val p = assertNotNull(populatedFrom(
+            LenientJson.decodeFromString<OpenMeteoForecast>(OpenMeteoReply.full()), here, "Here", isCurrentLocation = true,
+            nowSec = OpenMeteoReply.MIDNIGHT + 10 * 3600,
+        ))
+        return WeatherAppEntry(
+            key = p.key, currentTemp = p.currentTemp, currentWeatherType = p.currentWeatherType.code, todayHighTemp = p.todayHighTemp,
+            todayLowTemp = p.todayLowTemp, tomorrowWeatherType = p.tomorrowWeatherType.code, tomorrowHighTemp = p.tomorrowHighTemp,
+            tomorrowLowTemp = p.tomorrowLowTemp, lastUpdateTimeUtcSecs = p.lastUpdateTimeUtcSecs, isCurrentLocation = p.isCurrentLocation,
+            locationName = p.locationName, forecastShort = p.forecastShort, todayFeelsLikeTemp = p.todayFeelsLikeTemp,
+            latitude = p.latitude, longitude = p.longitude, dailyForecast = p.dailyForecast, todayUvIndexX10 = p.todayUvIndexX10,
+            todayPrecipProbability = p.todayPrecipProbability, todayWindSpeed = p.todayWindSpeed, todayWindDirection = p.todayWindDirection,
+            todayHourly = p.todayHourly, locationUtcOffsetMin = p.locationUtcOffsetMin, tomorrowHourly = p.tomorrowHourly,
+        )
+    }
+
+    @Test
+    fun `what WeatherSync now fetches serves the hourly and daily series`() {
+        val env = read(plugin(listOf(synced())))
+        val hourly = series(env, WeatherPlugin.PROPERTY_HOURLY_TEMPERATURE)
+        assertEquals(OpenMeteoReply.MIDNIGHT, hourly.start, "from the place's local midnight")
+        assertEquals(48, hourly.numericValue?.values?.size)
+        assertEquals(48, series(env, WeatherPlugin.PROPERTY_HOURLY_PRECIPITATION).numericValue?.values?.size)
+        assertEquals(48, series(env, WeatherPlugin.PROPERTY_HOURLY_PRECIPITATION_AMOUNT).numericValue?.values?.size)
+        assertEquals((0 until 7).map { 20.0 + it }, series(env, WeatherPlugin.PROPERTY_DAILY_HIGH).numericValue?.values)
+        assertEquals(7, series(env, WeatherPlugin.PROPERTY_DAILY_SUNSET).timestamp?.values?.size)
+        assertEquals(7, series(env, WeatherPlugin.PROPERTY_DAILY_PRECIPITATION).numericValue?.values?.size)
+        val p = env.props()
+        assertEquals(5.0, p.getValue(WeatherPlugin.PROPERTY_UV_INDEX).shape<NumericValueShape>(SourceShapeNames.NUMERIC_VALUE).value,
+            "the hour it was fetched in (10:00)")
+        assertEquals(55.0, p.getValue(WeatherPlugin.PROPERTY_HUMIDITY).shape<NumericValueShape>(SourceShapeNames.NUMERIC_VALUE).value)
+        assertEquals(60.0, p.getValue(WeatherPlugin.PROPERTY_UTC_OFFSET).shape<NumericValueShape>(SourceShapeNames.NUMERIC_VALUE).value)
+        assertEquals("23°C", p.getValue(WeatherPlugin.PROPERTY_FEELS_LIKE).shape<ShortTextShape>(SourceShapeNames.SHORT_TEXT).text)
     }
 }

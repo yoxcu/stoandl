@@ -139,9 +139,9 @@ class OpenMeteoNow(private val client: HttpClient) : CurrentWeatherSource, Place
 /** Decode an Open-Meteo forecast reply; null unless it has the current temperature and code and at least
  *  one complete daily row. */
 internal fun parseOpenMeteoNow(body: String): CurrentWeather? =
-    LenientJson.decodeFromString<NowResponse>(body).toCurrentWeather()
+    LenientJson.decodeFromString<OpenMeteoForecast>(body).toCurrentWeather()
 
-private fun NowResponse.toCurrentWeather(): CurrentWeather? {
+private fun OpenMeteoForecast.toCurrentWeather(): CurrentWeather? {
     val cur = current ?: return null
     val temperature = cur.temperature ?: return null
     val code = cur.weatherCode ?: return null
@@ -161,7 +161,7 @@ private fun NowResponse.toCurrentWeather(): CurrentWeather? {
     if (days.isEmpty()) return null
     return CurrentWeather(
         timeSec = cur.time ?: days[0].startSec,
-        utcOffsetSec = utcOffsetSeconds,
+        utcOffsetSec = utcOffsetSeconds ?: 0,
         isDay = cur.isDay != 0,
         temperature = temperature,
         apparentTemperature = cur.apparentTemperature,
@@ -177,40 +177,6 @@ private fun NowResponse.toCurrentWeather(): CurrentWeather? {
         days = days,
     )
 }
-
-@Serializable
-private data class NowResponse(
-    @SerialName("utc_offset_seconds") val utcOffsetSeconds: Int = 0,
-    val current: NowCurrent? = null,
-    val daily: NowDaily? = null,
-)
-
-@Serializable
-private data class NowCurrent(
-    val time: Long? = null,
-    @SerialName("is_day") val isDay: Int = 1,
-    @SerialName("temperature_2m") val temperature: Double? = null,
-    @SerialName("apparent_temperature") val apparentTemperature: Double? = null,
-    @SerialName("weather_code") val weatherCode: Int? = null,
-    @SerialName("relative_humidity_2m") val humidity: Int? = null,
-    @SerialName("pressure_msl") val pressureMsl: Double? = null,
-    @SerialName("surface_pressure") val surfacePressure: Double? = null,
-    @SerialName("wind_speed_10m") val windSpeed: Double? = null,
-    @SerialName("wind_direction_10m") val windDirection: Int? = null,
-    @SerialName("wind_gusts_10m") val windGusts: Double? = null,
-    @SerialName("cloud_cover") val cloudCover: Int? = null,
-    val visibility: Double? = null,
-)
-
-@Serializable
-private data class NowDaily(
-    val time: List<Long> = emptyList(),
-    @SerialName("weather_code") val weatherCode: List<Int?> = emptyList(),
-    @SerialName("temperature_2m_max") val tempMax: List<Double?> = emptyList(),
-    @SerialName("temperature_2m_min") val tempMin: List<Double?> = emptyList(),
-    val sunrise: List<Long?> = emptyList(),
-    val sunset: List<Long?> = emptyList(),
-)
 
 @Serializable
 private data class SearchResponse(val results: List<SearchResult> = emptyList())

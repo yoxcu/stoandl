@@ -290,8 +290,9 @@ with the daytime/overnight halves split from Open-Meteo's hourly forecast. The p
 GPS-then-first-location priority; other locations show in each pin's detail view. No libpebble3
 change — pins use the public `LibPebble` timeline API. Refreshes on an interval and on connect; on by
 default, `weather.pins = false` disables just the pins. The GPS entry's forecast position moves only once
-a fix is more than 5 km away (and outside its own accuracy radius), so a jittering neighborhood-level fix doesn't rewrite the pins on every refresh. The position is looked up at most every 45 min (cell tower, no GPS), and a watchapp's recent fix answers too: weather and watchapp geolocation share one GeoClue provider, whose client stops at each answer. Its coordinates are rounded to about 2 km before they go to Open-Meteo or Nominatim, so a watchapp's GPS fix discloses no more than weather's own scrambled one. Temperatures are in the watch's own units
-(`stoandl health profile set units metric|imperial`), which fw 4.37+ also uses for its weather warnings.
+a fix is more than 5 km away (and outside its own accuracy radius), so a jittering neighborhood-level fix doesn't rewrite the pins on every refresh. The position is looked up at most every 45 min (cell tower, no GPS), and a watchapp's recent fix answers too: weather and watchapp geolocation share one GeoClue provider, whose client stops at each answer. Its coordinates are rounded to about 2 km before they go to Open-Meteo or Nominatim, so a watchapp's GPS fix discloses no more than weather's own scrambled one. Temperatures are in the watch's own unit
+(`stoandl health profile set units metric|imperial`, and from fw 4.45 its Temperature setting), which fw 4.37+
+also uses for its weather warnings.
 
 ```sh
 stoandl weather                          # force a refresh now
@@ -716,7 +717,8 @@ tested_ ([TESTING.md §5.77](../TESTING.md)). What changes for a user:
   the actions ([TESTING 5.77r](../TESTING.md)).
 - **Firmware:** a downgrade through recovery is now libpebble3's to finish; stoandl reports it and refuses
   another flash meanwhile ([TESTING 5.11e, 5.77h](../TESTING.md)).
-- **Plugins:** the Weather plugin follows the official `weather/location` contract (`weather/hour` is gone);
+- **Plugins:** the Weather plugin follows the official `weather/location` contract (`weather/hour` is gone; the
+  hourly and daily series are filled since the full forecast, below);
   an extension's `launchApp` of a Quick Launch action goes only to a watch that has it
   ([TESTING 5.77t](../TESTING.md)). The Phone plugin follows NetworkManager by signal instead of reading it
   every minute ([TESTING 5.77u](../TESTING.md)).
@@ -760,6 +762,25 @@ now reads and writes them (`qtSchedule0` to `qtSchedule4`; upstream doesn't have
   rule until its days change.
 - **Quiet Time pause:** `power.quiet_time_link_off` follows the schedules once the watch has synced one: the
   link pauses while any schedule that is on is active ([deep-sleep.md](deep-sleep.md#quiet-time-pause)).
+
+### Weather: the watch's temperature unit, the full forecast, night backlight
+
+Three upstream weather features, from the same Open-Meteo request and the same `weather.enabled` opt-in (nothing
+new is contacted) ([TESTING §5.82](../TESTING.md)):
+
+- **Temperature unit:** weather follows the watch's Temperature setting (`unitsTemperature`, PebbleOS 4.45), so a
+  watch on miles and °C gets Celsius and its "Below freezing" warning at 0 °C. Automatic, and firmware before
+  4.45, keep the distance units. A change of either refetches at once, and so does a watch that wants another
+  unit as it connects (the Time Steel and the Time 2 taking turns). The Weather plugin labels by the same rule.
+- **The full forecast:** a Time 2 or Round 2 (the v4 weather record, PebbleOS 4.39+) gets the 7-day list, today's
+  and tomorrow's hourly curve, UV, wind (sent in mph; the watch shows its own unit), feels-like, humidity,
+  precipitation and the place's UTC offset; firmware that reads hourly precipitation gets that too. Older
+  watches keep the v3 record. The Weather plugin's `hourly_*` and `daily_*` series are filled from it.
+- **Night backlight follows the sun** (`weather.backlight_sun_times`, on by default, as upstream): each refresh
+  sets the Time 2's *Change Backlight Color at Night* times to the main place's sunrise and sunset (PebbleOS
+  4.42), unless that is off or the watch's time zone is set by hand. The two times now list as `HH:MM`
+  (`stoandl settings set lightColorSunriseMinute 6:45`); the GUI puts the switch under the night colour and shows
+  the times read-only while it is on.
 
 ### Find my phone
 

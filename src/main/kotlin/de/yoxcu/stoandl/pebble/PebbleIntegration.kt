@@ -151,6 +151,7 @@ import io.rebble.libpebblecommon.packets.ProtocolCapsFlag
 import io.rebble.libpebblecommon.metadata.supportsHrm
 import io.rebble.libpebblecommon.services.DailySleep
 import io.rebble.libpebblecommon.services.WatchInfo
+import io.rebble.libpebblecommon.services.FirmwareVersion
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.TextStyle
@@ -754,7 +755,7 @@ class PebbleIntegration(
         libPebble.loadWatches(scope, warnAfter = KNOWN_WATCHES_WARN, giveUpAfter = KNOWN_WATCHES_GIVE_UP)
         // Built-in plugins that need LibPebble itself (libpebble3's graph builds LibPebble from the plugin
         // registry). They serve only while plugins.enabled is on (the registry gates lookups).
-        libPebble.registerPlugin(WeatherPlugin(libPebble))
+        libPebble.registerPlugin(WeatherPlugin(libPebble, ::lastKnownFirmware))
         // Plugin subscriptions re-poll on the coroutine clock, which stops during suspend: re-read on resume.
         scope.launch {
             wakeups().collect {
@@ -1684,6 +1685,8 @@ class PebbleIntegration(
             weatherPins = config.weatherPins,
             onSynced = { stampSync("weather") },
             wakeups = wakeups(),
+            firmware = ::lastKnownFirmware,
+            backlightSunTimes = config.weatherBacklightSunTimes,
         )
         scope.launch {
             runCatching { seedWatchUnits() }.onFailure { log.warn { "Could not sync the watch's units: ${it.message}" } }
@@ -1695,7 +1698,8 @@ class PebbleIntegration(
                 (if (hasSource) " + ${config.weatherLocationSource} source" else "") +
                 (if (config.weatherGps) " + GPS current location" else "") +
                 ", every ${config.weatherIntervalMinutes}m" +
-                (if (config.weatherPins) ", timeline pins on" else ", timeline pins off")
+                (if (config.weatherPins) ", timeline pins on" else ", timeline pins off") +
+                (if (config.weatherBacklightSunTimes) ", night backlight follows the sun" else "")
         }
     }
 
@@ -1920,6 +1924,15 @@ class PebbleIntegration(
         }
     }
 
+    /** The connected watch's firmware, else the one the most recently connected watch ran; null when no watch has
+     *  been seen. What the watch-pref gates and the weather unit rule judge by while the watch is away. */
+    private fun lastKnownFirmware(): FirmwareVersion? {
+        val watches = libPebble.watchesNow()
+        return watches.filterIsInstance<ConnectedPebbleDevice>().firstOrNull()?.watchInfo?.runningFwVersion
+            ?: watches.filterIsInstance<KnownPebbleDevice>().maxByOrNull { it.lastConnected }
+                ?.let { WatchPrefsControl.firmwareOf(it.runningFwVersion) }
+    }
+
     private fun startWatchPrefsSync() {
         // Always build the control (the `settings` / `settings set` CLI works even with nothing in the config).
         val control = WatchPrefsControl(
@@ -1933,12 +1946,7 @@ class PebbleIntegration(
             connectedWatchType = {
                 libPebble.watchesNow().filterIsInstance<ConnectedPebbleDevice>().firstOrNull()?.watchInfo?.platform?.watchType
             },
-            lastKnownFirmware = {
-                val watches = libPebble.watchesNow()
-                watches.filterIsInstance<ConnectedPebbleDevice>().firstOrNull()?.watchInfo?.runningFwVersion
-                    ?: watches.filterIsInstance<KnownPebbleDevice>().maxByOrNull { it.lastConnected }
-                        ?.let { WatchPrefsControl.firmwareOf(it.runningFwVersion) }
-            },
+            lastKnownFirmware = ::lastKnownFirmware,
             connectedCapabilities = {
                 libPebble.watchesNow().filterIsInstance<ConnectedPebbleDevice>().firstOrNull()?.watchInfo?.capabilities
             },
@@ -1947,6 +1955,7 @@ class PebbleIntegration(
                 watches.filterIsInstance<ConnectedPebbleDevice>().firstOrNull()?.watchInfo?.capabilities
                     ?: watches.filterIsInstance<KnownPebbleDevice>().maxByOrNull { it.lastConnected }?.capabilities
             },
+            sunTimesFromWeather = { config.weatherEnabled && config.weatherBacklightSunTimes },
         )
         watchPrefsControlRef.set(control)
         log.info {

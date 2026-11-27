@@ -19,6 +19,12 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
 import io.rebble.libpebblecommon.connection.ConnectedPebbleDevice
 import io.rebble.libpebblecommon.connection.LibPebble
+import io.rebble.libpebblecommon.database.dao.WatchPreference
+import io.rebble.libpebblecommon.database.entity.BoolWatchPref
+import io.rebble.libpebblecommon.database.entity.NumberWatchPref
+import io.rebble.libpebblecommon.services.FirmwareVersion
+import io.rebble.libpebblecommon.weather.WeatherDailyForecast
+import io.rebble.libpebblecommon.weather.WeatherHourlyForecast
 import io.rebble.libpebblecommon.weather.WeatherLocationData
 import io.rebble.libpebblecommon.weather.WeatherType
 import kotlinx.coroutines.Deferred
@@ -32,7 +38,6 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
@@ -41,12 +46,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.security.MessageDigest
+import java.time.ZoneId
 import kotlin.math.roundToInt
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -66,11 +71,17 @@ private val log = KotlinLogging.logger {}
  * This deliberately bypasses libpebble3's own `WeatherFetcher`, which depends on Core Devices' account-
  * gated weather proxy, GPS and a geocoder — none of which exist in stoandl's headless, account-free model.
  *
- * The temperature unit is not a weather setting: it is the watch's own metric/imperial units
- * (`unitsDistance`, libpebble3's `healthSettings.imperialUnits`, set by `stoandl health profile set
- * units`). From fw 4.37 the watch converts its weather-warning thresholds by that value, assuming the
- * phone sent temperatures in it, so a separate unit here said "Below freezing" on warm days. Upstream
- * libpebble3's weather did the same (e501ff12).
+ * The temperature unit is not a weather setting: it is the watch's ([weatherFahrenheit]): its Temperature pref
+ * (`unitsTemperature`, PebbleOS 4.45), whose Automatic and older firmware mean its distance units
+ * (`unitsDistance`, libpebble3's `healthSettings.imperialUnits`, `stoandl health profile set units`). From fw
+ * 4.37 the watch scales its weather-warning thresholds by that unit, assuming the phone sent temperatures in it,
+ * so a unit of stoandl's own said "Below freezing" on warm days. Upstream libpebble3's weather does the same.
+ * Wind always goes in mph: the watch converts it to its own `unitsWind`.
+ *
+ * One request per place fills both record versions: the v3 fields every watch reads, and the v4 extras
+ * (7-day forecast, today's and tomorrow's hours, UV, wind, feels-like, precipitation, the place's UTC offset)
+ * that libpebble3 sends only to a watch advertising them (Time 2, Round 2). With [backlightSunTimes] the main
+ * place's sunrise and sunset also become the watch's night-backlight times ([sunTimesFor]).
  */
 class WeatherSync(
     private val libPebble: LibPebble,
@@ -97,6 +108,11 @@ class WeatherSync(
     // resume, so a phone that is suspended most of the time still refreshes on schedule (riding on a
     // wake it has anyway) instead of after `interval` of *awake* time.
     private val wakeups: Flow<Unit> = NoWakeups,
+    // The connected watch's firmware, else the last connected one's (for [weatherFahrenheit]'s firmware gate).
+    private val firmware: () -> FirmwareVersion? = { null },
+    // weather.backlight_sun_times: write the main place's sunrise and sunset into the watch's night-backlight
+    // times after each sync.
+    private val backlightSunTimes: Boolean = false,
 ) {
     // Own child scope so the whole sync (on-connect trigger, periodic loop, in-flight fetches) can be
     // cancelled as a unit by [stop] when weather is turned off at runtime — without tearing the daemon
@@ -112,6 +128,10 @@ class WeatherSync(
     @Volatile private var lastSyncOk = false
     // Wall-clock time (ms) of the last sync that populated every location; 0 = none yet this run.
     @Volatile private var lastCompleteSyncMs = 0L
+    // The unit ([weatherFahrenheit]) the last sync that populated anything fetched in; null = none yet this run.
+    @Volatile private var lastFahrenheit: Boolean? = null
+    // The night-backlight skip for a manual time zone is logged at INFO once, not on every sync.
+    @Volatile private var manualZoneLogged = false
 
     // Stable BlobDB key for the GPS-tracked current location (its coordinates change, but it is one entry).
     private val currentLocationKey = keyFor("stoandl::current-location")
@@ -138,9 +158,16 @@ class WeatherSync(
                 if (connected) {
                     // A reconnect after a short drop (or a link the phone re-establishes after a wake)
                     // needn't refetch: the watch keeps its Weather BlobDB records, and the periodic loop
-                    // below is still on schedule. Only fetch when the data is at least one interval old.
+                    // below is still on schedule. Only fetch when the data is at least one interval old,
+                    // or was fetched in another unit than this watch wants (the Classic and the Core watch
+                    // taking turns, one before 4.45 and one with a °C pref).
                     val ageMs = System.currentTimeMillis() - lastCompleteSyncMs
-                    if (lastCompleteSyncMs != 0L && ageMs < intervalMinutes.minutes.inWholeMilliseconds) {
+                    val last = lastFahrenheit
+                    val unitChanged = last != null && fahrenheitNow() != last
+                    if (unitChanged) {
+                        log.info { "Watch connected — it wants weather in ${unitName(!last)}, refreshing weather" }
+                        runCatching { syncNow() }.onFailure { log.warn { "On-connect weather sync failed: ${it.message}" } }
+                    } else if (lastCompleteSyncMs != 0L && ageMs < intervalMinutes.minutes.inWholeMilliseconds) {
                         log.info { "Watch connected — weather is ${ageMs / 60_000} min old, not refetching" }
                     } else {
                         log.info { "Watch connected — refreshing weather" }
@@ -150,20 +177,14 @@ class WeatherSync(
             }
             .launchIn(scope)
 
-        // A units change (`stoandl health profile set units …`) re-fetches in the new unit right away.
-        libPebble.healthSettings
-            .map { it.imperialUnits }
-            .distinctUntilChanged()
-            .drop(1)
-            .onEach {
-                if (libPebble.watchesNow().any { w -> w is ConnectedPebbleDevice }) {
-                    log.info { "Watch units changed — refreshing weather" }
-                    runCatching { syncNow() }.onFailure { e -> log.warn { "Weather sync after a units change failed: ${e.message}" } }
-                } else {
-                    // No watch to refresh now: make the next connect refetch instead of keeping data
-                    // that is still "fresh" but in the old unit.
-                    lastCompleteSyncMs = 0L
-                }
+        // A unit change (`stoandl health profile set units …`, the watch's Temperature pref) re-fetches in the
+        // new unit right away. With no watch connected the next connect does, as it finds the unit changed.
+        libPebble.weatherInFahrenheit(firmware)
+            .onEach { fahrenheit ->
+                val last = lastFahrenheit ?: return@onEach
+                if (fahrenheit == last || libPebble.watchesNow().none { w -> w is ConnectedPebbleDevice }) return@onEach
+                log.info { "Watch temperature unit changed to ${unitName(fahrenheit)} — refreshing weather" }
+                runCatching { syncNow() }.onFailure { e -> log.warn { "Weather sync after a units change failed: ${e.message}" } }
             }
             .launchIn(scope)
 
@@ -212,7 +233,8 @@ class WeatherSync(
      */
     suspend fun syncNow(): Int = syncMutex.withLock {
         val tasks = mutableListOf<Deferred<LocationForecast>>()
-        val imperial = libPebble.healthSettings.first().imperialUnits
+        val prefs = watchPrefsNow()
+        val fahrenheit = weatherFahrenheit(prefs, libPebble.healthSettings.first().imperialUnits, firmware())
 
         // GPS current location first, so it sorts to the top of the watch's Weather app (and is the
         // primary location for timeline pins).
@@ -231,7 +253,7 @@ class WeatherSync(
                 } else {
                     val (lat, lon) = coords
                     val name = (if (reverseGeocodeEnabled) nominatim.nameAt(lat, lon) else null) ?: gpsFallbackName
-                    runCatching { fetchAt(currentLocationKey, name, lat, lon, isCurrentLocation = true, imperial = imperial) }
+                    runCatching { fetchAt(currentLocationKey, name, lat, lon, isCurrentLocation = true, fahrenheit = fahrenheit) }
                         .getOrElse {
                             log.warn { "Weather fetch failed for current location: ${it.message}" }
                             failedForecast(currentLocationKey, name, isCurrentLocation = true)
@@ -246,7 +268,7 @@ class WeatherSync(
         val fixed = (locations + deLocations).distinctBy { it.name.lowercase() }
         fixed.forEach { location ->
             tasks += scope.async {
-                runCatching { fetchAt(keyFor(location.name), location.name, location.latitude, location.longitude, isCurrentLocation = false, imperial = imperial) }
+                runCatching { fetchAt(keyFor(location.name), location.name, location.latitude, location.longitude, isCurrentLocation = false, fahrenheit = fahrenheit) }
                     .getOrElse {
                         log.warn { "Weather fetch failed for ${location.name}: ${it.message}" }
                         failedForecast(keyFor(location.name), location.name, isCurrentLocation = false)
@@ -258,10 +280,13 @@ class WeatherSync(
         val populated = results.count { it.appData is WeatherLocationData.WeatherLocationDataPopulated }
         // Nothing fetched (a 503, no network): leave the watch's Weather app on the last forecast rather than
         // replacing it with empty entries; the retry below fills it in.
-        if (populated > 0) libPebble.updateWeatherData(results.map { it.appData })
+        if (populated > 0) {
+            libPebble.updateWeatherData(results.map { it.appData })
+            lastFahrenheit = fahrenheit
+        }
         lastSyncOk = populated == results.size
         if (lastSyncOk) lastCompleteSyncMs = System.currentTimeMillis()
-        log.info { "Weather updated: $populated/${results.size} location(s) populated (${if (imperial) "°F" else "°C"})" }
+        log.info { "Weather updated: $populated/${results.size} location(s) populated (${unitName(fahrenheit)})" }
 
         if (weatherPins) {
             pinsCleared = false
@@ -270,8 +295,47 @@ class WeatherSync(
             pins.clear()
             pinsCleared = true
         }
+        if (backlightSunTimes) syncBacklightSunTimes(results, prefs)
         if (populated > 0) onSynced?.invoke()
         populated
+    }
+
+    /** The unit weather goes out in now ([weatherFahrenheit]). */
+    private suspend fun fahrenheitNow(): Boolean =
+        weatherFahrenheit(watchPrefsNow(), libPebble.healthSettings.first().imperialUnits, firmware())
+
+    /** libpebble3's stored watch prefs; none (every default) if they don't load in time. */
+    private suspend fun watchPrefsNow(): List<WatchPreference<*>> =
+        withTimeoutOrNull(5.seconds) { libPebble.watchPrefs.first() } ?: emptyList()
+
+    /**
+     * Upstream's `updateBacklightColorSchedule`: today's sunrise and sunset at the main place ([primaryForecast],
+     * the pins' rule) become the minutes the watch switches its backlight colour at, in this device's time zone,
+     * the one the watch is synced to. Nothing is written while the night colour is off, while the watch keeps a
+     * manual time zone (its clock wouldn't match), on a polar day or night, or when the times are already set.
+     * libpebble3 holds the keys for firmware before 4.42, which doesn't have them.
+     */
+    private fun syncBacklightSunTimes(results: List<LocationForecast>, prefs: List<WatchPreference<*>>) {
+        fun bool(pref: BoolWatchPref) =
+            prefs.firstOrNull { it.pref == pref }?.valueOrDefault() as? Boolean ?: pref.defaultValue
+        fun minute(pref: NumberWatchPref) =
+            prefs.firstOrNull { it.pref == pref }?.valueOrDefault() as? Long ?: pref.defaultValue
+        if (!bool(BoolWatchPref.BacklightColorDayNightEnabled)) return
+        if (bool(BoolWatchPref.TimezoneSourceIsManual)) {
+            val message = "Night backlight times not set from the forecast: the watch's time zone is set by hand"
+            if (!manualZoneLogged) log.info { message } else log.debug { message }
+            manualZoneLogged = true
+            return
+        }
+        manualZoneLogged = false
+        val primary = primaryForecast(results) ?: return
+        val (sunrise, sunset) = sunTimesFor(primary.days, ZoneId.systemDefault()) ?: return
+        val rise = NumberWatchPref.BacklightColorSunriseMinute
+        val set = NumberWatchPref.BacklightColorSunsetMinute
+        if (minute(rise) == sunrise.toLong() && minute(set) == sunset.toLong()) return
+        libPebble.setWatchPref(WatchPreference(rise, sunrise.toLong()))
+        libPebble.setWatchPref(WatchPreference(set, sunset.toLong()))
+        log.info { "Night backlight: sunrise ${clockText(sunrise)}, sunset ${clockText(sunset)} (${primary.name})" }
     }
 
     private fun failedForecast(key: Uuid, name: String, isCurrentLocation: Boolean) =
@@ -283,22 +347,25 @@ class WeatherSync(
         latitude: Double,
         longitude: Double,
         isCurrentLocation: Boolean,
-        imperial: Boolean,
+        fahrenheit: Boolean,
     ): LocationForecast {
-        val tempUnit = if (imperial) "fahrenheit" else "celsius"
         val response = client.get("https://api.open-meteo.com/v1/forecast") {
             parameter("latitude", latitude)
             parameter("longitude", longitude)
-            parameter("current", "temperature_2m,weather_code")
-            parameter("daily", "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset")
-            // Hourly is used to derive a genuine day-vs-night split for the timeline pins.
-            parameter("hourly", "temperature_2m,weather_code")
-            parameter("temperature_unit", tempUnit)
+            parameter("current", CURRENT_FIELDS)
+            parameter("daily", DAILY_FIELDS)
+            // Hourly gives the pins a genuine day-vs-night split and the watch its hourly curve.
+            parameter("hourly", HOURLY_FIELDS)
+            parameter("temperature_unit", if (fahrenheit) "fahrenheit" else "celsius")
+            // The watch is always sent mph and converts to its own unit.
+            parameter("wind_speed_unit", "mph")
+            // The place's own days: the daily rows and the hourly series start at its local midnight, and
+            // utc_offset_seconds is set.
             parameter("timezone", "auto")
             // Unix timestamps so sunrise/sunset/hourly times are directly comparable epoch seconds.
             parameter("timeformat", "unixtime")
-            // 4 days: 3 days of pins, plus the 4th day's sunrise to bound the 3rd night window.
-            parameter("forecast_days", 4)
+            // The 7 days the watch's forecast list holds (the pins use the first 3, plus the 4th day's sunrise).
+            parameter("forecast_days", FORECAST_DAYS)
         }
         // Non-2xx (e.g. Open-Meteo 502 Bad Gateway) returns an HTML error page — surface the real
         // cause instead of letting JSON parsing choke on "<" and look like a parse bug.
@@ -306,62 +373,44 @@ class WeatherSync(
             log.warn { "Open-Meteo returned HTTP ${response.status} for $name" }
             return failedForecast(key, name, isCurrentLocation)
         }
-        val resp = LenientJson.decodeFromString<OpenMeteoResponse>(response.bodyAsText())
-        val cur = resp.current
+        val resp = LenientJson.decodeFromString<OpenMeteoForecast>(response.bodyAsText())
+        val appData = populatedFrom(resp, key, name, isCurrentLocation, Clock.System.now().epochSeconds)
         val daily = resp.daily
-        val currentTemp = cur?.temperature
-        if (currentTemp == null || daily == null ||
-            daily.tempMax.size < 2 || daily.tempMin.size < 2 || daily.weatherCode.size < 2
-        ) {
+        if (appData == null || daily == null) {
             log.warn { "Incomplete Open-Meteo response for $name" }
             return failedForecast(key, name, isCurrentLocation)
         }
-
-        val currentCode = cur.weatherCode ?: -1
-        val appData = WeatherLocationData.WeatherLocationDataPopulated(
-            key = key,
-            currentTemp = currentTemp.roundToInt().toShort(),
-            currentWeatherType = wmoToWeatherType(currentCode),
-            todayHighTemp = daily.tempMax[0].roundToInt().toShort(),
-            todayLowTemp = daily.tempMin[0].roundToInt().toShort(),
-            tomorrowWeatherType = wmoToWeatherType(daily.weatherCode[1]),
-            tomorrowHighTemp = daily.tempMax[1].roundToInt().toShort(),
-            tomorrowLowTemp = daily.tempMin[1].roundToInt().toShort(),
-            lastUpdateTimeUtcSecs = Clock.System.now().epochSeconds,
-            isCurrentLocation = isCurrentLocation,
-            locationName = name,
-            forecastShort = wmoToPhrase(currentCode),
-        )
-        val days = buildDays(daily, resp.hourly)
-        return LocationForecast(appData, name, isCurrentLocation, days)
+        return LocationForecast(appData, name, isCurrentLocation, buildDays(daily, resp.hourly))
     }
 
     /** Split each of the first three forecast days into a daytime ([sunrise, sunset)) and overnight
      *  ([sunset, next sunrise)) part, deriving a representative temperature and condition for each
      *  from the hourly series. Falls back to the daily high/low and code if hourly data is missing. */
-    private fun buildDays(daily: Daily, hourly: Hourly?): List<DayForecast> {
-        val count = minOf(
-            3, daily.sunrise.size, daily.sunset.size,
-            daily.tempMax.size, daily.tempMin.size, daily.weatherCode.size,
-        )
-        return (0 until count).map { i ->
-            val sunrise = daily.sunrise[i]
-            val sunset = daily.sunset[i]
+    private fun buildDays(daily: OpenMeteoForecast.Daily, hourly: OpenMeteoForecast.Hourly?): List<DayForecast> {
+        val days = mutableListOf<DayForecast>()
+        // The days up to the first one missing a value, so a pin slot never shows another day's forecast.
+        for (i in 0 until PIN_DAYS) {
+            val sunrise = daily.sunrise.getOrNull(i) ?: break
+            val sunset = daily.sunset.getOrNull(i) ?: break
+            val high = daily.tempMax.getOrNull(i) ?: break
+            val low = daily.tempMin.getOrNull(i) ?: break
+            val code = daily.weatherCode.getOrNull(i) ?: break
             // Next day's sunrise bounds tonight; if absent, assume a 12h night.
             val nextSunrise = daily.sunrise.getOrNull(i + 1) ?: (sunset + 12 * 3600)
-            DayForecast(
+            days += DayForecast(
                 sunrise = Instant.fromEpochSeconds(sunrise),
                 sunset = Instant.fromEpochSeconds(sunset),
-                day = aggregate(hourly, sunrise, sunset, daily.tempMax[i], daily.weatherCode[i], daytime = true),
-                night = aggregate(hourly, sunset, nextSunrise, daily.tempMin[i], daily.weatherCode[i], daytime = false),
+                day = aggregate(hourly, sunrise, sunset, high, code, daytime = true),
+                night = aggregate(hourly, sunset, nextSunrise, low, code, daytime = false),
             )
         }
+        return days
     }
 
     /** Representative weather for the half-open window [startSec, endSec): the max temperature for a
      *  daytime window / min for an overnight one, and the dominant condition code. */
     private fun aggregate(
-        hourly: Hourly?,
+        hourly: OpenMeteoForecast.Hourly?,
         startSec: Long,
         endSec: Long,
         fallbackTemp: Double,
@@ -441,36 +490,136 @@ private fun keyFor(name: String): Uuid {
     return Uuid.fromByteArray(digest.copyOf(16))
 }
 
-@Serializable
-private data class OpenMeteoResponse(
-    val current: Current? = null,
-    val daily: Daily? = null,
-    val hourly: Hourly? = null,
-)
+private const val CURRENT_FIELDS =
+    "temperature_2m,weather_code,apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_direction_10m,uv_index"
+private const val DAILY_FIELDS = "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset," +
+    "precipitation_probability_max,precipitation_sum,uv_index_max,wind_speed_10m_max,wind_direction_10m_dominant," +
+    "apparent_temperature_max"
+private const val HOURLY_FIELDS = "temperature_2m,weather_code,precipitation_probability,precipitation,uv_index"
 
-@Serializable
-private data class Current(
-    @SerialName("temperature_2m") val temperature: Double? = null,
-    @SerialName("weather_code") val weatherCode: Int? = null,
-)
+/** The days the watch's v4 forecast list holds (firmware WEATHER_DB_MAX_FORECAST_DAYS). */
+private const val FORECAST_DAYS = 7
+/** The days of timeline pins. */
+private const val PIN_DAYS = 3
+private const val HOURS_PER_DAY = 24
 
-@Serializable
-private data class Daily(
-    @SerialName("weather_code") val weatherCode: List<Int> = emptyList(),
-    @SerialName("temperature_2m_max") val tempMax: List<Double> = emptyList(),
-    @SerialName("temperature_2m_min") val tempMin: List<Double> = emptyList(),
-    // Epoch seconds (timeformat=unixtime).
-    val sunrise: List<Long> = emptyList(),
-    val sunset: List<Long> = emptyList(),
-)
+private fun unitName(fahrenheit: Boolean) = if (fahrenheit) "°F" else "°C"
 
-@Serializable
-private data class Hourly(
-    // Epoch seconds (timeformat=unixtime).
-    @SerialName("time") val time: List<Long> = emptyList(),
-    @SerialName("temperature_2m") val temperature: List<Double> = emptyList(),
-    @SerialName("weather_code") val weatherCode: List<Int> = emptyList(),
-)
+/** A minute of the day as `HH:MM`. */
+private fun clockText(minute: Int) = String.format(java.util.Locale.ROOT, "%02d:%02d", minute / 60, minute % 60)
+
+/**
+ * What the watch's Weather app gets for one place from an Open-Meteo reply ([resp]), fetched at [nowSec]; null
+ * without the current temperature and two complete days (today's and tomorrow's forecast are the v3 record).
+ *
+ * The v4 extras follow upstream's WeatherFetcher: a daily row per complete day (up to [FORECAST_DAYS]; today's
+ * wind, feels-like and humidity are the current reading, as the watch expects them to match its today fields),
+ * today's and tomorrow's hours (the hourly series starts at the place's local midnight, so hours 24–47 are
+ * tomorrow; a series stops at its first missing hour rather than shift the rest), UV ×10, wind in mph and the
+ * place's UTC offset. Each extra the reply lacks stays null or empty, which the watch reads as unknown.
+ */
+internal fun populatedFrom(
+    resp: OpenMeteoForecast,
+    key: Uuid,
+    name: String,
+    isCurrentLocation: Boolean,
+    nowSec: Long,
+): WeatherLocationData.WeatherLocationDataPopulated? {
+    val cur = resp.current ?: return null
+    val currentTemp = cur.temperature ?: return null
+    val d = resp.daily ?: return null
+    val daily = buildList {
+        for (i in 0 until FORECAST_DAYS) {
+            val high = d.tempMax.getOrNull(i) ?: break
+            val low = d.tempMin.getOrNull(i) ?: break
+            val code = d.weatherCode.getOrNull(i) ?: break
+            val today = i == 0
+            add(
+                WeatherDailyForecast(
+                    highTemp = high.toTemp(),
+                    lowTemp = low.toTemp(),
+                    weatherType = wmoToWeatherType(code),
+                    precipProbability = d.precipProbabilityMax.getOrNull(i)?.toShort(),
+                    windSpeedMph = (if (today) cur.windSpeed else d.windSpeedMax.getOrNull(i))?.roundToInt(),
+                    uvIndexX10 = d.uvIndexMax.getOrNull(i)?.toX10(),
+                    feelsLikeTemp = (if (today) cur.apparentTemperature else d.apparentMax.getOrNull(i))?.toTemp(),
+                    windDirectionDeg = if (today) cur.windDirection else d.windDirectionDominant.getOrNull(i),
+                    wmoCode = code,
+                    humidityPct = if (today) cur.humidity else null,
+                    precipSumMm = d.precipSum.getOrNull(i)?.roundToInt(),
+                    sunriseUtcSecs = d.sunrise.getOrNull(i),
+                    sunsetUtcSecs = d.sunset.getOrNull(i),
+                ),
+            )
+        }
+    }
+    if (daily.size < 2) return null
+    val hours = resp.hourly?.let(::hourlyFrom).orEmpty()
+    val currentCode = cur.weatherCode ?: -1
+    return WeatherLocationData.WeatherLocationDataPopulated(
+        key = key,
+        currentTemp = currentTemp.toTemp(),
+        currentWeatherType = wmoToWeatherType(currentCode),
+        todayHighTemp = daily[0].highTemp,
+        todayLowTemp = daily[0].lowTemp,
+        tomorrowWeatherType = daily[1].weatherType,
+        tomorrowHighTemp = daily[1].highTemp,
+        tomorrowLowTemp = daily[1].lowTemp,
+        lastUpdateTimeUtcSecs = nowSec,
+        isCurrentLocation = isCurrentLocation,
+        locationName = name,
+        forecastShort = wmoToPhrase(currentCode),
+        todayFeelsLikeTemp = cur.apparentTemperature?.toTemp(),
+        latitude = resp.latitude,
+        longitude = resp.longitude,
+        dailyForecast = daily,
+        todayUvIndexX10 = cur.uvIndex?.toX10(),
+        todayPrecipProbability = daily[0].precipProbability,
+        todayWindSpeed = cur.windSpeed?.roundToInt(),
+        todayWindDirection = cur.windDirection,
+        todayHourly = hours.take(HOURS_PER_DAY),
+        locationUtcOffsetMin = resp.utcOffsetSeconds?.div(60),
+        tomorrowHourly = hours.drop(HOURS_PER_DAY).take(HOURS_PER_DAY),
+    )
+}
+
+/** The hours from local midnight up to the first one missing its temperature or code (two days' worth). */
+private fun hourlyFrom(h: OpenMeteoForecast.Hourly): List<WeatherHourlyForecast> = buildList {
+    for (i in 0 until 2 * HOURS_PER_DAY) {
+        val temp = h.temperature.getOrNull(i) ?: break
+        val code = h.weatherCode.getOrNull(i) ?: break
+        add(
+            WeatherHourlyForecast(
+                weatherType = wmoToWeatherType(code),
+                temp = temp.roundToInt().coerceIn(Byte.MIN_VALUE.toInt(), Byte.MAX_VALUE.toInt()).toByte(),
+                uvIndexX10 = h.uvIndex.getOrNull(i)?.toX10(),
+                precipProbability = h.precipProbability.getOrNull(i),
+                precipMm = h.precipitation.getOrNull(i),
+            ),
+        )
+    }
+}
+
+private fun Double.toTemp(): Short = roundToInt().toShort()
+private fun Double.toX10(): Short = (this * 10).roundToInt().toShort()
+
+/** The place whose forecast leads (the timeline pins, the night backlight): the first one with days, so the
+ *  GPS current location when it has a fix, else the first configured place that answered. */
+internal fun primaryForecast(forecasts: List<LocationForecast>): LocationForecast? =
+    forecasts.firstOrNull { it.days.isNotEmpty() }
+
+/**
+ * Today's sunrise and sunset ([days] first) as minutes after midnight in [zone], as the watch's night-backlight
+ * times take them; null without a day, on a polar day or night (sunrise and sunset fall on the same minute).
+ */
+internal fun sunTimesFor(days: List<DayForecast>, zone: ZoneId): Pair<Int, Int>? {
+    val today = days.firstOrNull() ?: return null
+    fun minuteOf(t: Instant) = java.time.Instant.ofEpochSecond(t.epochSeconds).atZone(zone).toLocalTime()
+        .let { it.hour * 60 + it.minute }
+    val sunrise = minuteOf(today.sunrise)
+    val sunset = minuteOf(today.sunset)
+    return if (sunrise == sunset) null else sunrise to sunset
+}
 
 /** Map a WMO weather-interpretation code (Open-Meteo) to the Pebble Weather app's icon type. */
 internal fun wmoToWeatherType(code: Int): WeatherType = when (code) {

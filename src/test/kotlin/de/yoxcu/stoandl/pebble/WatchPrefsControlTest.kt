@@ -45,6 +45,7 @@ class WatchPrefsControlTest {
     private var watchType: WatchType? = null
     private var capabilities: Set<ProtocolCapsFlag>? = null
     private val pinned = mutableListOf<Pair<String, String>>()
+    private var sunFromWeather = false
     private val control = WatchPrefsControl(
         fakeLibPebble(),
         resolveAppUuid = { if (it.equals("Music", true)) musicUuid else null },
@@ -53,6 +54,7 @@ class WatchPrefsControlTest {
         connectedFirmware = { firmware },
         connectedWatchType = { watchType },
         connectedCapabilities = { capabilities },
+        sunTimesFromWeather = { sunFromWeather },
     )
 
     @Test
@@ -453,6 +455,35 @@ class WatchPrefsControlTest {
             flagsOn("v4.47.3"),
         )
         assertTrue(flagsOn("v4.48.0").filterKeys { it != "lightAmbientThreshold" }.values.all { it.isEmpty() })
+    }
+
+    // ---- the night-backlight times (type time; weather.backlight_sun_times owns them) ---------------------------
+
+    @Test
+    fun `the night-backlight times list as a time and take HH_MM or minutes`() {
+        listed = listOf(WatchPreference(NumberWatchPref.BacklightColorSunriseMinute, null))
+        val row = control.list().single().split('\t')
+        assertEquals(listOf("lightColorSunriseMinute", "time", "06:00", "06:00", "HH:MM"), row.take(5))
+        assertEquals("ok:Set lightColorSunriseMinute = 07:30 (syncs to the watch on next connect)",
+            control.setOne("lightColorSunriseMinute", "7:30"))
+        assertEquals("ok:Set lightColorSunriseMinute = 07:30 (syncs to the watch on next connect)",
+            control.setOne("lightColorSunriseMinute", "450"))
+        assertEquals(listOf<Any?>(450L, 450L), written.map { it.value })
+        assertContains(control.setOne("lightColorSunriseMinute", "24:00"), "is not a time")
+        assertContains(control.setOne("lightColorSunriseMinute", "1440"), "0..1439")
+        assertEquals(2, written.size, "nothing invalid reaches the watch")
+    }
+
+    @Test
+    fun `while weather sets the night-backlight times their pins are skipped`() {
+        val pins = mapOf("lightColorSunsetMinute" to "20:15", "clock24h" to "true")
+        sunFromWeather = true
+        control.applyConfigured(pins)
+        assertEquals(listOf("clock24h"), written.map { it.pref.id })
+        written.clear()
+        sunFromWeather = false
+        control.applyConfigured(pins)
+        assertEquals(listOf<Any?>(1215L, true), written.map { it.value })
     }
 
     // ---- Quiet Time schedule slots (PebbleOS 4.42; the fork's QuietTimeSlotWatchPref and retiredFrom) -------------

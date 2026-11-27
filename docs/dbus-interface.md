@@ -284,7 +284,11 @@ literal app placeholder — pick the target by action or app name. An action onl
 touch watches on fw 4.39+; `Clear Notifications`: fw 4.38+) is left out while a watch without it is connected,
 and `SetWatchPref` refuses it then; with no watch connected it is listed, `description` names its audience
 (`Toggle Touch: touch watches only. Clear Notifications: PebbleOS 4.38 or later.`) and the `ok:` reply ends
-`; touch watches only` (or `; PebbleOS 4.38 or later`)), **`color`** (`current` is `0xRRGGBB`; `allowed` is `RRGGBB|<preset name>|…`), and
+`; touch watches only` (or `; PebbleOS 4.38 or later`)), **`color`** (`current` is `0xRRGGBB`; `allowed` is `RRGGBB|<preset name>|…`), **`time`** (a minute of
+the day: the night-backlight times `lightColorSunriseMinute`/`lightColorSunsetMinute`, `current`/`default` a 24 h
+`HH:MM`, `allowed` the literal `HH:MM`; `SetWatchPref` takes `HH:MM` or a plain minute count such as `450`. While
+`weather.enabled` and `weather.backlight_sun_times` are on, weather sync writes them from the forecast and their
+`watch.*` pins are skipped), and
 **`schedule`** (the Quiet Time weekday/weekend hours: `current`/`default` are a 24 h `HH:MM-HH:MM`
 window in the watch's local time, where an end before the start runs overnight; `allowed` is the
 literal `HH:MM-HH:MM`. The hours alone do nothing: the matching `bool` pref

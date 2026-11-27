@@ -128,6 +128,10 @@ data class StoandlConfig(
     /** When true (the default, whenever weather is enabled), also emit weather timeline pins —
      *  a sunrise and a sunset pin per day for the primary location — alongside the Weather app data. */
     val weatherPins: Boolean,
+    /** When true (the default, like upstream's), each weather sync writes today's sunrise and sunset at the main
+     *  place into the watch's night-backlight times (`lightColorSunriseMinute`/`lightColorSunsetMinute`), the
+     *  one owner of those two while weather is on: their `watch.*` pins are skipped then. */
+    val weatherBacklightSunTimes: Boolean,
     /** Answer the dead weather APIs classic watchfaces call from PKJS (Yahoo YQL; OpenWeatherMap 2.5 when
      *  the app's own key is rejected) from Open-Meteo. Off by default: it fetches weather (and, for a typed
      *  place name, a geocoding lookup) for whatever coordinates or place a watchapp sends. */
@@ -484,6 +488,7 @@ data class StoandlConfig(
                     ?: DEFAULT_GPS_NAME,
                 weatherReverseGeocode = parseBool(map["weather.reverse_geocode"]),
                 weatherPins = map["weather.pins"]?.let { parseBool(it) } ?: true,
+                weatherBacklightSunTimes = map["weather.backlight_sun_times"]?.let { parseBool(it) } ?: true,
                 weatherInterceptPkjs = parseBool(map["weather.intercept_pkjs"]),
                 weatherPlaceSearch = parseBool(map["weather.place_search"]),
                 geolocation = parseBool(map["geolocation.enabled"]),
@@ -577,7 +582,7 @@ data class StoandlConfig(
                     "dialerApps=${cfg.dialerApps}, vcardPaths=${cfg.vcardPaths}, " +
                     "weatherLocations=${cfg.weatherLocations.map { it.name }}, " +
                     "weatherIntervalMinutes=${cfg.weatherIntervalMinutes}, " +
-                    "weatherGps=${cfg.weatherGps}, weatherPins=${cfg.weatherPins}, weatherLocationSource=${cfg.weatherLocationSource}, " +
+                    "weatherGps=${cfg.weatherGps}, weatherPins=${cfg.weatherPins}, weatherBacklightSunTimes=${cfg.weatherBacklightSunTimes}, weatherLocationSource=${cfg.weatherLocationSource}, " +
                     "geolocation=${cfg.geolocation}, " +
                     "watchPrefs=${cfg.watchPrefs.keys}, musicControl=${cfg.musicControl}, " +
                     "musicVolume=${cfg.musicVolume}, calendarIcsPaths=${cfg.calendarIcsPaths}, " +
