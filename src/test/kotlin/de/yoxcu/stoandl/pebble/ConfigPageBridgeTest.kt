@@ -73,6 +73,20 @@ class ConfigPageBridgeTest {
         assertContains(unknown, "no script called 'pkjs'")
     }
 
+    @Test
+    fun `a pbw page with no script to answer still gets the Pebble API`() {
+        val server = ConfigPageServer(scope)
+        val url = server.open("app", "data:text/html,%3Chead%3E%3C%2Fhead%3E", ConfigPageBridge(emptyMap(), scope)) {}
+        val html = http.send(HttpRequest.newBuilder(URI(url)).build(), HttpResponse.BodyHandlers.ofString()).body()
+        assertContains(html, "global.Pebble.openUrl = function")
+        val targets = http.send(
+            HttpRequest.newBuilder(URI(url.substringBefore('?') + "call"))
+                .POST(HttpRequest.BodyPublishers.ofString("""{"id":1,"method":"targets"}""")).build(),
+            HttpResponse.BodyHandlers.ofString(),
+        ).body()
+        assertEquals("[]", targets)
+    }
+
     /**
      * `Pebble.openUrl` in the shim, run by node against stand-ins for the browser (skipped without node):
      * only http(s), resolved against the page's real origin, after the user saw the whole URL; false when

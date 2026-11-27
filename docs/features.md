@@ -942,17 +942,24 @@ check didn't see. Off-device: fork `GraalJsRunnerTest`. _Implemented — to be t
 
 As in the official app, an app's settings page (served by the daemon, opened in your browser) is held to the
 app's network permission while plugins are on. The page itself, and each redirect on the way to it, must be
-a host the app may reach; otherwise the tab shows "<app> may not load <host> for its settings page" with the
-command that allows it (`stoandl perms allow <app> Internet/<host>`), and the app's permission request
-appears on the watch, the desktop and in the GUI, as for its own requests; open the settings again after
-allowing it. An app that declares its domains gets a `Content-Security-Policy` naming them (each with its
-subdomains) next to the page server: whatever the page fetches, opens a `WebSocket` to, frames or posts goes to
-those hosts only (the browser console shows the refusal), workers are refused, and WebRTC is taken away. So a
-page that loads its scripts or fonts from a CDN needs that host granted too. An app allowed every host, and
-every app while plugins are off, loads as before. A settings page that talks to its app (`configPage` in the
-pbw) also gets `Pebble.openUrl(url)`: the browser asks "Open <url>?" and opens it in a new tab; only http(s),
-and it resolves false when declined or when the browser blocks the popup (call it from a click). App store
-links aren't supported. Off-device: `ConfigPageServerTest`, `ConfigPageBridgeTest`. _Implemented — to be
+a host the app may reach, and the app's permission request is recorded as for its own requests (asked on the
+watch and the desktop while the app runs on the watch; otherwise answer it in the GUI or with `stoandl perms`).
+A page URL whose own host isn't allowed opens nothing (`stoandl config` says "No config page available"); a
+redirect to such a host, or a reload after the permission was revoked, shows "<app> may not load <host> for its
+settings page" with the command that allows it (`stoandl perms allow <app> <permission>`, the permission the
+check used: `Internet/<host>`, `LocalNetwork`, or `GlobalInternet` for a legacy app); open the settings again
+after allowing it. An app that declares its domains gets a `Content-Security-Policy` naming them (each with its
+subdomains) and the page's own host, on any port, next to the page server: whatever the page fetches, opens a
+`WebSocket` to, frames or posts goes to those hosts only (the browser console shows the refusal), workers are
+refused, and WebRTC is taken away in the page and the same-origin windows it opens or frames. Navigations,
+`window.open` and links to other hosts are cancelled with a console warning (navigations need a browser with
+the Navigation API). This keeps honest pages honest, not a hostile one out: a frame reached as `window[0]`
+keeps WebRTC, and a navigation the browser won't let a page cancel still goes. So a page that loads its scripts
+or fonts from a CDN needs that host granted too. An app allowed every host, and every app while plugins are off,
+loads as before. A settings page from the pbw (`configPage`) also gets `Pebble.openUrl(url)`, whether or not
+its PKJS or plugin is running: the browser asks "Open <url>?" and opens it in a new tab (any host: you saw
+it); only http(s), and it resolves false when declined or when the browser blocks the popup (call it from a
+click). App store links aren't supported. Off-device: `ConfigPageServerTest`, `ConfigPageBridgeTest`. _Implemented — to be
 tested ([TESTING.md §5.86](../TESTING.md))._
 
 ### Several language packs on the watch

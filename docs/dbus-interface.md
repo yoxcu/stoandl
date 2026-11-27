@@ -534,10 +534,13 @@ config backend, was removed.)
 | `PluginActionLog` | `(s) → as` | What apps had plugins do, newest first (libpebble3 keeps 150 per app, 30 days), only one app's (name or uuid; empty = every app's; a uuid needn't be installed): `atMs\tappUuid\tappName\tpluginUuid\tpluginName\taction\targs\terror`. `args` is the JSON arguments for Watch Settings only (cut at 1000 characters; empty for others, which can hold the user's own text); `error` is `code: message`, empty when it worked. An app name matching nothing or several gives no records. | `plugins log [app]` |
 
 `OpenConfig` also serves a `.pbw`'s own settings page (`configPage`, plugins on), which needs no running
-watchapp and talks to the app's PKJS and plugin while open; plugin-only apps are listed by `ListApps` with
-type `plugin`. While plugins are on, every page it serves is held to the app's network permission: a host the
-app may not reach (the page's own or a redirect's) gets a 403 page in the browser, not an empty reply, and a
-page of an app that declares its domains carries a `Content-Security-Policy` naming them
+watchapp and talks to the app's PKJS (if it runs) and plugin while open; plugin-only apps are listed by
+`ListApps` with type `plugin`. While plugins are on, every page it serves is held to the app's network
+permission. A page URL whose own host the app may not reach gives an empty reply: libpebble3 checks it
+before the daemon sees it, records the request and, while the app runs, waits for the answer within the reply
+window. A redirect to such a host, or a reload after the permission was revoked, gets a 403 page in the
+browser naming the permission the check used (`GlobalInternet` for a legacy app). A page of an app that
+declares its domains carries a `Content-Security-Policy` naming them and the page's own host, on any port
 ([plugins.md](plugins.md#permissions)).
 
 ### Daemon config (`stoandl.conf` over D-Bus)

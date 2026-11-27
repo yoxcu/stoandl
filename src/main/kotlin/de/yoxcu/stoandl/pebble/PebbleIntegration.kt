@@ -4241,8 +4241,8 @@ private class StoandlControlImpl(
 
     /**
      * A settings page the pbw itself declares (`configPage`: a bundled HTML file or a URL; upstream's v1.15
-     * pages, plugins on), which can message the app's PKJS and its plugin while open. Needs no running
-     * watchapp, so plugin-only apps are configurable too. Null when [app] has none: the PKJS
+     * pages, plugins on), which can message the app's PKJS (if it runs) and its plugin while open, and always
+     * has the page `Pebble` API (`openUrl`). Needs no running watchapp, so plugin-only apps are configurable too. Null when [app] has none: the PKJS
      * `showConfiguration` flow applies.
      */
     private suspend fun resolveSettingsPage(lp: LibPebble, app: String): String? {
@@ -4266,7 +4266,7 @@ private class StoandlControlImpl(
     /** What [uuid]'s settings page may load and reach, as libpebble3 decides for the app (any host while
      *  plugins are off). */
     private suspend fun configPagePolicy(lp: LibPebble, uuid: Uuid, name: String) =
-        ConfigPagePolicy(name, lp.configPageDomains(uuid)) { lp.mayLoadInConfigPage(uuid, it) }
+        ConfigPagePolicy(name, lp.configPageDomains(uuid), { lp.configPagePermission(uuid, it) }) { lp.mayLoadInConfigPage(uuid, it) }
 
     /** Every live PKJS session across all connected watches (empty when libPebble isn't ready). */
     private fun currentPkjsApps(): List<PKJSApp> =

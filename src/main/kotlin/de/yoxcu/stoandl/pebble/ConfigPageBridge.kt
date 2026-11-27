@@ -36,8 +36,6 @@ class ConfigPageBridge(private val scripts: Map<String, ConfigScript>, private v
     private val sinks = CopyOnWriteArrayList<(String) -> Unit>()
     @Volatile private var started: Job? = null
 
-    val isEmpty: Boolean get() = scripts.isEmpty()
-
     /** A page's call (one JSON object: id, method, target, message) to the JSON reply. Blocks. */
     fun call(json: String): String {
         val call = try {
@@ -111,13 +109,15 @@ class ConfigPageBridge(private val scripts: Map<String, ConfigScript>, private v
 /**
  * The page-side `Pebble` API for a browser, injected first into the page's `<head>`: upstream's config page
  * shim, with the native bridge replaced by `fetch` to [base]`call` and an `EventSource` on [base]`events`.
- * [base] is absolute: a proxied page carries a `<base>` pointing at its real origin. `Pebble.openUrl` needs
- * no daemon: it shows the whole http(s) URL in a `confirm`, opens it in a new tab and resolves whether one
- * opened (false when declined or the browser blocked the popup).
+ * [base] is absolute: a proxied page carries a `<base>` pointing at its real origin. Every pbw settings page
+ * gets it, whether or not a script is there to answer. `Pebble.openUrl` needs no daemon: it shows the whole
+ * http(s) URL in a `confirm`, opens it in a new tab and resolves whether one opened (false when declined or the
+ * browser blocked the popup). It keeps the `window.open` the page had, before [configPageLockdown] wraps it:
+ * the user saw where the tab goes.
  */
 internal fun configPageShim(base: String): String = """<script>(function (global) {
   var BASE = ${kotlinx.serialization.json.JsonPrimitive(base)};
-  var nextId = 1, pending = {}, listeners = { message: [], ready: [] }, readyTargets = [];
+  var nextId = 1, pending = {}, listeners = { message: [], ready: [] }, readyTargets = [], open = global.open;
   function call(method, target, message) {
     var id = nextId++;
     var payload = JSON.stringify({ id: id, method: method, target: target === undefined ? '' : target,
@@ -145,7 +145,7 @@ internal fun configPageShim(base: String): String = """<script>(function (global
     if (!u || (u.protocol !== 'http:' && u.protocol !== 'https:')) return Promise.reject(new Error('openUrl needs an http(s) URL'));
     if (!global.confirm('Open ' + u.href + '?')) return Promise.resolve(false);
     // With noopener window.open always returns null, so a blocked popup couldn't be told apart: the opener is cut by hand.
-    var w = global.open('', '_blank');
+    var w = open.call(global, '', '_blank');
     if (!w) return Promise.resolve(false);
     try { w.opener = null; } catch (e) {}
     w.location.href = u.href;

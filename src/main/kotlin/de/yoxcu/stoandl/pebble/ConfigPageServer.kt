@@ -8,12 +8,13 @@ import de.yoxcu.stoandl.util.loopbackOrigin
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.rebble.libpebblecommon.js.XhrHop
 import io.rebble.libpebblecommon.js.nextRedirectHop
-import io.rebble.libpebblecommon.plugin.PluginNetworkPolicy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import java.net.InetSocketAddress
 import java.net.URI
 import java.net.URLDecoder
@@ -39,16 +40,21 @@ private const val MAX_REDIRECTS = 20
  * [mayLoad] checks the page's own URL and each redirect on the way to it, like the app's own requests (a
  * refusal asks for the permission); [domains] are the hosts the page may then reach in the browser, each with
  * its subdomains, or null for any (plugins off, or an app allowed every host): no Content-Security-Policy.
- * [appName] names the app in the refusal page.
+ * [appName] names the app in the refusal page, and [permissionFor] the permission [mayLoad] checked a URL
+ * against (null when none would allow it).
  */
 class ConfigPagePolicy(
     val appName: String,
     val domains: List<String>?,
+    val permissionFor: suspend (String) -> String?,
     val mayLoad: suspend (String) -> Boolean,
 )
 
-/** [url] is a host the app's settings page may not load. */
-private class ConfigPageBlocked(val url: String) : Exception("not allowed to load $url")
+/** [url] is a host the app's settings page may not load; [permission] would allow it. */
+private class ConfigPageBlocked(val url: String, val permission: String?) : Exception("not allowed to load $url")
+
+/** A settings page's HTML and the URL it came from in the end (after redirects; a `data:` page's own). */
+private class LoadedPage(val html: String, val url: String)
 
 /**
  * Serves PKJS config pages to an ordinary browser and carries Save back to the app.
@@ -69,7 +75,7 @@ class ConfigPageServer(private val scope: CoroutineScope, private val ttlMs: Lon
         val sourceUrl: String,
         val onClose: (String) -> Unit,
         val expiry: Job,
-        /** A settings page that talks to the app's scripts (plugins on), or null. */
+        /** A settings page with the `Pebble` API (a pbw's own, plugins on), or null; it may reach no script. */
         val bridge: ConfigPageBridge?,
         val policy: ConfigPagePolicy?,
     )
@@ -100,7 +106,7 @@ class ConfigPageServer(private val scope: CoroutineScope, private val ttlMs: Lon
             delay(ttlMs)
             if (end(token) != null) log.info { "Config page for $app expired unsaved" }
         }
-        sessions[token] = Session(app, sourceUrl, onClose, expiry, bridge?.takeUnless { it.isEmpty }, policy)
+        sessions[token] = Session(app, sourceUrl, onClose, expiry, bridge, policy)
         val base = "${loopbackOrigin(port)}/$token/"
         return localPageUrl(base, sourceUrl, closeUrl(base))
     }
@@ -154,19 +160,22 @@ class ConfigPageServer(private val scope: CoroutineScope, private val ttlMs: Lon
                 val page = try {
                     fetchPage(session.sourceUrl, policy)
                 } catch (e: ConfigPageBlocked) {
-                    // libpebble3 recorded the request, so the user is asked.
+                    // libpebble3 recorded the request: asked on the watch and the desktop while the app runs.
                     log.info { "Config page for ${session.app}: not allowed to load ${describeConfigUrl(e.url)}" }
-                    return exchange.reply(403, configPageBlockedText(policy?.appName ?: session.app, e.url))
+                    return exchange.reply(403, configPageBlockedText(policy?.appName ?: session.app, e.url, e.permission))
                 } catch (e: Exception) {
                     log.warn { "Config page for ${session.app}: can't load ${describeConfigUrl(session.sourceUrl)}: ${e.message}" }
                     return exchange.reply(502, "Couldn't load the settings page: ${e.message}")
                 }
                 val base = "${loopbackOrigin(exchange.localAddress.port)}/$token/"
                 val domains = policy?.domains
-                val scripts = (if (domains != null) CONFIG_PAGE_LOCKDOWN else "") + bridge?.let { configPageShim(base) }.orEmpty()
+                val pageHost = if (page.url.startsWith("data:")) null else runCatching { URI(page.url).host }.getOrNull()
+                // The shim first: its openUrl keeps the window.open the lockdown then wraps.
+                val scripts = bridge?.let { configPageShim(base) }.orEmpty() +
+                    domains?.let { configPageLockdown(it, pageHost) }.orEmpty()
                 exchange.reply(
-                    200, rewriteConfigPage(page, session.sourceUrl, closeUrl(base), scripts.ifEmpty { null }),
-                    html = true, csp = domains?.let(::configPageCsp),
+                    200, rewriteConfigPage(page.html, page.url, closeUrl(base), scripts.ifEmpty { null }),
+                    html = true, csp = domains?.let { configPageCsp(it, pageHost) },
                 )
             }
             listOf("close") -> {
@@ -180,20 +189,20 @@ class ConfigPageServer(private val scope: CoroutineScope, private val ttlMs: Lon
         }
     }
 
-    /** The page's HTML: a `data:` URL decoded, or fetched, each hop on the way checked against [policy]. */
-    private fun fetchPage(sourceUrl: String, policy: ConfigPagePolicy?): String {
-        if (sourceUrl.startsWith("data:")) return decodeDataUrl(sourceUrl)
+    /** The page: a `data:` URL decoded, or fetched, each hop on the way checked against [policy]. */
+    private fun fetchPage(sourceUrl: String, policy: ConfigPagePolicy?): LoadedPage {
+        if (sourceUrl.startsWith("data:")) return LoadedPage(decodeDataUrl(sourceUrl), sourceUrl)
         var hop = XhrHop(URI(sourceUrl.substringBefore('#')), "GET", null)
         repeat(MAX_REDIRECTS + 1) {
             val url = hop.uri.toString()
-            if (policy != null && !runBlocking { policy.mayLoad(url) }) throw ConfigPageBlocked(url)
+            if (policy != null && !runBlocking { policy.mayLoad(url) }) throw ConfigPageBlocked(url, runBlocking { policy.permissionFor(url) })
             val response = http.send(
                 HttpRequest.newBuilder(hop.uri).timeout(Duration.ofSeconds(30)).build(),
                 HttpResponse.BodyHandlers.ofString(),
             )
             hop = nextRedirectHop(hop, response.statusCode(), response.headers().firstValue("Location").orElse(null)) ?: run {
                 check(response.statusCode() in 200..299) { "HTTP ${response.statusCode()}" }
-                return response.body()
+                return LoadedPage(response.body(), url)
             }
         }
         error("more than $MAX_REDIRECTS redirects")
@@ -258,9 +267,9 @@ internal fun localPageUrl(base: String, sourceUrl: String, closeUrl: String): St
 }
 
 /** Point the page's close target at [closeUrl]. `pebblejs://close#` carries settings; a bare
- *  `pebblejs://close` is Cancel. The page also gets [scripts] (the lockdown, the Pebble API shim) and
+ *  `pebblejs://close` is Cancel. The page also gets [scripts] (the Pebble API shim, the lockdown) and
  *  [autoCloseScript] first in its `<head>`, and http(s) pages a `<base>` so relative resources resolve
- *  against their real origin (`data:` pages inline everything). */
+ *  against their real origin, [sourceUrl] (the last redirect's; `data:` pages inline everything). */
 internal fun rewriteConfigPage(page: String, sourceUrl: String, closeUrl: String, scripts: String? = null): String {
     val rewritten = page.replace("pebblejs://close#", closeUrl).replace("pebblejs://close", closeUrl)
     // These must run before any of the page's own scripts.
@@ -293,16 +302,17 @@ navigation.addEventListener("navigate", function (e) {
 })();</script>"""
 
 /**
- * The Content-Security-Policy of a settings page that may reach only [domains] (each with its subdomains),
- * as upstream's Android WebView sets it: pages keep their inline scripts and `data:`/`blob:` resources, and
- * fetches, `WebSocket`s, frames, form posts and everything else they load go to those hosts only. `'self'`
- * is the page server's loopback origin (the Pebble API calls, its event stream, Save). Workers and plugins
- * are refused outright: a worker from a granted host would bring its own policy. No domains: `'self'` only.
+ * The Content-Security-Policy of a settings page that may reach only [domains] (each with its subdomains) and
+ * [pageHost], its own (the last redirect's) host, as upstream's Android WebView sets it: pages keep their
+ * inline scripts and `data:`/`blob:` resources, and fetches, `WebSocket`s, frames, form posts and everything
+ * else they load go to those hosts only, on any port (the permission is per host). `'self'` is the page
+ * server's loopback origin (the Pebble API calls, its event stream, Save). Workers and plugins are refused
+ * outright: a worker from a granted host would bring its own policy. No domains and no host: `'self'` only.
  */
-internal fun configPageCsp(domains: List<String>): String {
-    val hosts = domains.filter { HOSTNAME.matches(it) }
-    val sources = (listOf("'self'") + hosts.flatMap { d ->
-        listOf("https", "wss", "http", "ws").flatMap { scheme -> listOf("$scheme://$d", "$scheme://*.$d") }
+internal fun configPageCsp(domains: List<String>, pageHost: String? = null): String {
+    val hosts = policyDomains(domains).flatMap { listOf(it, "*.$it") } + listOfNotNull(policyHost(pageHost))
+    val sources = (listOf("'self'") + hosts.distinct().flatMap { h ->
+        listOf("https", "wss", "http", "ws").map { scheme -> "$scheme://$h:*" }
     }).joinToString(" ")
     return "default-src $sources 'unsafe-inline' 'unsafe-eval' data: blob:; worker-src 'none'; object-src 'none'; " +
         "form-action $sources"
@@ -311,22 +321,83 @@ internal fun configPageCsp(domains: List<String>): String {
 /** A granted domain as it may stand in a policy (anything else could add a directive). */
 private val HOSTNAME = Regex("[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*")
 
-/** WebRTC reaches the network past any Content-Security-Policy: a page limited to its granted hosts goes
- *  without it, as on upstream's iOS. Runs before the page's own scripts. A same-origin frame still hands out
- *  a fresh copy (upstream's Android guard rebuilds every frame for that), so this keeps honest pages
- *  honest rather than stopping a hostile one; a `WebSocket` there is still bound by the policy. */
-internal const val CONFIG_PAGE_LOCKDOWN = "<script>['RTCPeerConnection', 'webkitRTCPeerConnection'].forEach(function (k) {" +
-    " try { Object.defineProperty(window, k, { value: undefined, writable: false, configurable: false }); }" +
-    " catch (e) { try { delete window[k]; } catch (e2) {} } });</script>"
+private fun policyDomains(domains: List<String>) = domains.filter { HOSTNAME.matches(it) }.map { it.lowercase() }
 
-/** The refusal page for a settings page that may not load [url]: what to allow, and where. */
-internal fun configPageBlockedText(appName: String, url: String): String {
+private fun policyHost(host: String?) = host?.takeIf { HOSTNAME.matches(it) }?.lowercase()
+
+/**
+ * What the Content-Security-Policy can't hold a page to, run before the page's own scripts in the page and in
+ * each same-origin window it reaches through `window.open` or a frame's `contentWindow`/`contentDocument`.
+ * WebRTC reaches the network past any policy, so it is taken away, as on upstream's iOS. A navigation, a
+ * `window.open` or a link (any target) to a host other than [domains] (with subdomains), [pageHost] and the
+ * page server is cancelled with a console warning, where upstream's Android refuses the load itself; the
+ * navigation part needs the browser's Navigation API. It keeps honest pages honest rather than stopping a
+ * hostile one: a frame reached as `window[0]` isn't guarded, nor a navigation the browser won't let a page
+ * cancel. A frame's own requests are still bound by the policy.
+ */
+internal fun configPageLockdown(domains: List<String>, pageHost: String?): String = """<script>(function () {
+var D = ${JsonArray(policyDomains(domains).map(::JsonPrimitive))}, H = ${JsonPrimitive(policyHost(pageHost))};
+function allowed(url, base) {
+  var u;
+  try { u = new URL(String(url), base); } catch (e) { return true; }
+  if (u.origin === location.origin || (u.protocol !== 'http:' && u.protocol !== 'https:')) return true;
+  var h = u.hostname.toLowerCase();
+  return h === H || D.some(function (d) { return h === d || h.slice(-d.length - 1) === '.' + d; });
+}
+function refuse(url) {
+  try { console.warn('stoandl: this settings page may not open ' + url + ': not a host the app may reach'); } catch (e) {}
+}
+function guard(win) {
+  try {
+    if (!win || win.__stoandlGuard) return;
+    Object.defineProperty(win, '__stoandlGuard', { value: true });
+  } catch (e) { return; }
+  ['RTCPeerConnection', 'webkitRTCPeerConnection'].forEach(function (k) {
+    try { Object.defineProperty(win, k, { value: undefined, writable: false, configurable: false }); }
+    catch (e) { try { delete win[k]; } catch (e2) {} }
+  });
+  var open = win.open;
+  if (typeof open === 'function') win.open = function (url) {
+    if (url !== undefined && String(url) !== '' && !allowed(url, win.document.baseURI)) { refuse(url); return null; }
+    var w = open.apply(this, arguments);
+    guard(w);
+    return w;
+  };
+  if (win.navigation) win.navigation.addEventListener('navigate', function (e) {
+    if (e.cancelable && !allowed(e.destination.url)) { e.preventDefault(); refuse(e.destination.url); }
+  });
+  ['click', 'auxclick'].forEach(function (type) {
+    win.addEventListener(type, function (e) {
+      var a = e.target && e.target.closest && e.target.closest('a, area');
+      var href = a && (typeof a.href === 'string' ? a.href : a.href && a.href.baseVal);
+      if (href && !allowed(href, win.document.baseURI)) { e.preventDefault(); refuse(href); }
+    }, true);
+  });
+  ['HTMLIFrameElement', 'HTMLFrameElement'].forEach(function (name) {
+    var proto = win[name] && win[name].prototype;
+    ['contentWindow', 'contentDocument'].forEach(function (p) {
+      var d = proto && Object.getOwnPropertyDescriptor(proto, p);
+      if (!d || !d.get) return;
+      Object.defineProperty(proto, p, { configurable: false, enumerable: d.enumerable, get: function () {
+        var v = d.get.call(this);
+        guard(v && p === 'contentDocument' ? v.defaultView : v);
+        return v;
+      } });
+    });
+  });
+}
+guard(window);
+})();</script>"""
+
+/** The refusal page for a settings page that may not load [url]: what to allow ([permission], the one the
+ *  check used), and where. The watch and the desktop ask only while the app runs on the watch. */
+internal fun configPageBlockedText(appName: String, url: String, permission: String?): String {
     val host = runCatching { URI(url).host }.getOrNull() ?: url
-    val permission = PluginNetworkPolicy.permissionFor(url) ?: "Internet/$host"
+    if (permission == null) return "$appName may not load $host for its settings page, and no permission allows it."
     val app = if (appName.any { it.isWhitespace() || it == '\'' }) "\"$appName\"" else appName
-    return "$appName may not load $host for its settings page. Allow it in the prompt on the watch or the desktop, " +
-        "in the GUI (Apps & Faces → $appName → Permissions), or with: stoandl perms allow $app $permission — " +
-        "then open the settings again."
+    return "$appName may not load $host for its settings page. Allow $permission when the watch or the desktop " +
+        "asks (they do while $appName runs on the watch), in the GUI (Apps & Faces → $appName → Permissions), " +
+        "or with: stoandl perms allow $app $permission — then open the settings again."
 }
 
 /** The body of a `data:` URL as text (the page's HTML): see [decodeDataUri]. */

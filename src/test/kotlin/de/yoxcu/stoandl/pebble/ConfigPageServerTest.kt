@@ -130,8 +130,8 @@ class ConfigPageServerTest {
         for (sources in listOf(defaultSrc, formAction)) {
             assertContains(sources, "'self'")
             for (d in listOf("example.org", "api.weather.test")) for (scheme in listOf("https", "wss", "http", "ws")) {
-                assertContains(sources, "$scheme://$d")
-                assertContains(sources, "$scheme://*.$d")
+                assertContains(sources, "$scheme://$d:*")
+                assertContains(sources, "$scheme://*.$d:*")
             }
         }
         assertContains(defaultSrc, "'unsafe-inline'")
@@ -149,10 +149,25 @@ class ConfigPageServerTest {
     }
 
     @Test
-    fun `the refusal page says what to allow`() {
-        val text = configPageBlockedText("My App", "https://cdn.example.org/x.js")
+    fun `the page's own host is a source on any port, as the permission is per host`() {
+        val csp = configPageCsp(listOf("example.org"), "Cfg.Example.NET")
+        val defaultSrc = csp.substringBefore(';').split(' ')
+        for (scheme in listOf("https", "wss", "http", "ws")) assertContains(defaultSrc, "$scheme://cfg.example.net:*")
+        assertFalse(csp.contains("*.cfg.example.net"), csp)
+        assertEquals(configPageCsp(listOf("example.org")), configPageCsp(listOf("example.org"), "[::1]"))
+        assertEquals(1, Regex("https://example\\.org:\\*").findAll(configPageCsp(listOf("example.org"), "example.org").substringBefore(";")).count())
+    }
+
+    @Test
+    fun `the refusal page says what to allow, the permission the check used`() {
+        val text = configPageBlockedText("My App", "https://cdn.example.org/x.js", "Internet/cdn.example.org")
         assertContains(text, "stoandl perms allow \"My App\" Internet/cdn.example.org")
-        assertContains(configPageBlockedText("Stocks", "https://cdn.example.org/"), "perms allow Stocks Internet/cdn.example.org")
+        assertContains(text, "while My App runs on the watch")
+        // A legacy app is checked against GlobalInternet, whatever the host.
+        assertContains(configPageBlockedText("Stocks", "https://cdn.example.org/", "GlobalInternet"), "perms allow Stocks GlobalInternet —")
+        val none = configPageBlockedText("Stocks", "https://cdn.example.org/", null)
+        assertContains(none, "no permission allows it")
+        assertFalse(none.contains("perms allow"), none)
     }
 
     /** A local site: [routes] maps a path to (status, Location or body). Records the paths asked for. */
@@ -194,29 +209,105 @@ class ConfigPageServerTest {
 
     @Test
     fun `any host while the app may reach any, no policy header and no lockdown`() = withServer { server, get ->
-        for (policy in listOf(null, ConfigPagePolicy("App", null) { true })) {
+        for (policy in listOf(null, ConfigPagePolicy("App", null, { null }) { true })) {
             val page = get(server.open("app", dataPage, policy = policy) {})
             assertEquals(200, page.statusCode())
             assertTrue(page.headers().firstValue("Content-Security-Policy").isEmpty)
             assertFalse(page.body().contains("RTCPeerConnection"))
+            assertFalse(page.body().contains("Pebble.openUrl"), "no Pebble API without a bridge")
         }
     }
 
     @Test
-    fun `granted domains give the policy header and the WebRTC lockdown before the page scripts`() = withServer { server, get ->
-        val page = get(server.open("app", dataPage, policy = ConfigPagePolicy("App", listOf("example.org")) { true }) {})
+    fun `granted domains give the policy header and the lockdown before the page scripts`() = withServer { server, get ->
+        val page = get(server.open("app", dataPage, policy = ConfigPagePolicy("App", listOf("example.org"), { null }) { true }) {})
         assertEquals(200, page.statusCode())
         assertEquals(configPageCsp(listOf("example.org")), page.headers().firstValue("Content-Security-Policy").orElse(null))
-        assertTrue(page.body().startsWith("<head>$CONFIG_PAGE_LOCKDOWN"), page.body())
+        assertTrue(page.body().startsWith("<head>${configPageLockdown(listOf("example.org"), null)}"), page.body())
+    }
+
+    @Test
+    fun `a page on another port reaches its own host there`() = Site(mapOf("/cfg/index.html" to (200 to "<head></head><p>x"))).use { site ->
+        withServer { server, get ->
+            val page = get(server.open("app", "${site.origin}/cfg/index.html", policy = ConfigPagePolicy("App", listOf("example.org"), { null }) { true }) {})
+            assertEquals(200, page.statusCode())
+            val csp = page.headers().firstValue("Content-Security-Policy").orElse("")
+            assertContains(csp.substringBefore(';').split(' '), "http://127.0.0.1:*")
+            assertContains(page.body(), "<base href=\"${site.origin}/cfg/\">")
+            assertContains(page.body(), "H = \"127.0.0.1\"")
+        }
+    }
+
+    /**
+     * The lockdown, run by node against stand-ins for the browser (skipped without node): WebRTC gone in the page,
+     * in a window it opens and in a frame's window; navigations, `window.open` and link clicks to other hosts
+     * cancelled, the granted ones (any port, subdomains), the page's own host and the page server let through.
+     */
+    @Test
+    fun `the lockdown keeps navigations, new windows and links to the granted hosts`() {
+        val lockdown = configPageLockdown(listOf("example.org"), "cfg.example.net")
+        val node = de.yoxcu.stoandl.util.onPath("node") ?: return println("node not found: lockdown not run")
+        val harness = """
+            var out = [];
+            function fakeWindow(base) {
+              var listeners = {}, nav = {};
+              var w = {
+                RTCPeerConnection: function () {}, document: { baseURI: base },
+                navigation: { addEventListener: function (t, f) { nav[t] = f; } },
+                addEventListener: function (t, f) { listeners[t] = f; },
+                open: function (u) { return fakeWindow('about:blank'); },
+                navigate: function (url) { var e = { cancelable: true, destination: { url: url }, prevented: false, preventDefault: function () { this.prevented = true; } }; nav.navigate(e); return !e.prevented; },
+                click: function (href) { var a = { href: href }; var e = { target: { closest: function () { return a; } }, prevented: false, preventDefault: function () { this.prevented = true; } }; listeners.click(e); return !e.prevented; },
+              };
+              return w;
+            }
+            globalThis.window = fakeWindow('https://cfg.example.net:8443/cfg/');
+            globalThis.location = { origin: 'http://127.0.0.1:1' };
+            globalThis.console = { warn: function () {}, log: console.log };
+            var frameWin = fakeWindow('about:srcdoc');
+            function Frame() {}
+            Object.defineProperty(Frame.prototype, 'contentWindow', { configurable: true, get: function () { return frameWin; } });
+            window.HTMLIFrameElement = Frame;
+        """.trimIndent() + "\n" + lockdown.removePrefix("<script>").removeSuffix("</script>") + "\n" + """
+            out.push('rtc ' + typeof window.RTCPeerConnection);
+            out.push('open evil ' + window.open('https://evil.test/?s=1'));
+            var w = window.open('');
+            out.push('open blank ' + typeof w.RTCPeerConnection + ' ' + w.navigate('https://evil.test/'));
+            out.push('open sub ' + (window.open('https://api.example.org:9000/') !== null));
+            out.push('open rel ' + (window.open('help.html') !== null));
+            out.push('nav ' + [window.navigate('https://evil.test/x'), window.navigate('http://127.0.0.1:1/t/close?%7B%7D'),
+              window.navigate('https://example.org:4443/'), window.navigate('https://notexample.org/'), window.navigate('mailto:a@b.test')].join(' '));
+            out.push('click ' + window.click('https://evil.test/') + ' ' + window.click('https://cfg.example.net/help'));
+            out.push('frame ' + typeof new Frame().contentWindow.RTCPeerConnection);
+            console.log(JSON.stringify(out));
+        """.trimIndent()
+        val file = java.io.File.createTempFile("lockdown", ".js").apply { deleteOnExit(); writeText(harness) }
+        val process = ProcessBuilder(node.path, file.path).redirectErrorStream(true).start()
+        val output = process.inputStream.bufferedReader().readText().trim()
+        assertTrue(process.waitFor(20, TimeUnit.SECONDS) && process.exitValue() == 0, output)
+        assertEquals(
+            listOf(
+                "rtc undefined",
+                "open evil null",
+                "open blank undefined false",
+                "open sub true",
+                "open rel true",
+                "nav false true true false true",
+                "click false true",
+                "frame undefined",
+            ),
+            kotlinx.serialization.json.Json.decodeFromString<List<String>>(output.lines().last()),
+        )
     }
 
     @Test
     fun `a page the app may not load is refused unfetched`() = Site(mapOf("/cfg" to (200 to "<p>secret"))).use { site ->
         withServer { server, get ->
             val checked = CopyOnWriteArrayList<String>()
-            val page = get(server.open("app", "${site.origin}/cfg?x=1", policy = ConfigPagePolicy("Stocks", emptyList()) { checked += it; false }) {})
+            val policy = ConfigPagePolicy("Stocks", emptyList(), { "GlobalInternet" }) { checked += it; false }
+            val page = get(server.open("app", "${site.origin}/cfg?x=1", policy = policy) {})
             assertEquals(403, page.statusCode())
-            assertContains(page.body(), "stoandl perms allow Stocks")
+            assertContains(page.body(), "stoandl perms allow Stocks GlobalInternet")
             assertEquals(listOf("${site.origin}/cfg?x=1"), checked)
             assertTrue(site.asked.isEmpty(), "fetched ${site.asked}")
         }
@@ -227,12 +318,12 @@ class ConfigPageServerTest {
         mapOf(
             "/start" to (302 to "/moved"),
             "/moved" to (302 to "http://localhost:1/elsewhere"),
-            "/ok" to (301 to "page.html"),
-            "/page.html" to (200 to "<head></head><p>here"),
+            "/ok" to (301 to "sub/page.html"),
+            "/sub/page.html" to (200 to "<head></head><p>here"),
         ),
     ).use { site ->
         withServer { server, get ->
-            val policy = ConfigPagePolicy("App", listOf("127.0.0.1")) { URI(it).host == "127.0.0.1" }
+            val policy = ConfigPagePolicy("App", listOf("127.0.0.1"), { "Internet/" + URI(it).host }) { URI(it).host == "127.0.0.1" }
             val refused = get(server.open("a", "${site.origin}/start", policy = policy) {})
             assertEquals(403, refused.statusCode())
             assertContains(refused.body(), "localhost")
@@ -241,6 +332,8 @@ class ConfigPageServerTest {
             val followed = get(server.open("b", "${site.origin}/ok", policy = policy) {})
             assertEquals(200, followed.statusCode())
             assertContains(followed.body(), "<p>here")
+            // Relative resources resolve against where the page ended up.
+            assertContains(followed.body(), "<base href=\"${site.origin}/sub/\">")
         }
     }
 
