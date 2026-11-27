@@ -3757,14 +3757,16 @@ private class StoandlControlImpl(
         val next = applyHealthProfileKey(cur, key, v).getOrElse { return "error:${it.message}" }
         healthProfileRefusal(cur, next, connectedFirmwareTags(lp))?.let { return "error:$it" }
         return try {
-            lp.updateHealthSettings(next)
+            // Stored before the reply, so the GUI's re-read right after shows the new values, the
+            // birth year's age and heart rate zones included (updateHealthSettings only queues it).
+            runBlocking { lp.saveHealthSettings(next) }
             log.info { "Health profile: set $key = $v" }
             // SpO2 is stored whatever the watch; say when it won't take it (the record waits in libpebble3).
             val gate = if (key.trim().lowercase().startsWith("spo2")) spo2GateNow(lp) else ""
             if (gate.isNotEmpty()) "ok:Set $key = $v (stored, but SpO2 $gate)"
             else "ok:Set $key = $v (synced to the watch when connected)"
         } catch (e: Exception) {
-            log.warn(e) { "updateHealthSettings failed" }
+            log.warn(e) { "saveHealthSettings failed" }
             "error:${e.message ?: "update failed"}"
         }
     }
