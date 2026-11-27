@@ -9,6 +9,7 @@ import io.rebble.libpebblecommon.connection.RealConnectingKnownPebbleDevice
 import io.rebble.libpebblecommon.connection.endpointmanager.FirmwareUpdateTrigger
 import io.rebble.libpebblecommon.connection.endpointmanager.FirmwareUpdater.FirmwareUpdateStatus
 import io.rebble.libpebblecommon.metadata.WatchColor
+import io.rebble.libpebblecommon.metadata.WatchHardwarePlatform
 import io.rebble.libpebblecommon.services.FirmwareVersion
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -40,6 +41,16 @@ class WatchRecordTest {
     }
 
     @Test
+    fun `a round watch is round whatever its colour says`() {
+        for (color in listOf(null, WatchColor.Unknown, WatchColor.Pebble2DuoBlack)) {
+            assertEquals("round", fields(known(color, platform = WatchHardwarePlatform.PEBBLE_SPALDING_PVT))[6], "color=$color")
+            assertEquals("round", fields(known(color, platform = WatchHardwarePlatform.CORE_GETAFIX_DVT2))[6], "color=$color")
+        }
+        // And a rectangular one rect, though its colour code belongs to a Time Round.
+        assertEquals("rect", fields(known(WatchColor.TimeRoundRoseGold14, platform = WatchHardwarePlatform.CORE_OBELIX_PVT))[6])
+    }
+
+    @Test
     fun `no colour or an unknown one leaves colour and accent empty`() {
         for (color in listOf(null, WatchColor.Unknown)) {
             assertEquals(listOf("", "", "rect", ""), fields(known(color)).subList(4, 8), "color=$color")
@@ -64,8 +75,14 @@ class WatchRecordTest {
 
     private fun fields(d: io.rebble.libpebblecommon.connection.PebbleDevice) = watchRecord(d).split('\t')
 
-    private fun known(color: WatchColor?, nickname: String? = null) = strictStub<KnownPebbleDevice> { method, _ ->
+    /** [platform] UNKNOWN: a watch whose hardware isn't known yet, so the colour's platform decides the shape. */
+    private fun known(
+        color: WatchColor?,
+        nickname: String? = null,
+        platform: WatchHardwarePlatform = WatchHardwarePlatform.UNKNOWN,
+    ) = strictStub<KnownPebbleDevice> { method, _ ->
         when (method) {
+            "getWatchType" -> platform
             "getName" -> "Pebble Time 2"
             "getNickname" -> nickname
             "displayName" -> nickname ?: "Pebble Time 2"

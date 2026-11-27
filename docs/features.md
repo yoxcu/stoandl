@@ -753,7 +753,7 @@ tested_ ([TESTING.md §5.77](../TESTING.md)). What changes for a user:
 ### Watch list: case colour and shape, a firmware install's reboot
 
 As on the official app's watches screen, each known watch on the Watch tab leads with its case: a rounded
-rectangle, or a circle for a Time Round or Round 2, in the case's colour and ringed with its accent (a Time 2
+rectangle, or a circle for a Time Round or Round 2 (by its hardware platform once it has connected), in the case's colour and ringed with its accent (a Time 2
 Black/Red: black with a red ring); the active watch's card shows it before the name. The colours come from
 libpebble3's model table through `ListWatches` (new `color`, `accent`, `shape` columns), so the GUI keeps no
 table of its own. While a watch reboots for a firmware install, its row reads "Installing PebbleOS

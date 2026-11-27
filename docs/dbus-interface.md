@@ -163,7 +163,8 @@ tab-separated payloads. "CLI" is the `stoandl` subcommand that calls each method
 watch, else empty; `transport` is `ble`/`classic` for a connected watch, else empty. `color` and `accent` are
 the case's `#rrggbb` colours from libpebble3's model table (`WatchColor`, the one colour source: a client keeps
 no table of its own), `color` empty when the watch reports no model colour (some classic watches), `accent`
-empty for a one-colour case; `shape` is `round` for a Time Round or Round 2 case, else `rect`. `updating` is
+empty for a one-colour case; `shape` is `round` for a Time Round or Round 2 case, else `rect` (from the watch's
+hardware platform once it has connected, the colour's before: a colour code can be missing or name another model). `updating` is
 `reboot:<version>` while a `connecting` watch comes back from a firmware install's reboot, `prf:<version>`
 while it reboots into recovery to install a downgrade, else empty (it clears once the watch is connected;
 `FirmwareStatus` stays the install's own progress). `recovery` is a watch connected in its recovery firmware

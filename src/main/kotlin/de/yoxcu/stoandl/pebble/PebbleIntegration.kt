@@ -162,6 +162,7 @@ import io.rebble.libpebblecommon.packets.DataLoggingOutgoingPacket
 import io.rebble.libpebblecommon.packets.ProtocolCapsFlag
 import io.rebble.libpebblecommon.metadata.supportsHrm
 import io.rebble.libpebblecommon.metadata.WatchColor
+import io.rebble.libpebblecommon.metadata.WatchHardwarePlatform
 import io.rebble.libpebblecommon.metadata.WatchType
 import io.rebble.libpebblecommon.connection.color
 import io.rebble.libpebblecommon.services.WatchInfo
@@ -3109,7 +3110,9 @@ private fun clearStalePebbleBonds(): List<String> {
  *
  * The case: `color`/`accent` are `#rrggbb` from libpebble3's [WatchColor] table (the one colour source; the
  * GUI keeps no copy), empty for a watch that reports none or one the table lacks; `shape` is `round` for a
- * Time Round or Round 2 case, else `rect`. `updating` is `reboot:<version>` while a watch reconnects after
+ * Time Round or Round 2 case, else `rect`, from the watch's hardware platform once it is known (a colour
+ * code can be missing or point at another model: the table has no entry for a polished Time Round and
+ * gives its old numbers to the Pebble 2 Duo), from the colour's otherwise (a watch seen only in a scan). `updating` is `reboot:<version>` while a watch reconnects after
  * an install rebooted it, `prf:<version>` while it reboots into recovery to install a downgrade, else
  * empty: libpebble3 keeps that only on a connecting watch, from the state its last link ended in, so it
  * clears once the watch is back (a later link that ends without an install replaces it).
@@ -3125,7 +3128,9 @@ internal fun watchRecord(d: PebbleDevice): String {
     val battery = live?.batteryLevel?.toString() ?: ""
     val transport = live?.let { if (it.usingBtClassic) "classic" else "ble" } ?: ""
     val color = d.color()?.takeIf { it != WatchColor.Unknown }
-    val shape = if (color?.platform == WatchType.CHALK || color?.platform == WatchType.GABBRO) "round" else "rect"
+    val platform = (d as? KnownPebbleDevice)?.watchType?.takeIf { it != WatchHardwarePlatform.UNKNOWN }?.watchType
+        ?: color?.platform
+    val shape = if (platform == WatchType.CHALK || platform == WatchType.GABBRO) "round" else "rect"
     val updating = (d as? ConnectingPebbleDevice)?.rebootingForFirmwareUpdate?.let {
         (if (it.viaPrf) "prf:" else "reboot:") + it.update.version.stringVersion
     } ?: ""
