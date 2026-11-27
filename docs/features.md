@@ -1002,12 +1002,15 @@ The watch's notification history (PebbleOS 4.39+) groups notifications by their 
 the title. An extension's `notify` can now name one (`sender`, cut to 64 bytes): the Matrix extension sends a
 group room's name, so a room's messages from several people share one group labelled with the room, and a
 direct chat groups under the person. Desktop notifications carry no such hint, so they keep grouping by
-title.
+title. The watch groups only once its Group by Sender setting (`notifGroupingRange`) is changed from Never,
+its default: on the watch under Settings → Notifications, or `stoandl settings set notifGroupingRange "1 Day"`
+on PebbleOS 4.48 or later.
 
 `notification.window_state` (off by default; PebbleOS 4.40+, applies from the next connection) asks the
-watch to report which notification its window shows. The owner of the one opened is told: an extension gets
+watch to report which notification its window shows. The owner of the one shown is told: an extension gets
 `onDisplayed`, and the Matrix extension's `mark_read_on_view` (off by default) then sends a read receipt for
-the message, leaving it on the watch. An extension's `replyToDisplayed {text, at?}` replies to the
+the message, leaving it on the watch. A popup counts as soon as it appears on arrival: the watch can't tell
+whether anyone looks at it. An extension's `replyToDisplayed {text, at?}` replies to the
 notification on screen at that time, whatever its source, through its owner as a wrist reply would, and
 answers with its title. GUI: the toggle *Tell stoandl what's on screen* under Settings → Notifications → On
 the watch; the Matrix options are in its extension settings form (now a full form). Off-device:

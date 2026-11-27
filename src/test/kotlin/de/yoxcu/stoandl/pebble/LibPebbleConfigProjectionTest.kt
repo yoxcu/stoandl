@@ -1,6 +1,7 @@
 package de.yoxcu.stoandl.pebble
 
 import de.yoxcu.stoandl.config.StoandlConfig
+import io.rebble.libpebblecommon.packets.ProtocolCapsFlag
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -39,6 +40,13 @@ class LibPebbleConfigProjectionTest {
     fun `window_state is libpebble3's notificationWindowState`() {
         assertTrue(libPebbleConfigOf(base.copy(notificationWindowState = true)).watchConfig.notificationWindowState)
         assertFalse(libPebbleConfigOf(base.copy(notificationWindowState = false)).watchConfig.notificationWindowState)
+    }
+
+    @Test
+    fun `the window-state capability is claimed, so the projected key alone decides the handshake`() {
+        // libpebble3 only removes SupportsNotificationWindowState while the key is off (fork
+        // SystemServiceCapabilitiesTest); a bit stoandl never claims would never be sent at all.
+        assertTrue(ProtocolCapsFlag.SupportsNotificationWindowState in WatchClaims.phoneCapabilities)
     }
 
     @Test

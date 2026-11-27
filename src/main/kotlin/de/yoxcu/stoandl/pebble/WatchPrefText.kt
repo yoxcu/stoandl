@@ -94,6 +94,8 @@ internal object WatchPrefText {
         put("notifDismissalSync", "With Clear dismissed notifications (Notifications > On the watch) on, what you " +
             "close on this device leaves the watch's history too. Also hides what you dismissed or replied to on " +
             "the wrist. A notification re-sent after you dismissed it isn't shown again.")
+        put("notifGroupingRange", "Never, the watch's default, groups nothing. An extension can name the " +
+            "conversation to group by (the Matrix extension: a group room); otherwise the title groups.")
         MINUTE_OF_DAY.forEach { put(it, MINUTE_OF_DAY_HELP) }
         // The description (upstream's) says what Automatic means.
         put("unitsTemperature", "stoandl fetches weather in this unit.")

@@ -460,10 +460,10 @@ val GUI_CONFIG_FIELDS: List<ConfigField> = listOf(
             "notification history, turn on Sync Notification Dismissals in Watch settings (PebbleOS 4.46 or " +
             "later).") { it.notificationSyncDismissals },
     toggle("notification.window_state", S_NOTIF_WATCH, "Tell stoandl what's on screen",
-        "The watch reports which notification you are reading",
+        "The watch reports which notification it shows",
         help = "Needs PebbleOS 4.40 or later and applies from the watch's next connection. Extensions then learn " +
-            "when you open one of their notifications, to mark a message read if they offer that, and can reply " +
-            "to the notification on screen.") { it.notificationWindowState },
+            "when one of their notifications shows (a popup as soon as it appears), to mark a message read if " +
+            "they offer that, and can reply to the notification on screen.") { it.notificationWindowState },
     toggle("notification.per_app", S_PER_APP, "Per-app settings",
         "Remember each app so it can be muted or styled",
         help = "Every app that notifies gets an entry on the Alerts tab (mute, vibration, icon, colour, app name, " +

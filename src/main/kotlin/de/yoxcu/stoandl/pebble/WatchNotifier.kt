@@ -137,8 +137,9 @@ interface NotifOwner {
     suspend fun onAction(itemId: Uuid, token: String?, actionId: String)
     suspend fun onReply(itemId: Uuid, token: String?, text: String)
     suspend fun onDismiss(itemId: Uuid, token: String?)
-    /** The watch opened this item in its notification window (`notification.window_state`, PebbleOS 4.40+):
-     *  the user is reading it. Fire-and-forget; nothing waits for it. */
+    /** The watch's notification window shows this item (`notification.window_state`, PebbleOS 4.40+): its
+     *  popup on arrival, or opened from the history. The watch can't say whether anyone looks at it.
+     *  Fire-and-forget; nothing waits for it. */
     suspend fun onDisplayed(itemId: Uuid, token: String?) {}
 }
 
@@ -545,9 +546,13 @@ internal class WatchActionRouter(
      *  watch told `SupportsNotificationWindowState` at connect (`notification.window_state`). The owner is
      *  told without waiting: the suspend drain (SleepGuard) must never wait on an extension. */
     override fun onDisplayedItem(itemId: Uuid?) {
-        displayed.updateAndGet { (it + DisplayedItem(now(), itemId)).takeLast(MAX_DISPLAYED_ITEMS) }
+        val before = displayed.getAndUpdate { (it + DisplayedItem(now(), itemId)).takeLast(MAX_DISPLAYED_ITEMS) }
         val route = itemId?.let(routeTable::get)
-        log.debug { "Watch displaying notification $itemId${route?.let { " (owner ${it.ownerId})" } ?: ""}" }
+        // libpebble3 also reports null at every connect and disconnect, window state on or off: only a
+        // change is news.
+        if (itemId != before.lastOrNull()?.itemId) {
+            log.debug { "Watch displaying notification $itemId${route?.let { " (owner ${it.ownerId})" } ?: ""}" }
+        }
         if (itemId == null || route == null) return
         val owner = owners.get(route.ownerId) ?: return
         scope.launch {

@@ -217,7 +217,9 @@ and never when it would repeat the title or the subtitle.
 
 `sender` (optional) is what the watch's notification history groups by (PebbleOS 4.39+; older firmware
 ignores it), typically the conversation: a group chat's name, so its members' messages share one group
-labelled with it. Without it the title groups, so a direct chat groups under the person. It isn't drawn on
+labelled with it. Without it the title groups, so a direct chat groups under the person. The watch groups
+only while its Group by Sender setting (watch pref `notifGroupingRange`) is not Never, its default: set it
+on the watch under Settings → Notifications, or with `stoandl settings` on PebbleOS 4.48 or later. It isn't drawn on
 the card, and it is cut to 64 bytes. The Matrix extension sends a group room's name and nothing for a DM.
 
 `reply.cannedReplies` may be empty: the host then uses `notification.canned_replies`. The list is cut
@@ -254,10 +256,11 @@ older watches.
 
 With `notification.window_state` on and PebbleOS 4.40 or later, the watch reports which notification its
 window shows (the popup, or one opened from its Notifications app), from the next connection on. An extension
-then gets `onDisplayed {extToken, itemId}` when the user opens one of **its own** notifications: the user is
-reading it, so a messaging extension can mark the message read (the Matrix extension's `mark_read_on_view`,
-off by default: a read receipt is new information leaving the device). It is a notification, fire-and-forget;
-opening the same item again sends it again. Nothing is sent for another source's notification.
+then gets `onDisplayed {extToken, itemId}` when the watch shows one of **its own** notifications, so a
+messaging extension can mark the message read (the Matrix extension's `mark_read_on_view`, off by default: a
+read receipt is new information leaving the device). A popup counts as soon as it appears on arrival: the
+watch can't tell whether anyone looks at it. It is a notification, fire-and-forget; showing the same item
+again sends it again. Nothing is sent for another source's notification.
 
 ```jsonc
 // ext -> host (request); at is optional (an ISO-8601 instant with Z or an offset, default now)

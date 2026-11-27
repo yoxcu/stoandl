@@ -10,7 +10,8 @@ import io.rebble.libpebblecommon.packets.ProtocolCapsFlag
  *
  * Capability bits are claimed unconditionally, never from config: the watch reads them once per session
  * and latches what it learns (an image type answered UNSUPPORTED stays unasked until reconnect). Users
- * switch features with their own keys or watch prefs instead.
+ * switch features with their own keys or watch prefs instead. The one exception is libpebble3's own:
+ * it sends SupportsNotificationWindowState only while its config asks for it (below).
  */
 object WatchClaims {
     /** The capability bits of the PhoneAppVersion handshake. On top of libpebble3's common set:
@@ -19,11 +20,15 @@ object WatchClaims {
      *    every action (Reply, Mute, app actions, Dismiss) on a notification opened from its history,
      *    offering them only on the live popup.
      *  - ImageFetch (bit 17): the watch may pull pictures over the imaging endpoint (notification images,
-     *    album art); it asks only on platforms that show them (emery, gabbro). */
+     *    album art); it asks only on platforms that show them (emery, gabbro).
+     *  - NotificationWindowState (bit 26, PebbleOS 4.40+): the watch reports which notification its window
+     *    shows (WatchActionRouter.onDisplayedItem). libpebble3's handshake (SystemService.capabilitiesToSend)
+     *    leaves it out while `notification.window_state` is off, so that key decides at each connect. */
     val phoneCapabilities: Set<ProtocolCapsFlag> = CommonPhoneCapabilities + setOf(
         ProtocolCapsFlag.SupportsExtendedMusicProtocol,
         ProtocolCapsFlag.SupportsTwoWayDismissal,
         ProtocolCapsFlag.SupportsImageFetch,
+        ProtocolCapsFlag.SupportsNotificationWindowState,
     )
 
     /** The OS type is Android. The firmware rejects OSType.Unknown on its music endpoint, before 4.37 it
