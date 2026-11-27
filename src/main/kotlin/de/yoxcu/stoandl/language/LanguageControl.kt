@@ -57,17 +57,18 @@ private val log = KotlinLogging.logger {}
  * The transfer runs asynchronously; callers poll [status] to follow it. Every method returns a
  * status-prefixed string (`ok:` / `error:` / `notready:` / …) so the CLI renders the real outcome.
  */
-class LanguageControl(
+class LanguageControl internal constructor(
     private val libPebbleRef: AtomicReference<LibPebble?>,
     /** Runs the two followers behind [attempt]; started with the first install. */
     private val scope: CoroutineScope,
     /** The daemon's **live** config (a getter over the reloaded-on-write `ConfigStore`), so toggling
      *  `language.download` from the GUI/CLI applies at once rather than only after a restart. */
     private val configOf: () -> StoandlConfig,
+    /** The published translations, merged in while `language.download` is on (a test's own, offline). */
+    private val published: PublishedLanguagePacks = PublishedLanguagePacks(),
 ) {
     private val config: StoandlConfig get() = configOf()
     private val bundled by lazy { LanguagePackCatalog.load() }
-    private val published = PublishedLanguagePacks()
 
     /** The bundled catalog, with the published packs merged in while `language.download` is on (which may
      *  fetch the manifest: up to 10 s, at most every [PublishedLanguagePacks.TTL_MS]). */
@@ -145,7 +146,8 @@ class LanguageControl(
                 handed = current(a)
                 if (handed) a!!.copy(fetching = false, startedAtMs = System.currentTimeMillis()) else a
             }
-            if (handed) dev.installLanguagePack(Path(file.path), pack.displayName()) else file.delete()
+            // Not handed (superseded): the file stays, the locale's next install reuses it.
+            if (handed) dev.installLanguagePack(Path(file.path), pack.displayName())
         }
     }
 
@@ -246,8 +248,10 @@ class LanguageControl(
     /**
      * List the catalog packs available for the connected watch's board, best-match-for-the-system-
      * locale first. Each record is tab-separated:
-     * `id \t isoLocal \t displayName \t installed(yes|no) \t source(rebble|github|pebbleos)` (pebbleos: a
-     * published PebbleOS translation, listed only while `language.download` is on).
+     * `id \t isoLocal \t displayName \t installed(yes|no) \t source(rebble|github|pebbleos) \t slot` (pebbleos:
+     * a published PebbleOS translation, listed only while `language.download` is on; slot: on firmware that
+     * keeps several packs, the slot holding a translation in this locale, the active one of two, else empty). Locales compare as
+     * [sameLocale] does, so a client needs no locale rule of its own.
      * Returns an empty list when no watch is connected or the catalog is empty (the CLI explains).
      */
     fun list(): List<String> {
@@ -255,9 +259,12 @@ class LanguageControl(
         // Match on locale only — the watch's languageVersion rarely equals the catalog's newest pack
         // version, so requiring both would wrongly flag the installed language as "not installed".
         val installedLocale = installedLocale(dev)
+        val onWatch = translationsOnWatch(dev)
         return catalog().forWatch(dev.watchInfo.platform, systemLocale()).map { pack ->
-            val isInstalled = installedLocale != null &&
-                installedLocale.equals(pack.isoLocal, ignoreCase = true)
+            val isInstalled = installedLocale != null && sameLocale(installedLocale, pack.isoLocal)
+            // A locale in two slots (a sideload adds one beside it): the active one, else the first.
+            val slot = onWatch.filter { sameLocale(it.locale, pack.isoLocal) }
+                .let { same -> same.firstOrNull { it.isActive } ?: same.firstOrNull() }?.slot
             val source = when {
                 pack.sha256 != null -> "pebbleos"
                 pack.file.startsWith("https://binaries.rebble.io") -> "rebble"
@@ -269,7 +276,20 @@ class LanguageControl(
                 pack.displayName(),
                 if (isInstalled) "yes" else "no",
                 source,
+                slot?.toString().orEmpty(),
             ).joinToString("\t")
+        }
+    }
+
+    /** The translation packs on [dev] for [list]'s slot column: none on firmware that keeps one pack, while an
+     *  install runs (the watch answers after it) or when the watch doesn't answer. */
+    private fun translationsOnWatch(dev: ConnectedPebbleDevice): List<WatchLanguagePack> {
+        if (!multiPack(dev) || busy(dev) != null) return emptyList()
+        return try {
+            watchCall { dev.listLanguagePacks() }.filter { it.hasTranslation }
+        } catch (e: Exception) {
+            log.warn(e) { "listLanguagePacks failed" }
+            emptyList()
         }
     }
 
@@ -382,7 +402,7 @@ class LanguageControl(
         val byBest = { sel: (LanguagePack) -> Boolean ->
             candidates.filter(sel).maxByOrNull { it.version }
         }
-        return byBest { it.isoLocal.equals(query, ignoreCase = true) }
+        return byBest { sameLocale(it.isoLocal, query) }
             ?: byBest { it.isoLocal.take(2).equals(query.take(2), ignoreCase = true) }
             ?: byBest { it.name.contains(query, ignoreCase = true) || it.localName.contains(query, ignoreCase = true) }
     }
@@ -521,8 +541,9 @@ internal sealed interface PackMatch {
     data class Refused(val status: String) : PackMatch
 }
 
-/** `de-DE`, `de_de` and `de_DE` are one locale. */
-internal fun sameLocale(a: String, b: String) = a.replace('-', '_').equals(b.replace('-', '_'), ignoreCase = true)
+/** One locale as upstream compares a pack on the watch with the catalog ([canonicalLocale]): `de-DE`, `de_de`
+ *  and `de_DE`, and also a Rebble pack's `bg` and the published `bg_BG`. */
+internal fun sameLocale(a: String, b: String) = canonicalLocale(a) == canonicalLocale(b)
 
 /**
  * The pack among [packs] that [query] names: its slot number, its locale, its name, or a unique part of its

@@ -434,7 +434,7 @@ tracked timestamp; per-source health for calendars is in `ListCalendarSources`.
 
 | Method | In → Out | Purpose | CLI |
 |---|---|---|---|
-| `ListLanguages` | `() → as` | Catalog packs for the watch's board, one record each (see below). With `language.download` on, the published PebbleOS translations are merged in (fetched from github.com at most every 12 h, so this call can take up to 10 s). | `language list` (also bare `language`; soft — falls back to the offline bundled catalog) |
+| `ListLanguages` | `() → as` | Catalog packs for the watch's board, one record each (see below). With `language.download` on, the published PebbleOS translations are merged in (fetched from github.com at most every 12 h, a failed fetch again after a minute and then less often, so this call can take up to 10 s). | `language list` (also bare `language`; soft — falls back to the offline bundled catalog) |
 | `InstallLanguage` | `(s) → s` | Auto-pick (locale/name/id; blank = system locale), download and install. `ok:<displayName>` once started; `notfound:`/`disabled:`/`notready:`/`busy:` (an install runs: libpebble3 would drop a second one)/`error:` (also, on firmware with several packs: every slot in use, or the locale already on the watch). Poll `LanguageStatus`. | `language install <locale\|name\|id>` |
 | `SideloadLanguage` | `(s) → s` | Install a local `.pbl` (absolute daemon-side path), async. Same refusals as `InstallLanguage` (no locale check: a `.pbl`'s locale isn't known before it's installed). Poll `LanguageStatus`. | `language sideload <file.pbl>` (alias `add`) |
 | `LanguageStatus` | `() → s` | Install state: `idle:` / `downloading:<name>` / `installing:<percent>` / `done:<name>` (the watch's language is that pack) / `failed:<reason>` (also when the watch is on another language after the install: a failure, or an added pack the watch didn't switch to) / `notready:`. | `language status` (also polled during install/sideload) |
@@ -442,7 +442,7 @@ tracked timestamp; per-source health for calendars is in `ListCalendarSources`.
 | `UseLanguage` | `(s) → s` | Make a pack on the watch (slot, locale or name; a unique part of a name) the watch's language, or `english` for the built-in one (the packs stay; what the `language` watch pref's English/Custom does on one-pack firmware, where only that pref switches). `ok:` / `notfound:` / `ambiguous:` / `failed:` (the watch refused) / `unavailable:` / `busy:` / `notready:` / `error:` (a fonts-only slot). | `language use <slot\|locale\|name\|english>` |
 | `RemoveLanguage` | `(s) → s` | Remove a pack from the watch (slot, locale or name), freeing its slot; removing the active one switches the watch to English. Same returns as `UseLanguage`. | `language remove <slot\|locale\|name>` |
 
-`ListLanguages` record: `id \t isoLocal \t displayName \t installed(yes\|no) \t source(rebble\|github\|pebbleos)` (`pebbleos`: a published translation, id `pebbleos:<locale>`, checked against the manifest's SHA-256 before it is installed; its download shows as `downloading:` in `LanguageStatus`).
+`ListLanguages` record: `id \t isoLocal \t displayName \t installed(yes\|no) \t source(rebble\|github\|pebbleos) \t slot` (`pebbleos`: a published translation, id `pebbleos:<locale>`, checked against the manifest's SHA-256 before it is installed; its download shows as `downloading:` in `LanguageStatus`. `slot`: on firmware that keeps several packs, the `LanguagePacks` slot holding a translation in this row's locale, else empty; locales compare as upstream compares them, so a Rebble pack's `bg` is the published `bg_BG`, and a client matches rows to slots by this column, not by locale).
 `LanguagePacks` record: `slot \t locale \t name \t version \t active(yes\|no) \t kind(translation\|fonts\|unreadable)`.
 
 ### Diagnostics (`stoandl screenshot`/`logs`/`support`)
@@ -602,7 +602,7 @@ per-service masters (notifications, weather, calendar, music, health, dnd) are o
 | `ListWatchPrefs` | `id` · `type` · `current` · `default` · `allowed` · `flags`(⊆ debug,needsfw,fromweather) · `name` · `description` · `section` · `help` · `requires` |
 | `ListCalendars` | `id` · `name` · `enabled`/`disabled` · `accountId`(owning source id, `discover`, or empty) |
 | `ListCalendarSources` | `id`(`caldav:`/`ical:`/`ics:`…) · `type`(caldav/ical/ics) · `url` · `username` · `label` · `lastError` · `lastSync`(epoch s or empty) — never the password |
-| `ListLanguages` | `id` · `isoLocal` · `displayName` · `installed`(yes/no) · `source`(rebble/github/pebbleos) |
+| `ListLanguages` | `id` · `isoLocal` · `displayName` · `installed`(yes/no) · `source`(rebble/github/pebbleos) · `slot`(empty: none) |
 | `LanguagePacks` (after `ok:`, one per line) | `slot` · `locale` · `name` · `version` · `active`(yes/no) · `kind`(translation/fonts/unreadable) |
 | `NotifList` | `name` · `muteLabel` · `color` · `icon` · `vibe` · `lastNotifiedEpochSeconds` · `appNamePlacement`(small/subtitle/off, empty = global) · `images`(off, empty = global) |
 | `NotifListFilters` | `pattern` · `action`(allow/block) |

@@ -445,9 +445,11 @@ interface StoandlControl : DBusInterface {
 
     /** List the catalog language packs available for the connected watch's board, system-locale
      *  first. Each entry is tab-separated: `id \t isoLocal \t displayName \t installed(yes|no) \t
-     *  source(rebble|github|pebbleos)`; `pebbleos` rows are the published PebbleOS translations, merged in
-     *  while `language.download` is on (the manifest is fetched at most every 12 h, up to 10 s). Empty list
-     *  if no watch is connected or the catalog is empty. */
+     *  source(rebble|github|pebbleos) \t slot`; `pebbleos` rows are the published PebbleOS translations, merged
+     *  in while `language.download` is on (the manifest is fetched at most every 12 h, a failed fetch again
+     *  after a minute and then less often, up to 10 s each); `slot` is the slot holding a translation in the
+     *  row's locale on firmware that keeps several packs, else empty. Empty list if no watch is connected or
+     *  the catalog is empty. */
     fun ListLanguages(): List<String>
 
     /** Auto-pick a catalog pack for [query] (an ISO locale like `de_DE`/`de`, a language name, or a

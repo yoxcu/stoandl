@@ -752,7 +752,7 @@ class PebbleIntegration(
             if (action == null) sendDesktopNotification(summary, body, STOANDL_DESKTOP_ONLY_APP)
             else sendActionableNotification(summary, body, action.first, onInvoke = action.second)
         })
-        languageControl = LanguageControl(libPebbleRef, scope) { config }
+        languageControl = LanguageControl(libPebbleRef, scope, { config })
         screenshotControl = ScreenshotControl(libPebbleRef)
         logsControl = LogsControl(libPebbleRef)
         debugControl = DebugControl(libPebbleRef)

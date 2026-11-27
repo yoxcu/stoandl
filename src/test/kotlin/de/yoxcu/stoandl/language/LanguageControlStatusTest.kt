@@ -44,7 +44,7 @@ class LanguageControlStatusTest {
     // Unconfined: each `watches` emission reaches the follower before the test reads a status.
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     private val config = StoandlConfig.load(File("/nonexistent/stoandl.conf"), logResult = false)
-    private val control = LanguageControl(AtomicReference(fakeLibPebble()), scope) { config }
+    private val control = LanguageControl(AtomicReference(fakeLibPebble()), scope, { config })
     private val pbl = File.createTempFile("de_DE", ".pbl").apply { writeBytes(byteArrayOf(1)) }
     private val installs = CopyOnWriteArrayList<String>()
 
@@ -181,6 +181,26 @@ class LanguageControlStatusTest {
         assertTrue(control.remove("0").startsWith("unavailable:"))
         watches.value = emptyList()
         assertEquals("notready:No watch connected", control.packs())
+    }
+
+    /** The Rebble catalog's `bg` is the published `bg_BG` (and `ca` is `ca_ES`, …), as the catalog merge has
+     *  it: a slot holding one marks the other's row and refuses it a second slot. */
+    @Test
+    fun aRenamedLocaleIsTheSameLocaleOnTheWatch() = runBlocking<Unit> {
+        onWatch.addAll(listOf(pack(0, "de_DE", "Deutsch", active = true), pack(1, "bg_BG", "Български"),
+            pack(2, "ca_ES", "Català", translation = false)))
+        watches.value = listOf(watch(LanguagePackInstallState.Idle(), multiPack = true))
+        val rows = control.list().map { it.split('\t') }.associateBy { it[1] }
+        assertEquals("1", rows.getValue("bg")[5], "the bundled bg row is in the bg_BG slot")
+        assertEquals("", rows.getValue("ca")[5], "a fonts-only slot is no translation to switch to")
+
+        val downloading = LanguageControl(AtomicReference(fakeLibPebble()), scope, { config.copy(languageDownload = true) },
+            PublishedLanguagePacks(cacheFile = File(pbl.parentFile, "${pbl.name}.manifest"), fetch = { null }))
+        val refused = downloading.install("bg")
+        assertTrue(refused.startsWith("error:Български (bg_BG) is already on the watch, in slot 1"), refused)
+        assertEquals(emptyList(), installs)
+        assertEquals(onWatch[1], (matchPack(onWatch, "bg") as PackMatch.Found).pack)
+        assertTrue(sameLocale("zh_TW", "zh-Hant") && sameLocale("ar_SA", "ar_AA") && !sameLocale("bg", "bg_MK"))
     }
 
     @Test

@@ -2241,13 +2241,15 @@ private fun printLanguageList(records: List<String>) {
         val displayName = f.getOrElse(2) { "" }
         val installed = f.getOrElse(3) { "no" } == "yes"
         val source = f.getOrElse(4) { "" }
+        val slot = f.getOrElse(5) { "" }
         val mark = if (installed) " * " else "   "
         val src = when (source) {
             "github" -> "  [community]"
             "pebbleos" -> "  [published]"  // a PebbleOS translation from the manifest (language.download)
             else -> ""
         }
-        println("%s %-7s %s%s".format(mark, isoLocal, displayName, src))
+        val onWatch = if (slot.isNotEmpty()) "  [on the watch, slot $slot]" else ""
+        println("%s %-7s %s%s%s".format(mark, isoLocal, displayName, src, onWatch))
     }
     println()
     println("  * = currently installed.  Install one with:  stoandl language install <locale>")

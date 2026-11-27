@@ -985,12 +985,16 @@ With `language.download` on, the catalog also lists the translations Core publis
 `coredevices/pebbleos-translations` (its release manifest, as the official app reads it since upstream
 `7cf80230`): universal packs, newer than the frozen Rebble copy. The manifest is cached in
 `~/.cache/stoandl/language-manifest.json` for 12 h, revalidated with its ETag and asked gzipped; a failed fetch
-keeps the last one, and off or without one the frozen copy is the whole catalog. A published pack replaces the
-bundled one of its locale on a Core watch (the two number their versions separately); on a classic watch the
-bundled pack wins and a published one only adds a locale. Entries the manifest gets wrong are left out. stoandl
-downloads a published pack itself and installs it only when its size and SHA-256 match the manifest.
+keeps the last one and is retried after a minute, each further failure waiting twice as long (a manifest that
+answers but doesn't parse waits 12 h), and off or without one the frozen copy is the whole catalog. A published
+pack replaces the bundled one of its locale on a Core watch (the two number their versions separately); on a
+classic watch the bundled pack wins and a published one only adds a locale. Locales compare as upstream compares
+them, so the Rebble `bg`, `ca`, `zh_TW` and `ar_SA` are the published `bg_BG`, `ca_ES`, `zh_Hant` and `ar_AA`,
+for the merge, the installed mark and the slot a pack is in. Entries the manifest gets wrong are left out.
+stoandl downloads a published pack itself, to `~/.cache/stoandl/language-packs/<locale>.pbl` (reused while it
+is still that pack), and installs it only when its size and SHA-256 match the manifest.
 Off-device: `LanguagePackCatalogTest`, `PublishedLanguagePacksTest`. _Implemented — to be tested
-([TESTING.md 5.77y](../TESTING.md))._
+([TESTING.md 5.77y–z](../TESTING.md))._
 
 ### Notification history groups, the notification on screen
 

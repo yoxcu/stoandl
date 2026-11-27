@@ -53,7 +53,7 @@ class LanguagePackCatalog private constructor(
         val taken = preferred.mapTo(HashSet()) { canonicalLocale(it.isoLocal) }
         return (preferred + fallback.filter { canonicalLocale(it.isoLocal) !in taken })
             .sortedWith(
-                compareByDescending<LanguagePack> { it.isoLocal.equals(locale, ignoreCase = true) }
+                compareByDescending<LanguagePack> { sameLocale(it.isoLocal, locale) }
                     .thenByDescending { it.isoLocal.take(2).equals(locale.take(2), ignoreCase = true) }
                     .thenBy { it.name },
             )

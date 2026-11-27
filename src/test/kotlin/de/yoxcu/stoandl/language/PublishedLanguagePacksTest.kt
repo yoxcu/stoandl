@@ -30,6 +30,7 @@ class PublishedLanguagePacksTest {
 
     @Volatile private var manifest = LanguagePackCatalogTest.SAMPLE_MANIFEST
     @Volatile private var down = false
+    private val packDownloads = AtomicLong()
 
     init {
         server.createContext("/") { ex ->
@@ -44,7 +45,10 @@ class PublishedLanguagePacksTest {
                 }
             } finally { ex.close() }
         }
-        server.createContext("/pack.pbl") { ex -> try { send(ex, 200, "abc".toByteArray()) } finally { ex.close() } }
+        server.createContext("/pack.pbl") { ex ->
+            packDownloads.incrementAndGet()
+            try { send(ex, 200, "abc".toByteArray()) } finally { ex.close() }
+        }
         server.start()
     }
 
@@ -106,6 +110,45 @@ class PublishedLanguagePacksTest {
         assertEquals(3, seen.size)
     }
 
+    /** A lasting failure must not ask github.com every minute: each retry waits twice as long, up to the TTL. */
+    @Test
+    fun failuresInARowBackOff() {
+        down = true
+        val packs = source("backoff")
+        packs.packs()
+        var wait = PublishedLanguagePacks.ERROR_TTL_MS
+        repeat(12) { n ->
+            clock.addAndGet(wait - 1)
+            packs.packs()
+            assertEquals(n + 1, seen.size, "nothing asked before the retry")
+            clock.addAndGet(1)
+            packs.packs()
+            assertEquals(n + 2, seen.size)
+            wait = (wait * 2).coerceAtMost(PublishedLanguagePacks.TTL_MS)
+        }
+        assertEquals(PublishedLanguagePacks.TTL_MS, wait)
+        down = false
+        clock.addAndGet(wait)
+        assertEquals(3, packs.packs().size)
+        clock.addAndGet(PublishedLanguagePacks.ERROR_TTL_MS)
+        packs.packs()
+        assertEquals(14, seen.size, "a good answer stands for the TTL again")
+    }
+
+    /** A manifest that answers but isn't one this daemon reads won't parse a minute later either. */
+    @Test
+    fun aManifestOfAnUnknownKindWaitsTheTtl() {
+        manifest = manifest.replace("\"schemaVersion\": 1", "\"schemaVersion\": 2")
+        val packs = source("unknown")
+        assertEquals(emptyList(), packs.packs())
+        clock.addAndGet(PublishedLanguagePacks.TTL_MS - 1)
+        packs.packs()
+        assertEquals(1, seen.size)
+        clock.addAndGet(1)
+        packs.packs()
+        assertEquals(2, seen.size)
+    }
+
     @Test
     fun nothingFetchedIsNoPacks() {
         down = true
@@ -115,11 +158,19 @@ class PublishedLanguagePacksTest {
     @Test
     fun aDownloadIsCheckedAgainstTheManifest() {
         val pack = PublishedLanguagePacks.parseManifest(manifest)!!.first().copy(file = "$base/pack.pbl")
-        val file = PublishedLanguagePacks.downloadVerified(pack)
+        val file = PublishedLanguagePacks.downloadVerified(pack, dir)
         assertEquals("abc", file.readText())
+        assertEquals(File(dir, "${pack.isoLocal}.pbl"), file, "one file per locale, not one per install")
+        assertEquals(1, packDownloads.get())
+        assertEquals(file, PublishedLanguagePacks.downloadVerified(pack, dir))
+        assertEquals(1, packDownloads.get(), "the kept file is still this pack: nothing downloaded")
+        file.writeText("abd")
+        assertEquals("abc", PublishedLanguagePacks.downloadVerified(pack, dir).readText(), "a changed file is replaced")
+        assertEquals(2, packDownloads.get())
         file.delete()
-        assertFailsWith<IOException> { PublishedLanguagePacks.downloadVerified(pack.copy(sha256 = "0".repeat(64))) }
-        assertFailsWith<IOException> { PublishedLanguagePacks.downloadVerified(pack.copy(size = 4)) }
+        assertFailsWith<IOException> { PublishedLanguagePacks.downloadVerified(pack.copy(sha256 = "0".repeat(64)), dir) }
+        assertFailsWith<IOException> { PublishedLanguagePacks.downloadVerified(pack.copy(size = 4), dir) }
+        assertTrue(dir.list()!!.none { it.endsWith(".part") }, "nothing half-written is left")
     }
 
     private fun send(ex: HttpExchange, status: Int, body: ByteArray, vararg headers: Pair<String, String>) {
