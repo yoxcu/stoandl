@@ -766,9 +766,10 @@ With libpebble3 `de47e36f` the developer connection also installs firmware from 
 --phone <ip> <firmware>.pbz`, with the SDK's progress), and a started connection survives the watch's
 reconnects by itself, until `developer stop` or a daemon restart. stoandl no longer starts it a second time
 on a reconnect (`developer.autostart` now matters only for the first connect after a daemon start), and a
-server that couldn't start, e.g. with port 9000 taken, is reported: `stoandl developer start` and `status`
-print `Developer connection failed: …` and exit 1, and Watch details shows the error under its switch, which
-goes back off ([TESTING 5.198, 5.19b–5.19d](../TESTING.md)).
+server that couldn't start, e.g. with port 9000 taken, is reported: `stoandl developer start` (its answer
+waits for the bind) and `status` print `Developer connection failed: …` and exit 1, and Watch details shows the
+error under its switch, which goes back off. A failed start is not re-armed on the watch's next link (fork), so
+the server never comes up on its own after it was reported failed ([TESTING 5.198, 5.19b–5.19d](../TESTING.md)).
 
 ### Heart rate zones and each workout's heart rate
 

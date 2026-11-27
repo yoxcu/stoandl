@@ -642,8 +642,9 @@ interface StoandlControl : DBusInterface {
      *  live-debugging apps. The server binds all interfaces with no auth, so it's started on demand.
      *  libpebble3 keeps it across the watch's reconnects until [StopDevConnection] (in memory: a daemon
      *  start needs `developer.autostart` or a new start); starting it while it runs changes nothing.
-     *  Returns `ok:9000` (server port), `notready:<msg>` (no watch), or `error:<msg>`. The server binds
-     *  after this returns: a failed bind shows in [DevConnectionStatus]. */
+     *  Returns `ok:9000` (server port) once the server listens, `notready:<msg>` (no watch), or
+     *  `error:<msg>` (e.g. port 9000 taken; [DevConnectionStatus] keeps saying so until the next start or
+     *  stop, and the server doesn't come back on the watch's next link). */
     fun StartDevConnection(): String
 
     /** Stop the developer connection server. Returns `ok:`, `notready:<msg>`, or `error:<msg>`. */

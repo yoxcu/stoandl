@@ -494,7 +494,7 @@ ack — `ok:` means "queued", not "done".
 
 | Method | In → Out | Purpose | CLI |
 |---|---|---|---|
-| `StartDevConnection` | `() → s` | Start the LAN WebSocket server (port 9000) bridging the Pebble SDK/CloudPebble to the watch. `ok:9000` / `notready:` / `error:`; while it runs, `ok:9000` again and nothing restarted. libpebble3 keeps it across the watch's reconnects until `StopDevConnection` (not across a daemon restart: `developer.autostart`). The bind comes after the reply, so a failure shows in `DevConnectionStatus`. **Binds `0.0.0.0`, no auth.** | `developer start` |
+| `StartDevConnection` | `() → s` | Start the LAN WebSocket server (port 9000) bridging the Pebble SDK/CloudPebble to the watch. `ok:9000` / `notready:` / `error:`; while it runs, `ok:9000` again and nothing restarted. libpebble3 keeps it across the watch's reconnects until `StopDevConnection` (not across a daemon restart: `developer.autostart`). The reply comes once the server listens or its bind failed: `error:<msg>` (e.g. port 9000 taken), which `DevConnectionStatus` keeps until the next start or stop; a failed one isn't re-armed on the next link. **Binds `0.0.0.0`, no auth.** | `developer start` |
 | `StopDevConnection` | `() → s` | Stop the developer server. | `developer stop` |
 | `DevConnectionStatus` | `() → s` | `ok:active` / `ok:inactive` / `error:<msg>` (not running: its last start failed, e.g. port 9000 taken) / `notready:`. | `developer status` (exit 1 on `error:`) |
 

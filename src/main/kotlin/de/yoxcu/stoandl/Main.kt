@@ -2777,15 +2777,13 @@ private fun ctlDeveloper(rest: List<String>) {
             "start" -> {
                 val resp = control.StartDevConnection()
                 val (kind, body) = splitStatus(resp)
-                if (kind != "ok") { handleStatusResponse(resp); return }
-                val port = body.ifEmpty { "9000" }
-                // The server binds after the call returns; a taken port shows in the status a moment later.
-                Thread.sleep(500)
-                val (now, why) = splitStatus(control.DevConnectionStatus())
-                if (now == "error") {
-                    System.err.println("Developer connection failed: $why")
+                // The reply comes once the server listens or its bind failed (e.g. port 9000 taken).
+                if (kind == "error") {
+                    System.err.println("Developer connection failed: $body")
                     System.exit(EXIT_FAILURE); return
                 }
+                if (kind != "ok") { handleStatusResponse(resp); return }
+                val port = body.ifEmpty { "9000" }
                 println("Developer connection started (port $port).")
                 println()
                 println("Install / live-debug with the Pebble SDK, from this host or another machine on the LAN:")

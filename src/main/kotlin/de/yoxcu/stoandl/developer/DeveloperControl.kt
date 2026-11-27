@@ -20,7 +20,8 @@ private val log = KotlinLogging.logger {}
  * proxy is useless). So this is pure wiring: drive the start/stop suspend calls and read the
  * `devConnectionActive` and `devConnectionError` state. libpebble3 keeps a started connection across the
  * watch's reconnects (its in-memory resumer re-arms it on each new link) until it is stopped, so a daemon
- * start is the only time `developer.autostart` has to start it.
+ * start is the only time `developer.autostart` has to start it. One whose start failed is not re-armed
+ * (fork): the server never comes up on its own after a start that reported an error.
  *
  * Each method returns a status-prefixed string mirroring the other control classes: `ok:<...>`,
  * `notready:<msg>` (no watch), or `error:<msg>`.
@@ -38,14 +39,21 @@ class DeveloperControl(
      * Start the LAN developer-connection server (port 9000). The server lives in the watch's
      * per-connection scope; libpebble3 re-arms it on each reconnect until [stop]. One that already runs
      * is left alone: a second start would launch a second server job next to it (restarting the
-     * server under a connected SDK client, the first job left holding the port). Returns `ok:9000`,
-     * `notready:<msg>` (no watch), or `error:<msg>`; a bind failure comes later, in [status].
+     * server under a connected SDK client, the first job left holding the port). The fork's start returns
+     * once the server listens or its bind failed, so a taken port answers here. Returns `ok:9000`,
+     * `notready:<msg>` (no watch), or `error:<msg>`.
      */
     fun start(): String {
         val dev = device() ?: return "notready:No watch connected"
-        if (dev.devConnectionActive.value) return "ok:9000"
+        // An error means it isn't running, whatever devConnectionActive says: that one follows the server's
+        // end a moment later.
+        if (dev.devConnectionActive.value && dev.devConnectionError.value == null) return "ok:9000"
         return try {
             runBlocking { dev.startDevConnection() }
+            dev.devConnectionError.value?.let {
+                log.warn { "Developer connection failed: $it" }
+                return "error:${it.lines().first()}"
+            }
             log.info { "Developer connection started (LAN WebSocket server on 0.0.0.0:9000)" }
             "ok:9000"
         } catch (e: Exception) {
@@ -68,11 +76,12 @@ class DeveloperControl(
     }
 
     /** Report whether the server is running: `ok:active`, `ok:inactive`, `error:<msg>` when it isn't
-     *  because its last start failed (libpebble3's `devConnectionError`, e.g. port 9000 taken), or
-     *  `notready:<msg>`. */
+     *  because its last start failed (libpebble3's `devConnectionError`, e.g. port 9000 taken; kept until
+     *  the next start or stop), or `notready:<msg>`. The error comes first: `devConnectionActive` follows
+     *  the server's end a moment later. */
     fun status(): String {
         val dev = device() ?: return "notready:No watch connected"
-        if (dev.devConnectionActive.value) return "ok:active"
-        return dev.devConnectionError.value?.let { "error:${it.lines().first()}" } ?: "ok:inactive"
+        dev.devConnectionError.value?.let { return "error:${it.lines().first()}" }
+        return if (dev.devConnectionActive.value) "ok:active" else "ok:inactive"
     }
 }
