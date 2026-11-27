@@ -341,7 +341,9 @@ interface StoandlControl : DBusInterface {
      *  record carries a third field: the intervals [SetHealthProfile] accepts now, `|`-joined), `hrm_activity` (continuous HR during detected walks and runs), `units` (`metric`/`imperial`; also the unit weather is sent in),
      *  `height_cm`, `weight_kg`, `age`, `birth_year` (setting either one sets both), `gender`
      *  (`female`/`male`/`other`), `resting_hr`, `max_hr` (derived, read-only: 220 − age; [SetHealthProfile] refuses
-     *  any other value). Empty if libPebble isn't ready. */
+     *  any other value), `hr_zones` (derived, read-only: `<z1>,<z2>,<z3>`, the bpm where the watch's Fat Burn,
+     *  Endurance and Performance zones start, at 50/70/85 % of the heart rate reserve max_hr − resting_hr, so
+     *  the age and `resting_hr` move them). Empty if libPebble isn't ready. */
     fun GetHealthProfile(): List<String>
 
     /** Set one [key] of the watch's health profile (see [GetHealthProfile] for keys) to [value] and
@@ -373,6 +375,9 @@ interface StoandlControl : DBusInterface {
      *    `label\ttotalMin\tdeepMin`.
      *  - `heart` → `day`: the **minute-level** samples `minuteOfDay\tbpm` (0–1439, only recorded minutes);
      *    `week`/`month`: one row per day `label\tavgBpm` (empty avg = no reading that day).
+     *  - `activities` → any period: one row per workout (Walk/Run/OpenWorkout) that starts in it, oldest first,
+     *    `start(epochSec)\tdurationMin\ttype\tsteps\tdistanceM\tkcal\tavgHr\tmaxHr\tz1\tz2\tz3` (z1–z3 =
+     *    minutes in heart-rate zones 1–3; the five HR fields empty when the watch measured none during it).
      *  Unknown metric → empty list. */
     fun GetHealthSeries(metric: String, periodType: String, offset: Int): List<String>
 

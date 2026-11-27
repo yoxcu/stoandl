@@ -40,7 +40,7 @@ class HealthProfileTest {
         assertEquals("other", r["gender"])
         assertEquals(
             listOf("tracking", "activity_insights", "sleep_insights", "hrm", "hrm_interval", "hrm_activity", "units",
-                "height_cm", "weight_kg", "age", "birth_year", "gender", "resting_hr", "max_hr"),
+                "height_cm", "weight_kg", "age", "birth_year", "gender", "resting_hr", "max_hr", "hr_zones"),
             rows(base).map { it[0] },
         )
     }
@@ -84,6 +84,19 @@ class HealthProfileTest {
         assertContains(refused, "birth_year")
         // resting_hr still reaches the watch (the zones are derived from it and the age).
         assertEquals(64, applyHealthProfileKey(base, "resting_hr", "64", year).getOrThrow().restingHr.toInt())
+    }
+
+    /** The zones are libpebble3's stored thresholds (what the watch gets), zone 1 first; they can't be set. */
+    @Test
+    fun `hr_zones shows the stored thresholds and refuses a value of its own`() {
+        assertEquals("130,150,170", records(base)["hr_zones"])
+        assertEquals(base, applyHealthProfileKey(base, "hr_zones", "130, 150, 170", year).getOrThrow())
+        val refused = applyHealthProfileKey(base, "hr_zones", "120,140,160", year).exceptionOrNull()!!.message!!
+        assertEquals(
+            "hr_zones follow from the age and resting_hr (50/70/85 % of the heart rate reserve); " +
+                "change age, birth_year or resting_hr instead",
+            refused,
+        )
     }
 
     /** A new interval upstream adds must get a spelling here, or GetHealthProfile could not name it. */

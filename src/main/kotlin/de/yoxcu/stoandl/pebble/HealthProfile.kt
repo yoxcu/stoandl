@@ -17,6 +17,9 @@ internal val HRM_INTERVAL_NAMES = listOf(
     HRMonitoringInterval.Disabled to "off",
 )
 
+/** The `hr_zones` value: where the Fat Burn, Endurance and Performance zones start, in bpm. */
+private fun HealthSettings.hrZones() = "$hrZone1Threshold,$hrZone2Threshold,$hrZone3Threshold"
+
 private fun HRMonitoringInterval.profileName() = HRM_INTERVAL_NAMES.first { it.first == this }.second
 
 /**
@@ -24,7 +27,9 @@ private fun HRMonitoringInterval.profileName() = HRM_INTERVAL_NAMES.first { it.f
  * third field: the intervals `SetHealthProfile` accepts right now, `|`-joined ([connected] as for
  * [healthProfileRefusal]), so a client offers only those. `birth_year` is [HealthSettings.birthYear], or
  * the one [age][HealthSettings.ageYears] implies in [year] while libpebble3 hasn't stored one yet.
- * `max_hr` is derived (see [applyHealthProfileKey]).
+ * `max_hr` and `hr_zones` are derived (see [applyHealthProfileKey]); `hr_zones` is the three zone
+ * thresholds libpebble3 stores and sends to the watch, `<fat burn>,<endurance>,<performance>` in bpm
+ * (the watch's names for its zones 1 to 3).
  */
 internal fun healthProfileRecords(
     s: HealthSettings,
@@ -50,6 +55,7 @@ internal fun healthProfileRecords(
         "gender\t${s.gender.name.lowercase()}",
         "resting_hr\t${s.restingHr}",
         "max_hr\t${s.maxHr}",
+        "hr_zones\t${s.hrZones()}",
     )
 }
 
@@ -61,7 +67,8 @@ internal fun healthProfileRecords(
  * maximum heart rate (and the zones) follow from the age, 220 − age but at least the elevated heart rate
  * (libpebble3's `HeartRatePreferencesValue.forAge`), and libpebble3 writes that whatever
  * it is given, so `max_hr` is read-only: its current value is taken as a no-op (a record round-trips), any
- * other is refused instead of reported as set.
+ * other is refused instead of reported as set. `hr_zones` is the same: forAge puts the zones at 50, 70 and
+ * 85 % of the heart rate reserve (max_hr − resting_hr), so they move with the age and `resting_hr`.
  */
 internal fun applyHealthProfileKey(
     cur: HealthSettings,
@@ -119,6 +126,13 @@ internal fun applyHealthProfileKey(
                 return err("max_hr follows from the age (220 - age, at least the elevated heart rate of " +
                     "${cur.elevatedHr} bpm; now ${cur.maxHr} bpm) and the watch gets that value whatever is set; " +
                     "change age or birth_year instead")
+            }
+            cur
+        }
+        "hr_zones" -> {
+            if (v.replace(" ", "") != cur.hrZones()) {
+                return err("hr_zones follow from the age and resting_hr (50/70/85 % of the heart rate reserve); " +
+                    "change age, birth_year or resting_hr instead")
             }
             cur
         }

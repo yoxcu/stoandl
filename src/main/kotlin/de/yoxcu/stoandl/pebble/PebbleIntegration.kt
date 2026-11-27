@@ -80,6 +80,10 @@ import de.yoxcu.stoandl.battery.BatteryStore
 import de.yoxcu.stoandl.battery.HeartbeatStore
 import de.yoxcu.stoandl.datalog.DatalogStore
 import de.yoxcu.stoandl.health.HealthExporter
+import de.yoxcu.stoandl.health.healthSeries
+import de.yoxcu.stoandl.health.healthWindow
+import de.yoxcu.stoandl.health.isDayPeriod
+import de.yoxcu.stoandl.health.resolveSleepDay
 import de.yoxcu.stoandl.weather.DeLocationSource
 import de.yoxcu.stoandl.location.GeoClueLocationProvider
 import de.yoxcu.stoandl.location.GeoClueProviders
@@ -150,12 +154,10 @@ import io.rebble.libpebblecommon.notification.NotificationListenerConnection
 import io.rebble.libpebblecommon.packets.DataLoggingOutgoingPacket
 import io.rebble.libpebblecommon.packets.ProtocolCapsFlag
 import io.rebble.libpebblecommon.metadata.supportsHrm
-import io.rebble.libpebblecommon.services.DailySleep
 import io.rebble.libpebblecommon.services.WatchInfo
 import io.rebble.libpebblecommon.services.FirmwareVersion
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -3650,82 +3652,13 @@ private class StoandlControlImpl(
         }
     }
 
-    /** The calendar days + epoch bounds + bar labels for a (periodType, offset) selection.
-     *  `day`: one day (today − offset); `week`: 7 days ending today − offset·7; `month`: the calendar
-     *  month offset months back (current month = 1st → today, a past month = the whole month). */
-    private data class HealthWindow(
-        val start: Long, val end: Long, val days: List<LocalDate>, val labels: List<String>,
-    )
-
-    private fun healthWindow(periodType: String, offset: Int, today: LocalDate, zone: ZoneId): HealthWindow {
-        val off = offset.coerceAtLeast(0).toLong()
-        fun dayStart(d: LocalDate) = d.atStartOfDay(zone).toEpochSecond()
-        fun dow(d: LocalDate) = "${d.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)} ${d.dayOfMonth}"
-        return when (periodType) {
-            "week" -> {
-                val end = today.minusDays(off * 7)
-                val start = end.minusDays(6)
-                val days = (0L..6L).map { start.plusDays(it) }
-                HealthWindow(dayStart(start), dayStart(end.plusDays(1)), days, days.map { dow(it) })
-            }
-            "month" -> {
-                val anchor = today.minusMonths(off)
-                val start = anchor.withDayOfMonth(1)
-                val last = if (off == 0L) today else anchor.withDayOfMonth(anchor.lengthOfMonth())
-                val n = (last.toEpochDay() - start.toEpochDay()).toInt()
-                val days = (0..n).map { start.plusDays(it.toLong()) }
-                HealthWindow(dayStart(start), dayStart(last.plusDays(1)), days, days.map { "${it.dayOfMonth}" })
-            }
-            else -> {  // "day"
-                val d = today.minusDays(off)
-                HealthWindow(dayStart(d), dayStart(d.plusDays(1)), listOf(d), listOf(dow(d)))
-            }
-        }
-    }
-
-    /** A night's sleep timeline as `startFraction\twidthFraction\tisDeep` rows over an 18 h window
-     *  (6 PM → noon of that day); light intervals first, deep last (so the GUI draws deep over light). */
-    private fun sleepTimelineRows(dayStart: Long, sleep: DailySleep?): List<String> {
-        val windowStart = dayStart - 6 * 3600L
-        val windowSpan = 18 * 3600.0
-        fun seg(start: Long, end: Long, deep: Boolean): String? {
-            val sf = ((start - windowStart) / windowSpan).coerceIn(0.0, 1.0)
-            val ef = ((end - windowStart) / windowSpan).coerceIn(0.0, 1.0)
-            if (ef <= sf) return null
-            return String.format(Locale.ROOT, "%.4f\t%.4f\t%d", sf, ef - sf, if (deep) 1 else 0)
-        }
-        val intervals = sleep?.intervals ?: emptyList()
-        return intervals.filter { !it.isDeep }.mapNotNull { seg(it.start, it.end, false) } +
-            intervals.filter { it.isDeep }.mapNotNull { seg(it.start, it.end, true) }
-    }
-
-    /** How far back Today's sleep card looks for the most recent recorded night when today has none. */
-    private val SLEEP_LOOKBACK_DAYS = 45
-
-    /** The night to show for a `day` sleep view. Only **Today** (offset 0) falls back to the most recent
-     *  recorded night (within [SLEEP_LOOKBACK_DAYS]) when today has none yet; a specific past day shows
-     *  its own (possibly empty) night. stoandl's sleep data is inherently a night-or-more behind — the
-     *  watch finalizes/hands off each night's overlay late and overlays are consume-once — so a strict
-     *  today-only window leaves the launch view perpetually empty. The GUI dates the shown night from its
-     *  wake epoch and labels it "Last recorded night", so no extra D-Bus field is needed to flag it. */
-    private suspend fun resolveSleepDay(lp: LibPebble, offset: Int, today: LocalDate, zone: ZoneId): LocalDate {
-        val requested = today.minusDays(offset.coerceAtLeast(0).toLong())
-        val requestedHas = (lp.getDailySleepSession(requested.atStartOfDay(zone).toEpochSecond())?.totalSleep ?: 0L) > 0L
-        if (offset != 0 || requestedHas) return requested
-        for (back in 1..SLEEP_LOOKBACK_DAYS) {
-            val d = requested.minusDays(back.toLong())
-            if ((lp.getDailySleepSession(d.atStartOfDay(zone).toEpochSecond())?.totalSleep ?: 0L) > 0L) return d
-        }
-        return requested
-    }
-
     override fun GetHealthSummary(periodType: String, offset: Int): String {
         val lp = libPebbleRef.get() ?: return "notready:libPebble not ready"
         return runBlocking {
             val zone = ZoneId.systemDefault()
             val today = LocalDate.now(zone)
             val win = healthWindow(periodType, offset, today, zone)
-            val isDay = periodType != "week" && periodType != "month"
+            val isDay = isDayPeriod(periodType)
 
             // Movement (libpebble3 stores cm + gram-calories; convert as the Core app does). For a
             // multi-day period the distance/cal/active tiles show the per-day average (= the day's
@@ -3802,63 +3735,7 @@ private class StoandlControlImpl(
     override fun GetHealthSeries(metric: String, periodType: String, offset: Int): List<String> {
         val lp = libPebbleRef.get() ?: return emptyList()
         val zone = ZoneId.systemDefault()
-        val today = LocalDate.now(zone)
-        val win = healthWindow(periodType, offset, today, zone)
-        val isDay = periodType != "week" && periodType != "month"
-        return runBlocking {
-            when (metric) {
-                "steps" -> if (isDay) {
-                    // 24 hourly step buckets for the day, so the daily card shows an hourly bar graph.
-                    val buckets = IntArray(24)
-                    lp.getHealthDataForRange(win.start, win.end).forEach { e ->
-                        buckets[((e.timestamp - win.start) / 3600L).toInt().coerceIn(0, 23)] += e.steps
-                    }
-                    (0..23).map { "$it\t${buckets[it]}" }
-                } else {
-                    // One bar per day: label \t steps \t typical(that weekday's typical daily total).
-                    val byDay = lp.getDailyAggregates(win.start, win.end).associateBy { it.day }
-                    val typByDow = HashMap<Int, Long>()   // memoize: typical depends only on the weekday
-                    for (dow in win.days.map { it.dayOfWeek.ordinal }.distinct())
-                        typByDow[dow] = lp.getTypicalSteps(dow).sum()
-                    win.days.mapIndexed { i, d ->
-                        val steps = byDay[d.toString()]?.steps
-                        val typ = typByDow[d.dayOfWeek.ordinal] ?: 0L
-                        "${win.labels[i]}\t${steps ?: ""}\t${if (typ > 0) typ else ""}"
-                    }
-                }
-                "sleep" -> if (isDay) {
-                    // Same Today→most-recent-night fallback as GetHealthSummary, so the timeline and the
-                    // headline always describe the same night (see resolveSleepDay).
-                    val ds = resolveSleepDay(lp, offset, today, zone).atStartOfDay(zone).toEpochSecond()
-                    sleepTimelineRows(ds, lp.getDailySleepSession(ds))
-                } else {
-                    // One bar per night: label \t totalMin \t deepMin.
-                    win.days.mapIndexed { i, d ->
-                        val s = lp.getDailySleepSession(d.atStartOfDay(zone).toEpochSecond())
-                        "${win.labels[i]}\t${((s?.totalSleep ?: 0L) / 60L).toInt()}\t${((s?.deepSleep ?: 0L) / 60L).toInt()}"
-                    }
-                }
-                "heart" -> if (isDay) {
-                    // Minute-level samples for the day (getHealthDataForRange is minute-resolution):
-                    // one row per recorded minute `minuteOfDay\tbpm`. Empty = no HR that day.
-                    lp.getHealthDataForRange(win.start, win.end)
-                        .filter { it.heartRate > 0 }
-                        .map { e ->
-                            val minute = ((e.timestamp - win.start) / 60L).toInt().coerceIn(0, 1439)
-                            "$minute\t${e.heartRate}"
-                        }
-                } else {
-                    // One bar per day: label \t avgBpm (empty when no reading that day).
-                    win.days.mapIndexed { i, d ->
-                        val ds = d.atStartOfDay(zone).toEpochSecond()
-                        val de = d.plusDays(1).atStartOfDay(zone).toEpochSecond()
-                        val avg = lp.getAverageHeartRate(ds, de)?.roundToInt()
-                        "${win.labels[i]}\t${avg ?: ""}"
-                    }
-                }
-                else -> emptyList()
-            }
-        }
+        return runBlocking { healthSeries(lp, metric, periodType, offset, LocalDate.now(zone), zone) }
     }
 
     /** Whether to surface heart-rate UI: the connected watch has an HRM, or there's stored HR data.

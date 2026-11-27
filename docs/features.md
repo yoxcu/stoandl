@@ -710,10 +710,10 @@ tested_ ([TESTING.md §5.77](../TESTING.md)). What changes for a user:
 
 - **New:** find my phone from the watch, the PKJS `WebSocket`, audio streams and permission queries for
   watchapps, several language packs on one watch (entries below).
-- **Health profile:** a `birth_year` key next to `age` (setting one sets the other). `max_hr` is read-only:
-  libpebble3 derives it from the age (220 − age, at least the elevated heart rate) and the watch got that value
-  whatever was set, so `health profile set max_hr` now refuses another value and the GUI shows it read-only
-  ([TESTING 5.77p](../TESTING.md)).
+- **Health profile:** a `birth_year` key next to `age` (setting one sets the other; GUI: *Born in (year)*).
+  `max_hr` is read-only: libpebble3 derives it from the age (220 − age, at least the elevated heart rate) and the
+  watch got that value whatever was set, so `health profile set max_hr` now refuses another value and the GUI
+  shows it read-only, with the heart rate zones derived from it (below) ([TESTING 5.77p](../TESTING.md)).
 - **Watch settings:** 22 new watch prefs from PebbleOS 4.42–4.48 (dark mode and its schedule, the theme
   highlight colour, the speaker, touch, the temperature unit, hourly and disconnect vibes, notification grouping
   and more), in new sections Theme, Speaker and Health. Upstream dropped the `language` pref (English/Custom);
@@ -733,6 +733,18 @@ tested_ ([TESTING.md §5.77](../TESTING.md)). What changes for a user:
   ([TESTING 5.77v](../TESTING.md)).
 - **Startup:** if libpebble3 never lists the known watches, the daemon exits after 2 minutes so systemd
   restarts it ([TESTING 5.77w](../TESTING.md)).
+
+### Heart rate zones and each workout's heart rate
+
+As in the official app, the heart rate zones follow from the age: libpebble3 puts the watch's Fat Burn,
+Endurance and Performance zones at 50, 70 and 85 % of the heart rate reserve (220 − age minus the resting heart
+rate). `stoandl health profile` lists them read-only as `hr_zones` (GUI: Settings → Health & battery → Health
+profile, *Heart rate zones*), and a new age, birth year or resting heart rate moves them. Each workout now
+carries its heart rate, from the minute records it spans: its average and highest reading and the minutes in
+each zone, in `activities.ndjson` (`avg_hr`, `max_hr`, `hr_zone_min`), as AVG and MAX in `stoandl health
+activities`, and on the Health tab's new *Workouts* card (one row per walk, run or workout of the period, with
+a zone bar). Without *HR during activities* (`hrm_activity`) the watch measures only every 10 minutes or less
+often, so a short workout often shows none, and the row says so ([TESTING §5.84, 5.77p](../TESTING.md)).
 
 ### Do Not Disturb on the watch: quiet notifications, calls that ring, answer on speaker
 

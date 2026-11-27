@@ -965,7 +965,7 @@ so stoandl requests the data and projects it to a local NDJSON store other tools
 ```sh
 stoandl health                 # last 7 days: steps / distance / sleep / active / resting+avg HR
 stoandl health 30              # last 30 days
-stoandl health activities      # recent Walk/Run/workout sessions
+stoandl health activities      # recent Walk/Run/workout sessions, with their average and max heart rate
 stoandl health sync            # ask a connected watch to sync now, then re-export (with
                                # power.pause_datalog_screen_off and the screen off: nothing new)
 stoandl health dump daily      # raw NDJSON (daily | activities)
@@ -974,7 +974,9 @@ stoandl health dump daily      # raw NDJSON (daily | activities)
 Files are written under `~/.config/stoandl/health/` (honouring `XDG_CONFIG_HOME`):
 
 - `daily.ndjson` — one object per day (keyed by date), upserted on each sync.
-- `activities.ndjson` — one object per workout session (keyed by start time).
+- `activities.ndjson` — one object per workout session (keyed by start time); with a heart-rate reading during
+  it also `avg_hr`, `max_hr` and `hr_zone_min` (minutes in zones 1–3, as in `daily.ndjson`). Without
+  `hrm_activity` the watch measures only every 10 minutes or less often, so a short walk often has none.
 - `samples/<date>.ndjson` — minute-level steps + heart rate (only with `health.export_samples`).
 
 Units are normalised for consumers: **distance in metres, energy in kcal, durations in minutes**;
@@ -995,7 +997,9 @@ timestamps are unix epoch seconds. Both halves are local-only (no egress), so th
 **Health profile.** The watch's own tracking settings are not stoandl keys: they live on the watch and
 stoandl edits them with `stoandl health profile set <key> <value>` (GUI: Settings → Health profile).
 `age` and `birth_year` set each other. `max_hr` follows from the age (220 − age, at least the elevated heart
-rate): libpebble3 sends the watch that value whatever was set, so it is read-only.
+rate): libpebble3 sends the watch that value whatever was set, so it is read-only. So is `hr_zones`, where
+the watch's Fat Burn, Endurance and Performance zones start: 50, 70 and 85 % of the heart rate reserve
+(`max_hr` − `resting_hr`), so a new age or resting heart rate moves them.
 `hrm_interval` takes `5min`, `10min`, `30min`, `1h` or `off`. `5min` arrived in PebbleOS 4.39.0, so
 stoandl refuses it unless every connected watch runs 4.39.0 or newer, and asks you to connect the
 watch first when none is; older firmware would treat it as invalid and show and measure 10 minutes. A

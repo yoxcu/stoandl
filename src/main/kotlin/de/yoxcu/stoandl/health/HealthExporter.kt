@@ -4,7 +4,6 @@ import de.yoxcu.stoandl.config.StoandlConfig
 import de.yoxcu.stoandl.util.toNdjson
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.rebble.libpebblecommon.connection.LibPebble
-import io.rebble.libpebblecommon.health.OverlayType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -42,7 +41,7 @@ private val log = KotlinLogging.logger {}
  * Layout under `<configDir>/health/`:
  *
  *     daily.ndjson         one object per day (steps/distance/calories + sleep + heart rate)
- *     activities.ndjson    one object per workout overlay (Walk / Run / OpenWorkout)
+ *     activities.ndjson    one object per workout overlay (Walk / Run / OpenWorkout), with its heart rate
  *     samples/<date>.ndjson   minute-level steps + heart rate (only when health.export_samples=on)
  *
  * `daily.ndjson` and `activities.ndjson` are upserts keyed by day / session start: each run re-projects
@@ -110,20 +109,7 @@ class HealthExporter(
 
         // --- activity sessions ---------------------------------------------------------------
         val activities = LinkedHashMap<String, JsonObject>()
-        for (s in libPebble.getActivitySessions(windowStart, windowEnd)) {
-            val obj = buildJsonObject {
-                put("start", s.startTime)
-                put("end", s.startTime + s.duration)
-                put("type", (OverlayType.fromValue(s.type)?.name ?: s.type.toString()))
-                put("duration_min", (s.duration / 60.0).roundToInt())
-                put("steps", s.steps)
-                // Metres despite the name: the overlay record carries distance_meters, which libpebble3
-                // stores in its distanceCm column (minute records really are cm, see buildDay).
-                put("distance_m", s.distanceCm)
-                put("active_kcal", s.activeKiloCalories)
-            }
-            activities[s.startTime.toString()] = obj
-        }
+        for (s in activitySessions(libPebble, windowStart, windowEnd)) activities[s.start.toString()] = activityJson(s)
         upsert(File(baseDir, "activities.ndjson"), "start", activities)
 
         // --- minute-level samples (opt-in) ---------------------------------------------------
@@ -214,5 +200,26 @@ class HealthExporter(
         private val DEBOUNCE = 3.seconds
 
         fun defaultDir(): File = File(StoandlConfig.configDir(), "health")
+    }
+}
+
+/**
+ * The `activities.ndjson` object of a workout. `avg_hr`, `max_hr` (bpm) and `hr_zone_min` (minutes in
+ * zones 1 to 3, keyed `"1"`…`"3"` like the daily rows) only when the workout has a heart-rate reading.
+ */
+internal fun activityJson(s: ActivitySession): JsonObject = buildJsonObject {
+    put("start", s.start)
+    put("end", s.end)
+    put("type", s.type)
+    put("duration_min", s.durationMin)
+    put("steps", s.steps)
+    put("distance_m", s.distanceM)
+    put("active_kcal", s.activeKcal)
+    s.hr.avg?.let { put("avg_hr", it) }
+    s.hr.max?.let { put("max_hr", it) }
+    if (s.hr.zoneMin.isNotEmpty()) {
+        put("hr_zone_min", buildJsonObject {
+            s.hr.zoneMin.toSortedMap().forEach { (zone, minutes) -> put(zone.toString(), minutes) }
+        })
     }
 }

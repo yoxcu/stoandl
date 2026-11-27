@@ -768,7 +768,7 @@ private fun healthProfile(args: List<String>) {
             System.err.println("Usage: stoandl health profile set <key> <value>\n" +
                 "  keys: tracking, activity_insights, sleep_insights, hrm (on/off), hrm_interval (5min/10min/30min/1h/off; 5min needs fw 4.39.0+), hrm_activity (on/off),\n" +
                 "        units (metric/imperial), height_cm, weight_kg, age (sets birth_year), birth_year (sets age), gender (female/male/other), resting_hr\n" +
-                "  max_hr is derived (220 - age) and read-only")
+                "  max_hr (220 - age) and hr_zones (50/70/85 % of the heart rate reserve, max_hr - resting_hr) are derived and read-only")
             System.exit(EXIT_USAGE); return
         }
         withControl { control ->
@@ -848,15 +848,18 @@ private fun healthActivities(days: Int) {
         return
     }
     val fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault())
-    println("%-16s %-10s %7s %8s %9s %6s".format("WHEN", "TYPE", "DUR", "STEPS", "DIST", "KCAL"))
+    // AVG/MAX: the workout's heart rate (bpm), "-" when the watch measured none during it.
+    println("%-16s %-10s %7s %8s %9s %6s %4s %4s".format("WHEN", "TYPE", "DUR", "STEPS", "DIST", "KCAL", "AVG", "MAX"))
     recent.forEach { o ->
-        println("%-16s %-10s %7s %8s %9s %6s".format(
+        println("%-16s %-10s %7s %8s %9s %6s %4s %4s".format(
             fmt.format(java.time.Instant.ofEpochSecond(jLong(o, "start") ?: 0)),
             jStr(o, "type"),
             fmtDur(jInt(o, "duration_min")),
             fmtInt(jInt(o, "steps")),
             fmtDist(jInt(o, "distance_m")),
             jInt(o, "active_kcal")?.toString() ?: "-",
+            jInt(o, "avg_hr")?.toString() ?: "-",
+            jInt(o, "max_hr")?.toString() ?: "-",
         ))
     }
 }
