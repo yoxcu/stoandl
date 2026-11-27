@@ -171,6 +171,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.Locale
+import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -3650,12 +3651,16 @@ private class StoandlControlImpl(
 
     override fun BatteryWatchfaces(watch: String, sinceEpoch: Long): String {
         val hb = heartbeatStoreRef.get() ?: return "notready:battery capture disabled"
-        val (_, serial) = resolveWatch(watch)
-        if (serial == null || !hb.hasData(serial)) return "ok:"
+        val (name, serial) = resolveWatch(watch)
+        // Only a connected watch resolves: say so, rather than an empty ok: that reads as old firmware.
+        serial ?: return "unknown:${name.ifBlank { watch.ifBlank { "watch" } }}"
+        if (!hb.hasData(serial)) return "ok:"
         val body = hb.watchfaces(serial, sinceEpoch).joinToString("\n") {
             // The name is watch-authored: tabs/newlines would corrupt the record framing.
-            val name = it.name?.replace('\t', ' ')?.replace('\n', ' ') ?: ""
-            "${it.uuid}\t$name\t${String.format(Locale.ROOT, "%.1f", it.hours)}\t" +
+            val face = it.name?.replace('\t', ' ')?.replace('\n', ' ') ?: ""
+            // Rounded down, so a face marked few (under six hours) never reads 6.0.
+            val hours = floor(it.hours * 10) / 10
+            "${it.uuid}\t$face\t${String.format(Locale.ROOT, "%.1f", hours)}\t" +
                 "${String.format(Locale.ROOT, "%.2f", it.dropPerHour)}\t${it.lastSeen}\t" +
                 "${if (it.few) 1 else 0}\t${if (it.current) 1 else 0}"
         }

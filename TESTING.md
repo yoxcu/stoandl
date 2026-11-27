@@ -2885,7 +2885,7 @@ rates), `HeartbeatLayoutTest` (the strings at each layout's offsets). Raw string
 | 5.87c | App hours left out | While on face B, run a workout or another app in front for most of an hour; re-run 5.87b after the next heartbeat | B's hours don't grow by that hour (its `watchface_time_ms` is well under 80 % of the hour: check with `heartbeat --all`). |
 | 5.87d | Few hours | Switch to a face C for 2–3 hours, then `faces --since 1d` | C's row has `few hours`; in the GUI it is dimmed with "few hours". |
 | 5.87e | GUI card | GUI → Watch → Battery insights, 7 days | A **Watchfaces** card below "What drew power": each face with its menu icon (a generic glyph for a face without one), its name, "1.4 %/h over 37 h", a bar scaled to the worst face, `now` on the current face, and the footer about other use counting too. Switching to 24 h re-reads it. |
-| 5.87f | Older firmware | A watch on fw ≤ 4.38 (or its stored records) | `faces` says "No watchface hours yet …"; the card shows its placeholder. |
+| 5.87f | Older firmware | A watch on fw ≤ 4.38 (or its stored records) | `faces` says "No watchface hours yet …"; the card shows its placeholder. With the watch disconnected instead, `faces` says "…: no watch connected …" and the card "No watch connected"; with `battery.heartbeat` off (and `battery.history` on) the card says "Battery capture is off" and offers to turn it on. |
 | 5.87g | fw ≥ 4.45 | Repeat 5.87a–b on fw 4.45/4.46 or later (575/569 B records) | Same results: the strings are read behind the two removed metrics. |
 
 ## 5.88 Notification history groups, the notification on screen  ⚠️ UNVERIFIED (needs the Time 2 on fw ≥ 4.39, then ≥ 4.40, and a Matrix account with a group room)

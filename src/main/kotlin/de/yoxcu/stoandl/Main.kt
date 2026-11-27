@@ -1733,6 +1733,7 @@ private fun batteryFaces(args: List<String>) {
                 println("Measured hourly drain while each face was on the wrist: an estimate, since other use")
                 println("in those hours (backlight, notifications, heart rate) counts for the face too.")
             }
+            "unknown" -> println("$body: no watch connected (watchface drain is for a connected watch)")
             else -> handleStatusResponse(resp)
         }
     }
