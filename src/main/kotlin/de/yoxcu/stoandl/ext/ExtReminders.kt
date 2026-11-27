@@ -10,6 +10,7 @@ import io.rebble.libpebblecommon.database.entity.buildTimelineReminder
 import io.rebble.libpebblecommon.packets.blobdb.TimelineActionType
 import io.rebble.libpebblecommon.packets.blobdb.TimelineIcon
 import io.rebble.libpebblecommon.packets.blobdb.TimelineItemLayout
+import kotlinx.serialization.json.JsonObject
 import java.security.MessageDigest
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -39,9 +40,18 @@ internal fun extReminderAt(raw: String?, now: Instant): Result<Instant> {
     return Result.success(at)
 }
 
-/** One extension's reminder [title] at [at]: the same three give the same pin, so a repeat replaces it. */
+/** One extension's reminder [title] at [at]'s minute: the same three give the same pin, so a repeat replaces
+ *  it, also a timer asked for again seconds later (its `at` is now + the duration, seconds and all). */
 internal fun extReminderUuid(extension: String, title: String, at: Instant): Uuid =
-    nameUuid("stoandl-ext-reminder:$extension\u0000$title\u0000${at.toEpochMilliseconds()}")
+    nameUuid("stoandl-ext-reminder:$extension\u0000$title\u0000${at.toEpochMilliseconds() / 60_000 * 60_000}")
+
+/** An `addReminder {title, at, note?}` request's reminder, or the failure whose message the extension gets. */
+internal fun extReminderRequest(extension: String, params: JsonObject?, now: Instant): Result<ExtReminder> {
+    val title = params?.str("title")?.trim().orEmpty()
+    if (title.isEmpty()) return Result.failure(IllegalArgumentException("missing title"))
+    val at = extReminderAt(params?.str("at"), now).getOrElse { return Result.failure(it) }
+    return Result.success(extReminder(extension, title, at, params?.str("note")))
+}
 
 /**
  * The pin and reminder for [extension]'s `addReminder`. Both sit under the watch's Reminders data source,

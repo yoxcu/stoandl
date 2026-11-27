@@ -418,7 +418,9 @@ The same reads and actions as the CLI's `stoandl plugins read|invoke` and the GU
 `PluginInvoke`), made as the host: an installed extension is trusted like them, so the permission checks a
 watchapp faces don't apply, and **asking the user before an action is the extension's job** (the assistant
 shows a Do it / Cancel card on the wrist and invokes nothing without Do it). They inherit `plugins.enabled`:
-off, every call is the error `off`. A read waits up to 15 s for the plugin's first data; the log names the
+off, every call is the error `off`. A read waits up to 15 s for the plugin's first data, an action up to 20 s
+(then `{"ok":false,"code":"TIMEOUT"}`: it may still finish, so wait a little longer than that and don't call
+it as failed); the log names the
 caller (`PluginRead weather/location from Weather (for extension assistant)`), and an action is logged by
 name with only its argument names. Answered asynchronously. Go helpers: `Ext.ListPlugins(cb)`,
 `Ext.ReadPlugin(category, item, plugin, properties, cb)`, `Ext.InvokePlugin(plugin, action, args, cb)`;
@@ -439,7 +441,8 @@ A timeline pin at `at` with a reminder at the same moment (`ext/ExtReminders.kt`
 timeline like the weather pins: the watch buzzes then, and the pin stays in the timeline. Both sit under the
 watch's Reminders data source, so the timeline names them "Reminders" and the popup offers Dismiss (no
 Snooze, as for the watch's own reminders). The uuid comes from the extension's name, the title and the
-moment, so the same reminder sent again replaces itself. A local time without an offset is refused, since the
+moment's minute, so the same reminder sent again replaces itself, as does a timer asked for again seconds later
+(it buzzes at the later moment). A local time without an offset is refused, since the
 extension and the daemon need not share a zone; a timer is `at` = now + its duration. Nothing is written
 anywhere but the watch (no calendar, no to-do list: for that, `addTodo`). Go helper: `Ext.AddReminder(title,
 at, note, cb)`; Python: `ext.add_reminder(title, at, note, on_result)`.

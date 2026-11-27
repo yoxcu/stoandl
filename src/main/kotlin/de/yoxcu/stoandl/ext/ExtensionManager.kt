@@ -947,25 +947,21 @@ private class ExtensionProcess(
     /** `listPlugins` / `readPlugin` / `invokePlugin` ([pluginCallAnswer]): the plugins as the host reaches them.
      *  The host trusts an installed extension, so asking the user before an action is the extension's job. */
     private suspend fun handlePluginCall(id: JsonElement?, method: String, params: JsonObject?) {
-        val access = pluginAccess ?: run { replyError(id, "off"); return }
-        when (val a = withContext(Dispatchers.IO) { pluginCallAnswer(method, params, access, def.name) }) {
+        when (val a = withContext(Dispatchers.IO) { pluginCallAnswer(method, params, pluginAccess, def.name) }) {
             is ExtAnswer.Result -> reply(id) { a.value.forEach { (k, v) -> put(k, v) } }
             is ExtAnswer.Error -> replyError(id, a.message)
         }
     }
 
     /** `addReminder {title, at, note?}` → `{itemId}`: a timeline pin with a reminder at `at` (an ISO-8601
-     *  instant with an offset), the same pin again for the same title and moment ([extReminder]). */
+     *  instant with an offset), the same pin again for the same title and minute ([extReminderRequest]). */
     private suspend fun handleAddReminder(id: JsonElement?, params: JsonObject?) {
-        val title = params?.str("title")?.trim().orEmpty()
-        if (title.isEmpty()) { replyError(id, "addReminder: missing title"); return }
-        val at = extReminderAt(params?.str("at"), Clock.System.now())
+        val r = extReminderRequest(def.name, params, Clock.System.now())
             .getOrElse { replyError(id, "addReminder: ${it.message}"); return }
         val lp = libPebbleRef.get() ?: run { replyError(id, "addReminder: libpebble3 not started"); return }
-        val r = extReminder(def.name, title, at, params?.str("note"))
         lp.insertOrReplace(r.pin)
         lp.insertOrReplace(r.reminder)
-        log.info { "[$tag] reminder at $at (${r.pin.itemId})" }
+        log.info { "[$tag] reminder at ${r.pin.content.timestamp.instant} (${r.pin.itemId})" }
         reply(id) { put("itemId", r.pin.itemId.toString()) }
     }
 

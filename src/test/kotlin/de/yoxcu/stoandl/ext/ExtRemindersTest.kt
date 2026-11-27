@@ -3,6 +3,8 @@
 package de.yoxcu.stoandl.ext
 
 import io.rebble.libpebblecommon.SystemAppIDs.REMINDERS_APP_UUID
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -37,6 +39,21 @@ class ExtRemindersTest {
         assertNotEquals(a.pin.itemId, extReminder("assistant", "Call Alice", at, null).pin.itemId)
         assertNotEquals(a.pin.itemId, extReminder("assistant", "Take the tea out", at + 1.minutes, null).pin.itemId)
         assertNotEquals(a.pin.itemId, extReminder("other", "Take the tea out", at, null).pin.itemId)
+        // A timer asked for again seconds later: its moment has other seconds, the same minute.
+        val again = extReminder("assistant", "Take the tea out", at + 30.seconds, null)
+        assertEquals(a.pin.itemId, again.pin.itemId)
+        assertEquals(at + 30.seconds, again.reminder.content.timestamp.instant)
+    }
+
+    @Test
+    fun `a request without a title or a usable at is refused`() {
+        fun req(json: String) = extReminderRequest("assistant", Json.parseToJsonElement(json).jsonObject, now)
+        val r = req("""{"title":" Tea ","at":"2026-11-27T13:10:00Z","note":"green"}""").getOrThrow()
+        assertEquals(extReminder("assistant", "Tea", now + 10.minutes, null).pin.itemId, r.pin.itemId)
+        assertEquals(now + 10.minutes, r.reminder.content.timestamp.instant)
+        assertEquals("missing title", req("""{"at":"2026-11-27T13:10:00Z"}""").exceptionOrNull()!!.message)
+        assertEquals("missing title", extReminderRequest("assistant", null, now).exceptionOrNull()!!.message)
+        assertEquals("missing at", req("""{"title":"Tea"}""").exceptionOrNull()!!.message)
     }
 
     @Test

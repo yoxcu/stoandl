@@ -9,12 +9,17 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
+import kotlin.time.Duration.Companion.seconds
 
 /** The answer to an extension's request: its result object, or the error message. */
 internal sealed interface ExtAnswer {
     data class Result(val value: JsonObject) : ExtAnswer
     data class Error(val message: String) : ExtAnswer
 }
+
+/** How long an extension's action may run before it is answered `TIMEOUT`: a .pbw plugin's own request
+ *  limit, so the extension knows how long to wait (the assistant waits 25 s). The action may still finish. */
+internal val EXT_INVOKE_TIMEOUT = 20.seconds
 
 /** The plugin requests an extension may make (answered by [pluginCallAnswer]). */
 internal val PLUGIN_CALLS = setOf("listPlugins", "readPlugin", "invokePlugin")
@@ -29,10 +34,12 @@ internal val PLUGIN_CALLS = setOf("listPlugins", "readPlugin", "invokePlugin")
  *   validUntilMs?, instances)
  * - `invokePlugin {plugin, action, args?}` → `{ok: true, text}` or `{ok: false, code, message}`
  *
- * Other answers are errors: `off`, `notfound: …`, `notready: …`, `error: …`. Each call blocks (up to the
- * read timeout), so it runs off the extension's reader.
+ * Other answers are errors: `off` (also with no [access]: a daemon without plugins), `notfound: …`,
+ * `notready: …`, `error: …`. Each call blocks (a read up to its 15 s, an action up to [EXT_INVOKE_TIMEOUT]),
+ * so it runs off the extension's reader.
  */
-internal fun pluginCallAnswer(method: String, params: JsonObject?, access: HostPluginAccess, extension: String): ExtAnswer {
+internal fun pluginCallAnswer(method: String, params: JsonObject?, access: HostPluginAccess?, extension: String): ExtAnswer {
+    if (access == null) return ExtAnswer.Error("off")
     val forWhom = "extension $extension"
     return when (method) {
         "listPlugins" -> answerOf(access.catalog()) { body ->
@@ -60,7 +67,7 @@ internal fun pluginCallAnswer(method: String, params: JsonObject?, access: HostP
                 is JsonObject -> a.toString()
                 else -> return ExtAnswer.Error("invokePlugin: args must be an object")
             }
-            val result = access.invoke(plugin, action, args, forWhom)
+            val result = access.invoke(plugin, action, args, forWhom, EXT_INVOKE_TIMEOUT)
             if (result.startsWith("failed:")) {
                 val body = result.removePrefix("failed:")
                 ExtAnswer.Result(buildJsonObject {

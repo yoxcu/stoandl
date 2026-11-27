@@ -31,6 +31,7 @@ import io.rebble.libpebblecommon.plugin.SourceEnvelope
 import io.rebble.libpebblecommon.plugin.SourceUpdate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -61,7 +62,9 @@ interface HostPluginAccess {
     fun catalog(): String
     fun read(category: String, item: String, preferredPlugin: String?, properties: List<String>? = null,
              forWhom: String = "the CLI/GUI"): String
-    fun invoke(pluginUuid: String, action: String, argsJson: String, forWhom: String = "the CLI/GUI"): String
+    /** [timeout] null leaves it to the plugin (a .pbw plugin's request gives up after 20 s on its own). */
+    fun invoke(pluginUuid: String, action: String, argsJson: String, forWhom: String = "the CLI/GUI",
+               timeout: Duration? = null): String
 }
 
 /** Implemented by the plugins extensions serve, so the list can tell them apart. */
@@ -167,9 +170,9 @@ internal class PluginControl(
         }
     }
 
-    /** Invoke [action] of [pluginUuid] with [argsJson]: `ok:<text>`, `failed:<code> <message>`, `off:`,
-     *  `notfound:` or `error:`. Blocks. */
-    override fun invoke(pluginUuid: String, action: String, argsJson: String, forWhom: String): String = runBlocking {
+    /** Invoke [action] of [pluginUuid] with [argsJson]: `ok:<text>`, `failed:<code> <message>` (`failed:TIMEOUT …`
+     *  past [timeout]), `off:`, `notfound:` or `error:`. Blocks. */
+    override fun invoke(pluginUuid: String, action: String, argsJson: String, forWhom: String, timeout: Duration?): String = runBlocking {
         val lp = libPebble() ?: return@runBlocking "notready:no watch daemon state yet"
         if (!enabled()) return@runBlocking "off:plugins are off (plugins.enabled)"
         val all = lp.getAllPlugins()
@@ -183,7 +186,7 @@ internal class PluginControl(
             return@runBlocking "error:arguments are not a JSON object: ${e.message}"
         }
         log.info { "PluginInvoke ${plugin.name}.$action (for $forWhom)" }
-        val r: ActionResult = lp.invoke(PluginCaller.Host(), plugin, action, args)
+        val r: ActionResult = lp.invoke(PluginCaller.Host(), plugin, action, args, timeout)
         if (r.ok) "ok:${r.text.orEmpty().clean()}" else "failed:${r.code.orEmpty()} ${r.message.orEmpty()}".clean()
     }
 
