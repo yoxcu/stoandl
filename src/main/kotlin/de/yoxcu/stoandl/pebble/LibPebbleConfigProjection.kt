@@ -23,8 +23,7 @@ import kotlin.time.Duration.Companion.minutes
  *   prefetch, so it stays at its default.
  *
  * Left at libpebble3's defaults on purpose: `pkjsRequestsThroughApp` (read by Android's WebView runner
- * only; stoandl's PKJS requests always go through its own client), `notificationWindowState` (off: the watch
- * reports no displayed notification, see WatchActionRouter) and `answerCallsFromWatchOnSpeaker` (read by
+ * only; stoandl's PKJS requests always go through its own client) and `answerCallsFromWatchOnSpeaker` (read by
  * Android's call service only; `call.answer_on_speaker` is stoandl's own, applied by CallSpeaker, so the key
  * has one owner).
  *
@@ -32,7 +31,9 @@ import kotlin.time.Duration.Companion.minutes
  * libpebble3 drops a notification stoandl marked silent (this device in Do Not Disturb) and asks the call
  * filter (`call.dnd_allow`) before ringing; newer watches follow their Respect Phone Do Not Disturb pref
  * instead, into which libpebble3 copies this key once on a fresh install (RespectDoNotDisturbMigrator).
- * The notification catch-up window (`notification.catch_up_minutes`; libpebble3's
+ * `notificationWindowState` (`notification.window_state`): the SupportsNotificationWindowState capability
+ * offered in the next connection's handshake, after which the watch reports the notification on screen
+ * (WatchActionRouter). The notification catch-up window (`notification.catch_up_minutes`; libpebble3's
  * NotificationCatchUp), the calendar knobs PhoneCalendarSyncer reads live (`calendar.reminders`,
  * `calendar.show_declined`, `calendar.reminder_vibe`), plugins with their permission policy
  * (`plugins.*`; `enablePlugins` is the master switch PluginRegistry, LockerPluginLoader and AppPermissions
@@ -56,6 +57,7 @@ fun libPebbleConfigOf(cfg: StoandlConfig): LibPebbleConfig = LibPebbleConfig(
         askLegacyAppsForPermissions = cfg.pluginsAskLegacyApps,
         orderWatchfacesByLastUsed = cfg.appsOrderFacesByLastUsed,
         musicSeekWhenAvailable = cfg.musicSeekWhenAvailable,
+        notificationWindowState = cfg.notificationWindowState,
     ),
     notificationConfig = NotificationConfig(
         missedNotificationCatchUpMs = cfg.notificationCatchUpMinutes.minutes.inWholeMilliseconds,

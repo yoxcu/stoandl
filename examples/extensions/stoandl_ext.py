@@ -45,6 +45,8 @@ class Extension:
         self.on_action = None         # (item_id, action)   -> a named action was chosen
         self.on_reply = None          # (item_id, text)     -> a (canned/dictated) reply was sent
         self.on_dismiss = None        # (item_id)           -> the notification was dismissed
+        self.on_displayed = None      # (item_id)           -> the watch opened it in its window (the host's
+                                      #                        notification.window_state, PebbleOS 4.40+)
         self.on_app_message = None    # (uuid, txn, data)   -> a watchapp sent an AppMessage; data is
                                       #                        {int_key: value} (already untagged)
 
@@ -62,7 +64,7 @@ class Extension:
     def notify(self, title, body="", app_name=None, subtitle=None, actions=None,
                canned_replies=None, allow_voice=False, ext_token=None,
                icon=None, color=None, vibe=None, on_item=None, replace_id=None,
-               urgent=False):
+               urgent=False, sender=None):
         """Push a notification to the watch.
 
         actions: list of (action_id, label) tuples — each becomes a menu item; the chosen one comes
@@ -76,6 +78,8 @@ class Extension:
                  it for a persistent/standing notification like find-my-phone.
         urgent: sent even while the host's notification.only_when_locked holds notifications back
                  (e.g. an answer to something the user just asked from the wrist).
+        sender: what the watch's notification history groups by (PebbleOS 4.39+), typically the
+                 conversation (a group chat's name); None groups by title.
         """
         rid = next(self._ids)
         params = {"title": title, "body": body}
@@ -85,6 +89,8 @@ class Extension:
             params["appName"] = app_name
         if subtitle:
             params["subtitle"] = subtitle
+        if sender:
+            params["sender"] = sender
         if ext_token:
             params["extToken"] = ext_token
         if icon:
@@ -174,6 +180,26 @@ class Extension:
         self._want_err.add(rid)
         self._send({"jsonrpc": "2.0", "id": rid, "method": "addTodo", "params": params})
 
+    def reply_to_displayed(self, text, at=None, on_result=None):
+        """Reply text to the notification the watch showed at `at` (a datetime with a zone, default now),
+        whichever source it came from, as a wrist reply would. on_result(result, title, err) gets "sent"
+        (title: that notification's title), "none" (nothing on screen then, or the host's
+        notification.window_state is off), "not_replyable", "failed" or "unsupported", or err."""
+        def done(res):
+            if not on_result:
+                return
+            if "error" in res:
+                on_result("", "", (res["error"] or {}).get("message", "replyToDisplayed failed"))
+            else:
+                on_result(res.get("result", ""), res.get("title", ""), "")
+        params = {"text": text}
+        if at is not None:
+            params["at"] = at.isoformat()
+        rid = next(self._ids)
+        self._pending[rid] = done
+        self._want_err.add(rid)
+        self._send({"jsonrpc": "2.0", "id": rid, "method": "replyToDisplayed", "params": params})
+
     def install_pbw(self, path, on_result=None):
         """Sideload a .pbw onto the watch. on_result(bool) receives success."""
         self._request("installPbw", {"path": path},
@@ -222,6 +248,10 @@ class Extension:
                 p = msg.get("params", {})
                 if self.on_dismiss:
                     self.on_dismiss(p.get("itemId"))
+            elif method == "onDisplayed":
+                p = msg.get("params", {})
+                if self.on_displayed:
+                    self.on_displayed(p.get("itemId"))
             elif method == "onAppMessage":
                 p = msg.get("params", {})
                 if self.on_app_message:

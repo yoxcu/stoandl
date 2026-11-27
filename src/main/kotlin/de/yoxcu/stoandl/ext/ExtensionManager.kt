@@ -21,6 +21,7 @@ import de.yoxcu.stoandl.util.watchesNow
 import de.yoxcu.stoandl.voice.tts.Synthesis
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.rebble.libpebblecommon.connection.ConnectedPebbleDevice
+import io.rebble.libpebblecommon.connection.DisplayedNotificationReplyResult
 import io.rebble.libpebblecommon.connection.LibPebble
 import io.rebble.libpebblecommon.database.entity.QuickLaunchActionSupport
 import io.rebble.libpebblecommon.disk.pbw.PbwApp
@@ -68,6 +69,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 private val log = KotlinLogging.logger {}
@@ -833,6 +836,8 @@ private class ExtensionProcess(
             // Off the read loop: a transcription or a synthesis takes seconds.
             method == "transcribe" -> scope.launch { handleTranscribe(id, params) }
             method == "addTodo" -> scope.launch { handleAddTodo(id, params) }
+            // Off the read loop: the owner's reply may be another extension's queue or a D-Bus call.
+            method == "replyToDisplayed" -> scope.launch { handleReplyToDisplayed(id, params) }
             method == "synthesize" -> {
                 val before = synthesizing
                 val answered = AtomicBoolean(false)
@@ -912,38 +917,24 @@ private class ExtensionProcess(
 
     private suspend fun handleNotify(id: JsonElement?, params: JsonObject?) {
         if (params == null) { replyError(id, "missing params"); return }
-        val extToken = params.str("extToken")
-        val actions = params["actions"]?.jsonArray?.mapNotNull { e ->
-            val o = e.jsonObject
-            val aid = o.str("id"); val label = o.str("label")
-            if (aid != null && label != null) NotifAction(aid, label) else null
-        } ?: emptyList()
-        val reply = params["reply"]?.jsonObject?.let { r ->
-            val canned = r["cannedReplies"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull } ?: emptyList()
-            // An empty list falls back to notification.canned_replies (in WatchNotifier). "allowVoice" is
-            // no longer read: the firmware offers Voice on any watch with a microphone regardless.
-            ReplySpec(canned, r.str("label") ?: "Reply")
-        }
-        val requestedId = params.str("itemId")?.let { runCatching { Uuid.parse(it) }.getOrNull() }
-        val req = NotifRequest(
-            appName = params.str("appName") ?: def.name,
-            title = params.str("title") ?: "",
-            body = params.str("body") ?: "",
-            subtitle = params.str("subtitle"),
-            actions = actions,
-            reply = reply,
-            iconCode = params.str("iconCode"),
-            colorName = params.str("color"),
-            vibeName = params.str("vibe"),
-            itemId = requestedId,
-            // A picture: a data: URI (base64), a file: URI or an absolute path.
-            image = params.str("image")?.let(ImageSource::parse),
-            // Sent even while notification.only_when_locked holds the rest back (an answer the user just
-            // asked for from the wrist).
-            urgent = params["urgent"]?.jsonPrimitive?.booleanOrNull == true,
-        )
-        val itemId = watchNotifier.push(req, def.name, extToken)
+        val itemId = watchNotifier.push(notifRequestOf(params, def.name), def.name, params.str("extToken"))
         if (id != null) reply(id) { put("itemId", itemId?.toString()) }
+    }
+
+    /** `replyToDisplayed {text, at?}` → `{result, title?}`: a reply to the notification the watch showed at
+     *  `at` (an ISO-8601 instant, default now), through its owner as a wrist reply. Needs
+     *  `notification.window_state`; without it nothing is ever on screen (`none`). */
+    private suspend fun handleReplyToDisplayed(id: JsonElement?, params: JsonObject?) {
+        val text = params?.str("text")?.takeIf { it.isNotBlank() } ?: run { replyError(id, "replyToDisplayed: missing text"); return }
+        val at = params?.str("at")?.let { a ->
+            runCatching { Instant.parse(a) }.getOrNull() ?: run { replyError(id, "replyToDisplayed: at '$a' is not an ISO-8601 instant"); return }
+        } ?: Clock.System.now()
+        val lp = libPebbleRef.get() ?: run { replyError(id, "replyToDisplayed: libpebble3 not started"); return }
+        val result = lp.replyToDisplayedNotification(text, at)
+        reply(id) {
+            put("result", replyToDisplayedResult(result))
+            (result as? DisplayedNotificationReplyResult.Sent)?.title?.let { put("title", it) }
+        }
     }
 
     /** `transcribe {path, language?}` → `{text}`, or an error `off` / `unavailable: …` / the failure. The
@@ -1158,6 +1149,50 @@ private suspend fun ensureSideloaded(lp: LibPebble, pbw: File): Boolean {
     return lp.sideloadApp(pbwPath)
 }
 
+/** The [NotifRequest] for an extension's `notify` [params]; [defaultApp] (the extension's name) is the app
+ *  name when it sends none. */
+internal fun notifRequestOf(params: JsonObject, defaultApp: String): NotifRequest {
+    val actions = params["actions"]?.jsonArray?.mapNotNull { e ->
+        val o = e.jsonObject
+        val aid = o.str("id"); val label = o.str("label")
+        if (aid != null && label != null) NotifAction(aid, label) else null
+    } ?: emptyList()
+    val reply = params["reply"]?.jsonObject?.let { r ->
+        val canned = r["cannedReplies"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull } ?: emptyList()
+        // An empty list falls back to notification.canned_replies (in WatchNotifier). "allowVoice" is
+        // no longer read: the firmware offers Voice on any watch with a microphone regardless.
+        ReplySpec(canned, r.str("label") ?: "Reply")
+    }
+    return NotifRequest(
+        appName = params.str("appName") ?: defaultApp,
+        title = params.str("title") ?: "",
+        body = params.str("body") ?: "",
+        subtitle = params.str("subtitle"),
+        actions = actions,
+        reply = reply,
+        iconCode = params.str("iconCode"),
+        colorName = params.str("color"),
+        vibeName = params.str("vibe"),
+        itemId = params.str("itemId")?.let { runCatching { Uuid.parse(it) }.getOrNull() },
+        // A picture: a data: URI (base64), a file: URI or an absolute path.
+        image = params.str("image")?.let(ImageSource::parse),
+        // Sent even while notification.only_when_locked holds the rest back (an answer the user just
+        // asked for from the wrist).
+        urgent = params["urgent"]?.jsonPrimitive?.booleanOrNull == true,
+        // What the watch's history groups by (PebbleOS 4.39+), typically the conversation.
+        sender = params.str("sender"),
+    )
+}
+
+/** The `result` word of a `replyToDisplayed` answer. */
+internal fun replyToDisplayedResult(r: DisplayedNotificationReplyResult): String = when (r) {
+    is DisplayedNotificationReplyResult.Sent -> "sent"
+    DisplayedNotificationReplyResult.NoNotificationDisplayed -> "none"
+    DisplayedNotificationReplyResult.NotReplyable -> "not_replyable"
+    DisplayedNotificationReplyResult.Failed -> "failed"
+    DisplayedNotificationReplyResult.Unsupported -> "unsupported"
+}
+
 /** [NotifOwner] for an extension: forwards the user's wrist action/reply/dismiss as a JSON-RPC
  *  notification to the child (enqueued — never blocks libpebble3's action flow). The correlation token
  *  comes from the route (router), so the extension then acts via its own service account. */
@@ -1175,6 +1210,9 @@ private class ExtensionOwner(
 
     override suspend fun onDismiss(itemId: Uuid, token: String?) =
         notify("onDismiss", itemId, token) {}
+
+    override suspend fun onDisplayed(itemId: Uuid, token: String?) =
+        notify("onDisplayed", itemId, token) {}
 
     private inline fun notify(
         method: String,

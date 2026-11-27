@@ -2870,3 +2870,27 @@ rates), `HeartbeatLayoutTest` (the strings at each layout's offsets). Raw string
 | 5.87e | GUI card | GUI → Watch → Battery insights, 7 days | A **Watchfaces** card below "What drew power": each face with its menu icon (a generic glyph for a face without one), its name, "1.4 %/h over 37 h", a bar scaled to the worst face, `now` on the current face, and the footer about other use counting too. Switching to 24 h re-reads it. |
 | 5.87f | Older firmware | A watch on fw ≤ 4.38 (or its stored records) | `faces` says "No watchface hours yet …"; the card shows its placeholder. |
 | 5.87g | fw ≥ 4.45 | Repeat 5.87a–b on fw 4.45/4.46 or later (575/569 B records) | Same results: the strings are read behind the two removed metrics. |
+
+## 5.88 Notification history groups, the notification on screen  ⚠️ UNVERIFIED (needs the Time 2 on fw ≥ 4.39, then ≥ 4.40, and a Matrix account with a group room)
+
+An extension's `notify` carries an optional `sender` (the Sender attribute, cut to 64 bytes), which the
+watch's notification history groups by; the Matrix extension sends a group room's name, nothing for a DM.
+`notification.window_state` projects libpebble3's `notificationWindowState`, so the next connection's
+handshake offers `SupportsNotificationWindowState`; the watch then reports the notification its window shows
+(`WatchActionRouter.onDisplayedItem`, DEBUG `Watch displaying notification <id> (owner <owner>)`), the
+item's owner gets `onDisplayed`, and an extension's `replyToDisplayed` replies to the one on screen.
+Off-device: `SenderAttributeTest`, `DisplayedItemTest`, `LibPebbleConfigProjectionTest`,
+`ServiceForConfigKeyTest`, Matrix `client_test.go`.
+
+| # | Test | Steps | Expected |
+|---|------|-------|----------|
+| 5.88a | Room groups | Time 2 on fw ≥ 4.39, Matrix extension running. Two people post in one group room, then one of them in a DM; open the watch's Notifications app | The two room messages sit in one group labelled with the room's name (each card still shows its sender as the title, the room as the subtitle); the DM is its own group under the person. |
+| 5.88b | Older firmware | The same on a watch below 4.39 (or the Time Steel) | Nothing changes from before: the cards look the same and nothing fails (the attribute is ignored). |
+| 5.88c | Window state off | Time 2 on fw ≥ 4.40, `notification.window_state` off (the default), `STOANDL_LOG=DEBUG`; open a notification on the watch | No `Watch displaying notification` line from stoandl; an extension gets no `onDisplayed`. |
+| 5.88d | Window state on | `stoandl daemon set notification.window_state true` (or the GUI row *Tell stoandl what's on screen* under Settings → Notifications → On the watch), then `stoandl watch disconnect` / `connect`. `notify-send A one`, open it on the watch, scroll to an older notification, close the window | DEBUG `Watch displaying notification <id> (owner desktop)` when it opens, a new line with the other id on scrolling, `Watch displaying notification null` on close. Before the reconnect nothing is reported (the capability is sent in the handshake). |
+| 5.88e | onDisplayed | A test extension (Python helper, `ext.on_displayed = lambda i: ext.log("shown " + i)`) sends a notification; open it on the watch, then open a desktop notification | `[<ext>] shown <itemId>` in the log for its own item only, nothing for the desktop one. |
+| 5.88f | replyToDisplayed | The test extension calls `reply_to_displayed("On my way", on_result=…)` while the Matrix notification of 5.88a is on screen; then again with the window closed; then while a notification without Reply (a `notify-send` one on GNOME) is open | First: `sent` with the sender's name as title, and the reply appears in the Matrix room as a reply to that message. Window closed: `none`. No Reply action: `not_replyable`. |
+| 5.88g | `at` in the past | Open notification X, close it, wait 10 s, call `reply_to_displayed("x", at=<a time while X was open>)` | `sent`, title X: the history covers the moment asked. |
+| 5.88h | Matrix read on view | Matrix extension settings (GUI form or `stoandl ext config matrix mark_read_on_view true`), window state on as in 5.88d. Someone posts in a room; open it on the watch | NeoChat shows the message read by you within a few seconds; the notification stays open and on the watch (the receipt's echo doesn't clear it). Reading another message of that room in NeoChat still clears the room's notifications off the watch. With the option off, opening sends nothing. |
+| 5.88i | Matrix settings form | GUI → Apps → Extensions → matrix → Settings | A form with the homeserver, user ID, password/token/recovery key as password fields, Notify on, quick replies, the mark-read options, previews, voice notes as text, key backup and log level, showing the current values; saving one keeps the rest of the `config` file (the `*_file` lines too) and restarts the extension. |
+

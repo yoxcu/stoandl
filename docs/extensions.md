@@ -188,6 +188,7 @@ friction without real security, so it was dropped — `extensions.enabled` is th
   "extToken":"room!abc:42",          // child's own correlation tag, echoed back verbatim
   "appName":"Matrix",                // THE policy key — feeds the per-app mute/style store
   "title":"Alice","body":"dinner?","subtitle":"#weekend",
+  "sender":"#weekend",               // optional: what the watch's history groups by (PebbleOS 4.39+)
   "iconCode":"NotificationGeneric","color":"Red","vibe":"double",  // optional; per-app override wins
   "actions":[{"id":"archive","label":"Archive"}],
   "reply":{"cannedReplies":["OK","On my way","Later"],"label":"Reply"},
@@ -214,6 +215,11 @@ follows `notification.app_name` (or the app's own override, `stoandl notif style
 default a small line under the title, in the subtitle slot only when the extension sends no subtitle,
 and never when it would repeat the title or the subtitle.
 
+`sender` (optional) is what the watch's notification history groups by (PebbleOS 4.39+; older firmware
+ignores it), typically the conversation: a group chat's name, so its members' messages share one group
+labelled with it. Without it the title groups, so a direct chat groups under the person. It isn't drawn on
+the card, and it is cut to 64 bytes. The Matrix extension sends a group room's name and nothing for a DM.
+
 `reply.cannedReplies` may be empty: the host then uses `notification.canned_replies`. The list is cut
 after the last whole item that fits the firmware's 512 bytes. `reply.label` (optional, default `Reply`)
 is the action's title on the watch. The older `allowVoice` field is accepted and ignored: the watch
@@ -225,6 +231,7 @@ Callbacks (host→ext notifications, dispatched **async** — never blocking the
 {"method":"onAction", "params":{"extToken":"room!abc:42","itemId":"e3b0…","action":"archive"}}
 {"method":"onReply",  "params":{"extToken":"room!abc:42","itemId":"e3b0…","text":"On my way"}}
 {"method":"onDismiss","params":{"extToken":"room!abc:42","itemId":"e3b0…"}}
+{"method":"onDisplayed","params":{"extToken":"room!abc:42","itemId":"e3b0…"}}   // see below
 ```
 
 `closeNotification {itemId}` lets a child proactively clear a notif (message read elsewhere). The watch marks
@@ -240,6 +247,34 @@ that folds follow-ups into one item must send what comes after a dismiss under a
 While this device is in Do Not Disturb, an extension's notification is marked silent like a desktop one (unless
 `urgent`): the watch's Respect Phone Do Not Disturb delivers it quietly, `notification.respect_dnd` drops it on
 older watches.
+
+### onDisplayed and replyToDisplayed
+
+With `notification.window_state` on and PebbleOS 4.40 or later, the watch reports which notification its
+window shows (the popup, or one opened from its Notifications app), from the next connection on. An extension
+then gets `onDisplayed {extToken, itemId}` when the user opens one of **its own** notifications: the user is
+reading it, so a messaging extension can mark the message read (the Matrix extension's `mark_read_on_view`,
+off by default: a read receipt is new information leaving the device). It is a notification, fire-and-forget;
+opening the same item again sends it again. Nothing is sent for another source's notification.
+
+```jsonc
+// ext -> host (request); at is optional (an ISO-8601 instant with Z or an offset, default now)
+{"jsonrpc":"2.0","id":61,"method":"replyToDisplayed","params":{"text":"On my way","at":"2026-11-27T09:14:05Z"}}
+// host -> ext
+{"jsonrpc":"2.0","id":61,"result":{"result":"sent","title":"Alice"}}   // the notification's title
+{"jsonrpc":"2.0","id":61,"result":{"result":"none"}}           // nothing on screen then (or window_state off)
+{"jsonrpc":"2.0","id":61,"result":{"result":"not_replyable"}}  // it has no Reply action
+{"jsonrpc":"2.0","id":61,"result":{"result":"failed"}}         // its owner couldn't take the reply
+{"jsonrpc":"2.0","id":61,"error":{"message":"replyToDisplayed: missing text"}}
+```
+
+`replyToDisplayed` replies to the notification the watch showed at `at`, whatever its source (a desktop
+notification, another extension's), through its owner as a wrist Reply would (`onReply` for an extension's).
+The daemon keeps the last 16 reports, so `at` can lie a little in the past: an app that opens over a
+notification passes the time it opened, and the reply goes to what was on screen just before. Echo `title`
+back to the user, so a reply that went somewhere unexpected shows. libpebble3's
+`LibPebble.replyToDisplayedNotification` takes the same path. Go helpers: `Ext.OnDisplayed(itemID)`,
+`Ext.ReplyToDisplayed(text, at, cb)`; Python: `ext.on_displayed`, `ext.reply_to_displayed(text, at, on_result)`.
 
 ### AppMessage / watchapp companion
 
@@ -595,7 +630,7 @@ stoandl routes watch actions through the **global** `PlatformNotificationActionH
 `actionHandlerOverrides` (those are `ConnectionCoroutineScope`-scoped and die on disconnect; they remain
 in use only for one-shot notifications like FirmwareControl's Update button). Owners are resolved by id
 (`NotifOwnerRegistry`), and the owner-opaque token (desktop: the D-Bus id; extension: its conversation
-token) is carried *in* the route, so `onReply`/`onAction`/`onDismiss` need no per-owner map.
+token) is carried *in* the route, so `onReply`/`onAction`/`onDismiss`/`onDisplayed` need no per-owner map.
 
 **Actions from the history.** The firmware offers a notification's action menu from the watch's
 Notifications app only when the phone advertises capability bit 3 (`SupportsTwoWayDismissal`, the

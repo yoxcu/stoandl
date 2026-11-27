@@ -19,6 +19,7 @@ import io.rebble.libpebblecommon.database.asMillisecond
 import io.rebble.libpebblecommon.database.dao.NotificationAppRealDao
 import io.rebble.libpebblecommon.database.dao.TimelineNotificationRealDao
 import io.rebble.libpebblecommon.database.entity.BaseAction
+import io.rebble.libpebblecommon.database.entity.BaseAttribute
 import io.rebble.libpebblecommon.database.entity.MuteState
 import io.rebble.libpebblecommon.database.entity.NotificationAppItem
 import io.rebble.libpebblecommon.database.entity.buildTimelineNotification
@@ -31,9 +32,12 @@ import io.rebble.libpebblecommon.services.blobdb.TimelineActionResult
 import io.rebble.libpebblecommon.timeline.toPebbleColor
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -56,6 +60,8 @@ data class ReplySpec(val cannedReplies: List<String> = emptyList(), val label: S
 private const val MAX_CANNED_BYTES = 512
 /** Longest action title we send (bytes, UTF-8). */
 private const val MAX_ACTION_TITLE_BYTES = 64
+/** The firmware's limit for the Sender attribute (bytes, UTF-8). */
+private const val MAX_SENDER_BYTES = 64
 /** How long a notification waits for its picture to be decoded and stored. */
 private const val IMAGE_STORE_TIMEOUT_MS = 3_000L
 
@@ -106,6 +112,9 @@ data class NotifRequest(
     // Critical urgency (an alarm, an incoming call): still sent while notification.only_when_locked holds
     // the others back.
     val urgent: Boolean = false,
+    // What the watch's notification history groups by (PebbleOS 4.39+), typically the conversation: a group
+    // chat's name, so its senders share one group labelled with it. Without it the title groups.
+    val sender: String? = null,
 )
 
 /** `notification.only_when_locked` holds a notification back: the device is in use and nothing exempts it
@@ -128,6 +137,9 @@ interface NotifOwner {
     suspend fun onAction(itemId: Uuid, token: String?, actionId: String)
     suspend fun onReply(itemId: Uuid, token: String?, text: String)
     suspend fun onDismiss(itemId: Uuid, token: String?)
+    /** The watch opened this item in its notification window (`notification.window_state`, PebbleOS 4.40+):
+     *  the user is reading it. Fire-and-forget; nothing waits for it. */
+    suspend fun onDisplayed(itemId: Uuid, token: String?) {}
 }
 
 /** An owner turning down a wrist action for an expected reason (the notification was closed, its server
@@ -419,6 +431,7 @@ class WatchNotifier internal constructor(
                 tinyIcon { perAppIcon(req.iconCode ?: styled?.iconCode, req.appName) }
                 perAppColor(req.colorName ?: styled?.colorName)?.let { c -> backgroundColor { c.toPebbleColor() } }
                 vibe?.let { v -> vibrationPattern { v } }
+                req.sender?.trim()?.takeIf { it.isNotEmpty() }?.let { s -> sender { trimUtf8(s, MAX_SENDER_BYTES) } }
             }
             actions {
                 req.actions.forEach { a ->
@@ -492,6 +505,16 @@ class WatchNotifier internal constructor(
     }
 }
 
+/** Most displayed-item reports [WatchActionRouter] keeps: enough to look back past a few notifications. */
+internal const val MAX_DISPLAYED_ITEMS = 16
+
+/** The watch's notification window showed [itemId] from [since] on (null: it closed). */
+internal data class DisplayedItem(val since: Instant, val itemId: Uuid?)
+
+/** The item on screen at [at]: the newest report not after it (libpebble3's Android `displayedItemAt`). */
+internal fun displayedAt(history: List<DisplayedItem>, at: Instant): Uuid? =
+    history.lastOrNull { it.since <= at }?.itemId
+
 /**
  * The single [PlatformNotificationActionHandler] for the daemon, and its
  * [io.rebble.libpebblecommon.connection.NotificationReplies] (one object, `JvmHost.notificationActions`).
@@ -500,27 +523,67 @@ class WatchNotifier internal constructor(
  * chosen canned/dictated text and [NotifOwner.onReply]; a named Generic action → [NotifOwner.onAction].
  * Per-item overrides registered via `sendNotification(notif, handlers)` (e.g. FirmwareControl's Update
  * button) still take precedence upstream in libpebble3 and never reach here.
+ *
+ * With `notification.window_state` on (PebbleOS 4.40+) the watch also reports which notification its window
+ * shows: [onDisplayedItem] keeps the last [MAX_DISPLAYED_ITEMS] reports and tells the item's owner
+ * ([NotifOwner.onDisplayed], launched on [scope]), and [replyToDisplayedNotification] replies to the one on
+ * screen at a given time.
  */
 internal class WatchActionRouter(
     private val routeTable: NotifRouteTable,
     private val owners: NotifOwnerRegistry,
     private val notifAppDao: NotificationAppRealDao?,
     private val timelineNotifDao: TimelineNotificationRealDao,
+    private val scope: CoroutineScope,
     private val images: NotificationImageStore? = null,
+    private val now: () -> Instant = Clock.System::now,
 ) : JvmNotificationActions {
     private val log = KotlinLogging.logger {}
+    private val displayed = AtomicReference<List<DisplayedItem>>(emptyList())
 
-    /** The item the watch shows right now. Only reported when the watch was told
-     *  `SupportsNotificationWindowState`, which stays off (`WatchConfig.notificationWindowState` at its
-     *  default), so nothing is tracked here: there is no displayed-item route yet. */
-    override fun onDisplayedItem(itemId: Uuid?) {}
+    /** The item the watch's notification window shows from now on, null when it closed. Only reported to a
+     *  watch told `SupportsNotificationWindowState` at connect (`notification.window_state`). The owner is
+     *  told without waiting: the suspend drain (SleepGuard) must never wait on an extension. */
+    override fun onDisplayedItem(itemId: Uuid?) {
+        displayed.updateAndGet { (it + DisplayedItem(now(), itemId)).takeLast(MAX_DISPLAYED_ITEMS) }
+        val route = itemId?.let(routeTable::get)
+        log.debug { "Watch displaying notification $itemId${route?.let { " (owner ${it.ownerId})" } ?: ""}" }
+        if (itemId == null || route == null) return
+        val owner = owners.get(route.ownerId) ?: return
+        scope.launch {
+            try {
+                owner.onDisplayed(itemId, route.ownerToken)
+            } catch (e: Exception) {
+                log.warn(e) { "onDisplayed failed for $itemId" }
+            }
+        }
+    }
 
-    /** A reply to "the notification on the wrist" (`LibPebble.replyToDisplayedNotification`; upstream's
-     *  only caller is its ring-agent tool, nothing in stoandl). Without a displayed-item route
-     *  ([onDisplayedItem]) there is no such notification; a wrist reply goes through the Reply action
-     *  instead ([invoke]). */
-    override suspend fun replyToDisplayedNotification(text: String, at: Instant): DisplayedNotificationReplyResult =
-        DisplayedNotificationReplyResult.NoNotificationDisplayed
+    /** A reply to the notification the watch showed at [at] (`LibPebble.replyToDisplayedNotification`, an
+     *  extension's `replyToDisplayed`): through its owner's [NotifOwner.onReply], as a wrist reply would.
+     *  Nothing shown then, or a notification stoandl has no route for, is [NoNotificationDisplayed]; one
+     *  without a Reply action is [NotReplyable]. */
+    override suspend fun replyToDisplayedNotification(text: String, at: Instant): DisplayedNotificationReplyResult {
+        val itemId = displayedAt(displayed.get(), at) ?: return DisplayedNotificationReplyResult.NoNotificationDisplayed
+        val route = routeTable.get(itemId) ?: return DisplayedNotificationReplyResult.NoNotificationDisplayed
+        if (route.replyActionId == null) return DisplayedNotificationReplyResult.NotReplyable
+        val owner = owners.get(route.ownerId) ?: return DisplayedNotificationReplyResult.Failed
+        try {
+            owner.onReply(itemId, route.ownerToken, text)
+        } catch (e: Exception) {
+            if (e is ActionRefused) log.info { "Reply to displayed $itemId refused: ${e.message}" }
+            else log.warn(e) { "Reply to displayed $itemId failed" }
+            return DisplayedNotificationReplyResult.Failed
+        }
+        log.info { "Replied to the displayed notification $itemId (owner ${route.ownerId})" }
+        return DisplayedNotificationReplyResult.Sent(title = titleOf(itemId))
+    }
+
+    private suspend fun titleOf(itemId: Uuid): String? = runCatching {
+        timelineNotifDao.getEntry(itemId)?.content?.attributes
+            ?.firstNotNullOfOrNull { (it as? BaseAttribute.TextAttribute)?.takeIf { a -> a.attribute == TimelineAttribute.Title } }
+            ?.text
+    }.getOrNull()
 
     override suspend fun invoke(
         itemId: Uuid,

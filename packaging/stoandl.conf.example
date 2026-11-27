@@ -50,6 +50,11 @@ notification.images = true
 notification.sync_dismissals = true
 # (To also take it out of the watch's notification history, turn on the watch setting Sync Notification
 # Dismissals, notifDismissalSync, PebbleOS 4.46 or later.)
+# Ask the watch (PebbleOS 4.40+) to report which notification its window shows: an extension then learns
+# when you open one of its notifications (onDisplayed; the Matrix extension can mark the message read) and
+# can reply to the one on screen (replyToDisplayed). Offered in the connection handshake, so it applies from
+# the watch's next connection. Local only, no egress.
+notification.window_state = false
 # An "Open" action on the watch for a desktop notification that opens its app when clicked (its default
 # action): choosing it opens the app as a click on the popup would, through plasmashell's
 # org.kde.NotificationManager.InvokeAction. Plasma only -- GNOME Shell lets no other program click a

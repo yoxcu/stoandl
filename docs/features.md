@@ -921,6 +921,25 @@ downloads a published pack itself and installs it only when its size and SHA-256
 Off-device: `LanguagePackCatalogTest`, `PublishedLanguagePacksTest`. _Implemented — to be tested
 ([TESTING.md 5.77y](../TESTING.md))._
 
+### Notification history groups, the notification on screen
+
+The watch's notification history (PebbleOS 4.39+) groups notifications by their Sender attribute, else by
+the title. An extension's `notify` can now name one (`sender`, cut to 64 bytes): the Matrix extension sends a
+group room's name, so a room's messages from several people share one group labelled with the room, and a
+direct chat groups under the person. Desktop notifications carry no such hint, so they keep grouping by
+title.
+
+`notification.window_state` (off by default; PebbleOS 4.40+, applies from the next connection) asks the
+watch to report which notification its window shows. The owner of the one opened is told: an extension gets
+`onDisplayed`, and the Matrix extension's `mark_read_on_view` (off by default) then sends a read receipt for
+the message, leaving it on the watch. An extension's `replyToDisplayed {text, at?}` replies to the
+notification on screen at that time, whatever its source, through its owner as a wrist reply would, and
+answers with its title. GUI: the toggle *Tell stoandl what's on screen* under Settings → Notifications → On
+the watch; the Matrix options are in its extension settings form (now a full form). Off-device:
+`SenderAttributeTest`, `DisplayedItemTest`, `LibPebbleConfigProjectionTest`, the Matrix extension's
+`client_test.go`. See [extensions.md](extensions.md#ondisplayed-and-replytodisplayed). _Implemented — to be
+tested ([TESTING.md §5.88](../TESTING.md))._
+
 ### Reply to desktop notifications
 
 On Plasma with the `InvokeReply` patch (plasma-workspace, submitted upstream; carried on the phone as

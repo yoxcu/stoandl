@@ -24,7 +24,7 @@ in a GUI's plugin row. See [`../../docs/extensions.md`](../../docs/extensions.md
 ## Files
 
 - **`stoandl_ext.py`** — a thin helper that wraps the wire protocol (handshake, `notify`, the
-  `on_action`/`on_reply`/`on_dismiss`/`on_watch_connected` callbacks, and the watchapp verbs
+  `on_action`/`on_reply`/`on_dismiss`/`on_displayed`/`on_watch_connected` callbacks, `reply_to_displayed`, and the watchapp verbs
   `register_app`/`send_app_message`/`launch_app`/`install_pbw` + `on_app_message`). Ship a copy in your
   extension dir.
 - **`stoandl_ext.go`** — the same helper for Go (`package main`): copy it next to your extension and

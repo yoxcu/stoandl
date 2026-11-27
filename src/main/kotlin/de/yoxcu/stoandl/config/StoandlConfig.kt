@@ -59,6 +59,10 @@ data class StoandlConfig(
      *  lists it (projected as `NotificationConfig.respectDoNotDisturb`). Newer watches use their Respect
      *  Phone Do Not Disturb pref instead. Off by default; local only. */
     val notificationRespectDnd: Boolean,
+    /** Ask the watch (PebbleOS 4.40+) to report which notification its window shows (projected as
+     *  `WatchConfig.notificationWindowState`, offered at the next connect): the owner of the one on screen is
+     *  told (an extension's `onDisplayed`), and `replyToDisplayed` replies to it. Off by default; local only. */
+    val notificationWindowState: Boolean,
     /** Offer "Open" on the wrist for a desktop notification with a click action (`default`), invoked
      *  through Plasma's `org.kde.NotificationManager.InvokeAction`. Read per notification. */
     val notificationOpenAction: Boolean,
@@ -473,6 +477,7 @@ data class StoandlConfig(
                 notificationOnlyWhenLocked = parseBool(map["notification.only_when_locked"]),
                 notificationSyncDismissals = map["notification.sync_dismissals"]?.let { parseBool(it) } ?: true,
                 notificationRespectDnd = parseBool(map["notification.respect_dnd"]),
+                notificationWindowState = parseBool(map["notification.window_state"]),
                 notificationOpenAction = map["notification.open_action"]?.let { parseBool(it) } ?: true,
                 notificationImages = map["notification.images"]?.let { parseBool(it) } ?: true,
                 notificationCatchUpMinutes = map["notification.catch_up_minutes"]?.trim()?.toLongOrNull()
@@ -619,6 +624,7 @@ data class StoandlConfig(
                     (if (cfg.powerQuietTimeLinkOff) ", quietTimeLinkOff=true" else "") +
                     (if (cfg.dndSync != DndSyncMode.OFF) ", dndSync=${cfg.dndSync.name.lowercase()}" else "") +
                     (if (cfg.notificationRespectDnd) ", respectDnd=true" else "") +
+                    (if (cfg.notificationWindowState) ", windowState=true" else "") +
                     (if (cfg.callDndAllow.isNotEmpty()) ", callDndAllow=${cfg.callDndAllow.size}" else "") +
                     (if (cfg.callAnswerOnSpeaker) ", answerOnSpeaker=true" else "") +
                     (if (!cfg.alertsEnabled) ", alerts=off"

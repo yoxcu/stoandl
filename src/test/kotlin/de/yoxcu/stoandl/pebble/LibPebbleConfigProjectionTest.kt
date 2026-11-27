@@ -24,7 +24,7 @@ class LibPebbleConfigProjectionTest {
     fun `no app-update prefetch, and the other new libpebble3 defaults stay as stoandl had them`() {
         val lp = libPebbleConfigOf(base)
         assertFalse(lp.watchConfig.proactivelyDownloadAppUpdates, "a web call stoandl never made")
-        assertFalse(lp.watchConfig.notificationWindowState)
+        assertFalse(lp.watchConfig.notificationWindowState, "notification.window_state is off by default")
         assertFalse(lp.notificationConfig.respectDoNotDisturb)
         assertFalse(lp.notificationConfig.answerCallsFromWatchOnSpeaker)
     }
@@ -33,6 +33,12 @@ class LibPebbleConfigProjectionTest {
     fun `respect_dnd is libpebble3's respectDoNotDisturb, answer_on_speaker stays stoandl's`() {
         assertTrue(libPebbleConfigOf(base.copy(notificationRespectDnd = true)).notificationConfig.respectDoNotDisturb)
         assertFalse(libPebbleConfigOf(base.copy(callAnswerOnSpeaker = true)).notificationConfig.answerCallsFromWatchOnSpeaker)
+    }
+
+    @Test
+    fun `window_state is libpebble3's notificationWindowState`() {
+        assertTrue(libPebbleConfigOf(base.copy(notificationWindowState = true)).watchConfig.notificationWindowState)
+        assertFalse(libPebbleConfigOf(base.copy(notificationWindowState = false)).watchConfig.notificationWindowState)
     }
 
     @Test

@@ -694,7 +694,7 @@ class PebbleIntegration(
             mutedUntil = { globalMute.mutedUntil() },
             hostSilenced = { hostDnd.isOn() },
         )
-        wristActions.attach(WatchActionRouter(routeTable, notifOwners, notifDao, timelineNotifDao, notificationImages))
+        wristActions.attach(WatchActionRouter(routeTable, notifOwners, notifDao, timelineNotifDao, scope, notificationImages))
         // Extension supervisor: constructed now (so the control service can reach it); started below.
         extensionManager = ExtensionManager(
             extDir = File(StoandlConfig.configDir(), "ext"),
@@ -4655,8 +4655,9 @@ private class StoandlControlImpl(
  *  null when the value is read live by its consumer with nothing to restart (notification.per_app →
  *  the push gate; geolocation.enabled → LiveGeolocation; firmware.notify → the notifier loop; tts.* →
  *  each synthesis; calendar.todos → the to-do writer; call.* → each call). `libpebble` only re-projects the
- *  config libpebble3 reads live: the catch-up window, notification.respect_dnd, and the calendar knobs, on
- *  which PhoneCalendarSyncer re-syncs by itself (a `calendar` refresh on top would be a second sync). */
+ *  config libpebble3 reads live: the catch-up window, notification.respect_dnd, notification.window_state
+ *  (offered to the watch at its next connect), and the calendar knobs, on which PhoneCalendarSyncer
+ *  re-syncs by itself (a `calendar` refresh on top would be a second sync). */
 internal fun serviceForConfigKey(key: String): String? = when {
     key.startsWith("weather.") -> "weather"
     key.startsWith("music.") -> "music"
@@ -4672,6 +4673,7 @@ internal fun serviceForConfigKey(key: String): String? = when {
     key == "notification.images" -> "images"
     key == "notification.catch_up_minutes" -> "libpebble"
     key == "notification.respect_dnd" -> "libpebble"
+    key == "notification.window_state" -> "libpebble"
     else -> null
 }
 
