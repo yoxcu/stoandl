@@ -38,6 +38,13 @@ a notification closed by the user or its app on the desktop or phone (`Notificat
 or withdrawn through the portal or GTK, is dismissed on the watch too. A popup that only times out into
 the history stays. Extensions' `closeNotification` (message read elsewhere) takes the same path.
 
+The watch's own history is the other half: on PebbleOS 4.46 or later its setting *Sync Notification
+Dismissals* (`notifDismissalSync`, Watch settings) takes a notification dismissed this way, or dismissed or
+replied to on the wrist, out of the watch's notification history too, and a notification re-sent under the
+same id after a dismiss isn't shown again. Without it the item only leaves the popup and stays in the history.
+The two stay separate switches: `notification.sync_dismissals` decides what stoandl tells the watch, the watch
+setting what the watch does with it (_to be tested_, [TESTING §5.83](../TESTING.md)).
+
 Actions from the watch's history: stoandl advertises capability bit 3, so Reply, Mute, app actions and
 Dismiss are offered on a notification opened from the watch's Notifications app, not only on the popup
 (_to be tested_, [TESTING §5.42](TESTING.md)).
@@ -727,6 +734,24 @@ tested_ ([TESTING.md §5.77](../TESTING.md)). What changes for a user:
 - **Startup:** if libpebble3 never lists the known watches, the daemon exits after 2 minutes so systemd
   restarts it ([TESTING 5.77w](../TESTING.md)).
 
+### Do Not Disturb on the watch: quiet notifications, calls that ring, answer on speaker
+
+This device's Do Not Disturb now reaches the watch the way a phone's does in the official app, through one
+reader of the desktop's state (GNOME's `show-banners`, Plasma's `Inhibited`, read per notification and per
+call, off when it can't be read within half a second) ([TESTING §5.83](../TESTING.md)):
+
+- **Quiet notifications:** while Do Not Disturb is on, stoandl marks each notification silent (desktop and
+  extensions alike; urgent ones, such as alarms, never). A Time 2 or Round 2 on PebbleOS 4.44 or later with
+  *Respect Phone Do Not Disturb* on (`notifRespectPhoneSilence`, Watch settings) puts them into its history
+  without popup, vibration or backlight. Watches that take no watch settings (Pebble Time, Time Steel) have
+  `notification.respect_dnd` instead, which drops them. `dnd.sync`, which mirrors Do Not Disturb into the
+  watch's manual Quiet Time, is independent of both.
+- **Calls that ring:** with either switch on, a call during Do Not Disturb stays off the watch unless
+  `call.dnd_allow` (Settings → Notifications → Calls → *Ring during Do Not Disturb*) names its number or
+  contact; a missed call still becomes a timeline pin.
+- **Answer on speaker** (`call.answer_on_speaker`): a call answered on the watch moves to the loudspeaker
+  through callaudiod (GNOME Calls, Plasma Dialer), unless a headset or Bluetooth audio is in use.
+
 ### Watch settings the watch's firmware can't take yet
 
 What a watch's firmware takes now comes from one table in libpebble3 (fork), and stoandl shows it
@@ -893,6 +918,8 @@ the desktop does. See
 
 ModemManager (system bus) → `currentCall` → native Pebble call screen; watch Answer/Hangup drive
 `Accept()` / `Hangup()`. Automatic once a modem is present. _To be tested. [TESTING.md §5](../TESTING.md)._
+Which calls ring during Do Not Disturb and answering on the loudspeaker: see
+[above](#do-not-disturb-on-the-watch-quiet-notifications-calls-that-ring-answer-on-speaker).
 
 ### Missed-call sync
 

@@ -36,4 +36,11 @@ class ServiceForConfigKeyTest {
     fun `the to-do list is read live by the writer`() {
         assertNull(serviceForConfigKey("calendar.todos"))
     }
+
+    @Test
+    fun `respect_dnd re-projects the libpebble3 config, the call keys are read per call`() {
+        assertEquals("libpebble", serviceForConfigKey("notification.respect_dnd"))
+        assertNull(serviceForConfigKey("call.dnd_allow"))
+        assertNull(serviceForConfigKey("call.answer_on_speaker"))
+    }
 }

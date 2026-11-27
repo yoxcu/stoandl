@@ -32,7 +32,8 @@ import kotlin.time.Duration.Companion.seconds
  * call at a time) and hand them, in bus order, to [ModemCallState], which turns them into [Call]s.
  *
  * Answer/Hangup from the watch are wired back through the [Call] callbacks to `Accept()`/`Hangup()`
- * on the matching `org.freedesktop.ModemManager1.Call` object.
+ * on the matching `org.freedesktop.ModemManager1.Call` object; a call the watch answered can then move to
+ * the loudspeaker ([CallSpeaker], `call.answer_on_speaker`).
  *
  * Note: ModemManager exposes only the caller number. The caller name is resolved host-side —
  * vCard files via [ContactResolver] then the recent dialer-notification title via [DialerNameCache]
@@ -45,10 +46,14 @@ internal class ModemManagerCallMonitor(
     private val contactResolver: ContactResolver,
     private val dialerNameCache: DialerNameCache,
     private val missedCallLog: MissedCallLog,
+    /** `call.answer_on_speaker`, read as each watch-answered call starts. */
+    answerOnSpeaker: () -> Boolean,
 ) {
     private val log = KotlinLogging.logger {}
 
     @Volatile private var conn: DBusConnection? = null
+
+    private val speaker = CallSpeaker(scope, answerOnSpeaker)
 
     private val calls = ModemCallState(
         readState = ::readState,
@@ -58,6 +63,7 @@ internal class ModemManagerCallMonitor(
         recordMissed = missedCallLog::record,
         accept = ::accept,
         hangup = ::hangup,
+        onActive = speaker::active,
     )
 
     fun start() {
@@ -95,6 +101,7 @@ internal class ModemManagerCallMonitor(
         c.addSigHandler(ModemVoice.CallDeleted::class.java) { sig ->
             val callPath = sig.call.path
             log.info { "ModemManager: CallDeleted $callPath" }
+            speaker.forget(callPath)
             calls.post(CallEvent.Deleted(callPath))
         }
         c.addSigHandler(ModemCall.StateChanged::class.java) { sig ->
@@ -138,9 +145,11 @@ internal class ModemManagerCallMonitor(
 
     private fun accept(callPath: String) {
         log.info { "[call] watch answered → ModemManager Accept($callPath)" }
+        speaker.answeredOnWatch(callPath)
         scope.launch(Dispatchers.IO) {
             try { callObj(callPath)?.Accept() } catch (e: Exception) {
                 log.warn { "Accept($callPath) failed: ${e.message}" }
+                speaker.forget(callPath)
             }
         }
     }

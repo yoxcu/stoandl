@@ -231,6 +231,16 @@ Callbacks (host→ext notifications, dispatched **async** — never blocking the
 the item dismissed (libpebble3 `markNotificationRead`, whose STATE_READ flag is the firmware's *dismissed*
 status bit), which takes it out of the watch's notification list.
 
+With the watch setting *Sync Notification Dismissals* on (`notifDismissalSync`, PebbleOS 4.46+) the firmware also
+remembers a dismissed item: a `notify` re-sent with the same stable `itemId` after the user dismissed it (on the
+wrist, or through `closeNotification`) is dropped, not shown again. That suits an id per message (the Matrix
+extension's `ReplaceID` is the event id, so a replayed or late-decrypted event stays dismissed); an extension
+that folds follow-ups into one item must send what comes after a dismiss under a new id, or it never shows.
+
+While this device is in Do Not Disturb, an extension's notification is marked silent like a desktop one (unless
+`urgent`): the watch's Respect Phone Do Not Disturb delivers it quietly, `notification.respect_dnd` drops it on
+older watches.
+
 ### AppMessage / watchapp companion
 
 ```jsonc

@@ -40,6 +40,8 @@ internal class ModemCallState(
     private val recordMissed: (number: String, name: String?) -> Unit,
     private val accept: (path: String) -> Unit,
     private val hangup: (path: String) -> Unit,
+    /** The call at the path is ACTIVE now (answered, either side), after the watch was told. */
+    private val onActive: (path: String) -> Unit = {},
 ) {
     private val log = KotlinLogging.logger {}
     private val queue = Channel<CallEvent>(Channel.UNLIMITED)
@@ -125,6 +127,7 @@ internal class ModemCallState(
         activePath = callPath
         publish(call)
         log.info { "Call ${callPath.substringAfterLast('/')}: state=$state name=${name ?: "?"} number=$number" }
+        if (call is Call.ActiveCall) onActive(callPath)
     }
 
     private fun endCall(callPath: String) {

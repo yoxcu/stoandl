@@ -10,7 +10,7 @@ import java.io.File
  * `~/.local/share/kpeoplevcard/` (`.vcard` files under `own/`, plus a folder per synced address book) — is vCard.
  * So we parse `.vcf`/`.vcard` directly, walking folders recursively like KPeopleVCard does.
  *
- * Numbers are matched digits-only by suffix, so a stored `0151 23456789` resolves an incoming
+ * Numbers are matched digits-only by suffix ([sameNumber]), so a stored `0151 23456789` resolves an incoming
  * `+4915123456789` and vice versa. Files are re-read when their size/mtime changes.
  */
 class ContactResolver(
@@ -34,11 +34,7 @@ class ContactResolver(
         val n = normalize(number)
         if (n.isEmpty()) return null
         index[n]?.let { return it }
-        // Suffix match handles +country-code vs leading-0 local form.
-        return index.entries.firstOrNull { (k, _) ->
-            val kt = k.takeLast(SUFFIX_LEN)
-            kt.isNotEmpty() && (k.endsWith(n.takeLast(SUFFIX_LEN)) || n.endsWith(kt))
-        }?.value
+        return index.entries.firstOrNull { (k, _) -> sameNumber(k, n) }?.value
     }
 
     /** Build the index ahead of the first [resolve], which an incoming call would otherwise wait for. */
@@ -95,11 +91,23 @@ class ContactResolver(
         }
     }
 
-    private fun normalize(s: String): String = s.filter { it.isDigit() }
-
     companion object {
         private const val SUFFIX_LEN = 9
         private const val MAX_DEPTH = 8
+
+        private fun normalize(s: String): String = s.filter { it.isDigit() }
+
+        /**
+         * [a] and [b] are the same phone number: their digits agree on the last [SUFFIX_LEN] (all of the
+         * shorter one's, when it has fewer), so `+49 170 1234567` and `01701234567` match: the country code
+         * against the trunk 0. Spaces, dashes and brackets don't count; a number without digits matches none.
+         */
+        fun sameNumber(a: String, b: String): Boolean {
+            val x = normalize(a)
+            val y = normalize(b)
+            if (x.isEmpty() || y.isEmpty()) return false
+            return x.endsWith(y.takeLast(SUFFIX_LEN)) || y.endsWith(x.takeLast(SUFFIX_LEN))
+        }
 
         /**
          * The vCard files under [dir], sorted: `*.vcf` and `*.vcard` (case-insensitive) at any depth up to

@@ -48,6 +48,8 @@ notification.images = true
 # notification list, read in the app that posted it (when the app withdraws it), or closed by an
 # extension. A popup that only times out into the history stays on the watch. Local only, no egress.
 notification.sync_dismissals = true
+# (To also take it out of the watch's notification history, turn on the watch setting Sync Notification
+# Dismissals, notifDismissalSync, PebbleOS 4.46 or later.)
 # An "Open" action on the watch for a desktop notification that opens its app when clicked (its default
 # action): choosing it opens the app as a click on the popup would, through plasmashell's
 # org.kde.NotificationManager.InvokeAction. Plasma only -- GNOME Shell lets no other program click a
@@ -103,6 +105,17 @@ alerts.scan_failed = true
 # name when the number isn't found in the vCard files below. "calls" is GNOME Calls. Plasma Mobile's
 # Phone app shows calls full-screen and needs no entry; Spacebar is its SMS app -- never list it.
 call.dialer_apps = calls
+# Callers that still ring the watch while this device is in Do Not Disturb, comma-separated: numbers
+# (matched on their last digits, so +49… and 0… both work) or contact names (from the vCard files
+# below, any case). Applies only while the watch respects Do Not Disturb: its Respect Phone Do Not
+# Disturb setting (watch.notifRespectPhoneSilence, PebbleOS 4.44+) or, on watches that take no settings,
+# notification.respect_dnd. Other calls then stay off the watch; missed calls still reach the timeline.
+# Empty by default. Local only.
+call.dnd_allow =
+# Move a call answered on the watch to the loudspeaker, unless a headset or Bluetooth audio is in use
+# (told by pactl; without it the call stays on the earpiece). Needs callaudiod, which GNOME Calls and
+# Plasma Dialer use for call audio. Calls answered on the phone stay as they are. Local only.
+call.answer_on_speaker = false
 
 # vCard files (.vcf, .vcard) or folders, searched recursively, for caller-ID resolution. Numbers are
 # matched digits-only by suffix, so +49… and local 0… forms both resolve. `~` expands to your home.
@@ -437,6 +450,13 @@ power.quiet_time_link_off = false
 # (watch Quiet Time here is the *manual* toggle, watch.dndManuallyEnabled — don't also pin that under
 # `watch.*`, it would be re-applied on every connect and fight this.)
 dnd.sync = off
+# Respect this device's Do Not Disturb on watches that take no settings from stoandl (Pebble Time, Time
+# Steel, other classic models): while it is on, their notifications are dropped (urgent ones still go out)
+# and calls don't ring unless call.dnd_allow lists them. Newer watches have their own switch, the watch
+# setting Respect Phone Do Not Disturb (watch.notifRespectPhoneSilence, PebbleOS 4.44+), which delivers
+# such notifications quietly instead; on a fresh install libpebble3 copies this key into it once.
+# Independent of dnd.sync. Local only.
+notification.respect_dnd = false
 
 # ── Extensions (companion apps) ──────────────────────────────────────────────────────────────────
 # Plug in your own host-side integrations (Matrix, Signal, Discord, SMS, "find my phone", …) that

@@ -274,6 +274,10 @@ class WatchNotifier internal constructor(
     private val deviceInUse: suspend () -> Boolean = { false },
     // The temporary mute over every app ([GlobalMute]): when it ends, or null while nothing is muted.
     private val mutedUntil: () -> kotlin.time.Instant? = { null },
+    // Whether this device is in Do Not Disturb ([de.yoxcu.stoandl.dnd.HostDndReader]): a notification sent
+    // meanwhile is marked SILENT, which the watch's Respect Phone Do Not Disturb (or libpebble3, for a watch
+    // without watch prefs, under notification.respect_dnd) acts on. Read per notification, false if unreadable.
+    private val hostSilenced: suspend () -> Boolean = { false },
 ) {
     private val log = KotlinLogging.logger {}
 
@@ -395,6 +399,9 @@ class WatchNotifier internal constructor(
                 emptyMap()
             })
         }
+        // Urgent ones (an alarm, a call) alert through Do Not Disturb, as the desktop shows them.
+        val silent = !req.urgent && hostSilenced()
+        if (silent) log.debug { "Notification from ${req.appName} marked silent: this device is in Do Not Disturb" }
         val notif = buildTimelineNotification(
             // Pin to the same parent UUID the official Android app uses: the firmware only round-trips
             // dismiss/actions for a recognized notification-source app, never for a random parentId.
@@ -402,6 +409,7 @@ class WatchNotifier internal constructor(
             timestamp = Clock.System.now(),
         ) {
             itemID = itemId
+            if (silent) flags { silent() }
             attributes {
                 watchText(fields)
                 // The watch reserves this band and pulls the picture when the card shows (libpebble3 drops

@@ -54,6 +54,11 @@ data class StoandlConfig(
     /** Clear a notification from the watch when it's dismissed on the desktop or phone (closed by the user
      *  or the app, withdrawn through the portal/GTK, or closed by an extension). Local only; read live. */
     val notificationSyncDismissals: Boolean,
+    /** Respect this device's Do Not Disturb on a watch that takes no watch prefs (Pebble Time, Time Steel…):
+     *  libpebble3 drops a notification marked silent and keeps a call off the watch unless `call.dnd_allow`
+     *  lists it (projected as `NotificationConfig.respectDoNotDisturb`). Newer watches use their Respect
+     *  Phone Do Not Disturb pref instead. Off by default; local only. */
+    val notificationRespectDnd: Boolean,
     /** Offer "Open" on the wrist for a desktop notification with a click action (`default`), invoked
      *  through Plasma's `org.kde.NotificationManager.InvokeAction`. Read per notification. */
     val notificationOpenAction: Boolean,
@@ -99,6 +104,13 @@ data class StoandlConfig(
      *  suppressed from the watch while a call is up (the native call screen replaces them) and their
      *  title is used as a fallback caller name. */
     val dialerApps: List<String>,
+    /** Callers that still ring the watch while this device is in Do Not Disturb and the watch respects it:
+     *  numbers (matched on their last digits) or contact names (case-insensitive). Empty by default. Read
+     *  per call ([de.yoxcu.stoandl.calls.DndCallFilter]). */
+    val callDndAllow: List<String>,
+    /** Move a call answered on the watch to the loudspeaker through callaudiod, unless a headset or Bluetooth
+     *  audio is in use. Off by default. Read per call ([de.yoxcu.stoandl.dbus.CallSpeaker]). */
+    val callAnswerOnSpeaker: Boolean,
     /** vCard files or directories (walked recursively) scanned for caller-ID resolution. */
     val vcardPaths: List<String>,
     /** Master switch for weather sync. On by default; a settings row like any
@@ -460,6 +472,7 @@ data class StoandlConfig(
                 notificationForward = map["notification.forward"]?.let { parseBool(it) } ?: true,
                 notificationOnlyWhenLocked = parseBool(map["notification.only_when_locked"]),
                 notificationSyncDismissals = map["notification.sync_dismissals"]?.let { parseBool(it) } ?: true,
+                notificationRespectDnd = parseBool(map["notification.respect_dnd"]),
                 notificationOpenAction = map["notification.open_action"]?.let { parseBool(it) } ?: true,
                 notificationImages = map["notification.images"]?.let { parseBool(it) } ?: true,
                 notificationCatchUpMinutes = map["notification.catch_up_minutes"]?.trim()?.toLongOrNull()
@@ -474,6 +487,8 @@ data class StoandlConfig(
                 alertsBatteryFull = map["alerts.battery_full"]?.let { parseBool(it) } ?: true,
                 alertsScanFailed = map["alerts.scan_failed"]?.let { parseBool(it) } ?: true,
                 dialerApps = list("call.dialer_apps", DEFAULT_DIALER_APPS),
+                callDndAllow = list("call.dnd_allow"),
+                callAnswerOnSpeaker = parseBool(map["call.answer_on_speaker"]),
                 vcardPaths = list("contacts.vcard_paths", DEFAULT_VCARD_PATHS).map(::expandTilde),
                 weatherEnabled = map["weather.enabled"]?.let { parseBool(it) } ?: true,
                 weatherLocations = parseWeatherLocations(list("weather.locations")),
@@ -603,6 +618,9 @@ data class StoandlConfig(
                     (if (cfg.powerPauseDatalogScreenOff) ", pauseDatalogScreenOff=true" else "") +
                     (if (cfg.powerQuietTimeLinkOff) ", quietTimeLinkOff=true" else "") +
                     (if (cfg.dndSync != DndSyncMode.OFF) ", dndSync=${cfg.dndSync.name.lowercase()}" else "") +
+                    (if (cfg.notificationRespectDnd) ", respectDnd=true" else "") +
+                    (if (cfg.callDndAllow.isNotEmpty()) ", callDndAllow=${cfg.callDndAllow.size}" else "") +
+                    (if (cfg.callAnswerOnSpeaker) ", answerOnSpeaker=true" else "") +
                     (if (!cfg.alertsEnabled) ", alerts=off"
                      else listOfNotNull(
                          if (!cfg.alertsPairing) "pairing" else null,

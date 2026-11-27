@@ -2745,6 +2745,34 @@ Keep `STOANDL_LOG=DEBUG`; weather on with a place.
 | 5.82h | A manual time zone | On the watch, set the time zone by hand; `stoandl weather` | One INFO `Night backlight times not set from the forecast: the watch's time zone is set by hand`; the two times keep their values. |
 | 5.82i | Times as HH:MM | `stoandl settings set lightColorSunriseMinute 6:45`, then `… 405`, then `… 25:00` (with the switch off) | `ok:Set lightColorSunriseMinute = 06:45 …` twice; the last answers `is not a time (HH:MM, 24 h, or minutes after midnight)`. |
 
+## 5.83 Do Not Disturb: quiet notifications, calls that ring, dismissal sync, answer on speaker  ⚠️ UNVERIFIED (needs the Time 2 on fw ≥ 4.44, then ≥ 4.46, the Time Steel, and the OnePlus 6 with a SIM)
+
+One reader of this device's Do Not Disturb (`dnd/HostDnd.kt` `HostDndReader`) marks notifications SILENT
+(`WatchNotifier`) and answers libpebble3's call filter (`calls/DndCallFilter.kt`, `call.dnd_allow`);
+`notification.respect_dnd` is projected as libpebble3's `respectDoNotDisturb` for watches without watch prefs;
+`call.answer_on_speaker` drives callaudiod (`dbus/CallAudio.kt`). Off-device: daemon `SilentFlagTest`,
+`HostDndReaderTest`, `DndCallFilterTest`, `ContactResolverTest`, `CallSpeakerTest`,
+`LibPebbleConfigProjectionTest`, `ServiceForConfigKeyTest`, `ConfigSchemaTest`, `WatchPrefTextTest`. GUI: the smoke
+against the mock (Settings → Notifications lists the three rows). Keep `STOANDL_LOG=DEBUG`; `dnd.sync = off`
+throughout, so Quiet Time doesn't hide what is tested.
+
+| # | Test | Steps | Expected |
+|---|------|-------|----------|
+| 5.83a | Quiet during DND | Time 2 on fw ≥ 4.44: `stoandl settings set notifRespectPhoneSilence true`. GNOME: Do Not Disturb on in the quick settings (Plasma: the notification applet's Do not disturb). `notify-send Test "during DND"` | DEBUG `Notification from notify-send marked silent: this device is in Do Not Disturb`. No popup, vibration or backlight on the watch; the notification is in the watch's Notifications app. |
+| 5.83b | Urgent and DND off alert | Still in DND: `notify-send -u critical Test urgent`; then DND off and `notify-send Test after` | Both buzz and pop up; neither has the DEBUG line. |
+| 5.83c | The pref decides | DND on, `settings set notifRespectPhoneSilence false`, `notify-send Test pref-off` | The DEBUG line is there, but the watch buzzes as usual (the firmware ignores the flag with the pref off). |
+| 5.83d | Extensions too | DND on, pref on: a message through the Matrix extension (or `stoandl ext` test extension) | Lands silently like 5.83a. |
+| 5.83e | Older watch drops | Time Steel connected, `stoandl daemon set notification.respect_dnd true`; DND on: `notify-send Test steel`, then `notify-send -u critical Test steel-urgent`; DND off: `notify-send Test steel-after` | The first never reaches the watch; the urgent and the last one buzz. With `respect_dnd false` the first arrives too. The GUI row *Respect Do Not Disturb (older watches)* follows the key live. |
+| 5.83f | Calls during DND | OnePlus 6 with the Time 2 (pref on) or the Time Steel (`respect_dnd` on); DND on. Call it from an unknown number; then add that number as `+49 …` to *Ring during Do Not Disturb* (`call.dnd_allow`) and call again; then list a contact's name instead and call from that contact | First call: INFO `Call from … doesn't ring the watch: Do Not Disturb, not in call.dnd_allow`, the watch stays still, and after hanging up a missed-call pin is on the timeline. The listed number and the listed name ring the watch. With DND off every call rings; with the pref (or `respect_dnd`) off nothing is asked and every call rings. |
+| 5.83g | DND read fails safe | Plasma: `systemctl --user stop plasma-plasmashell` (or GNOME without a session), DND state unknown; send a notification and call | Delivered and ringing as usual (no DEBUG "marked silent"). After plasmashell is back and DND on, the next notification more than a minute later is silent again. |
+| 5.83h | Dismissal sync, desktop side | Time 2 on fw ≥ 4.46, `settings set notifDismissalSync true`, `notification.sync_dismissals` on. `notify-send` one, close it in the desktop's notification list | It leaves the watch's popup and the watch's Notifications history. |
+| 5.83i | Dismissal sync, wrist side | Same watch: a new notification, Dismiss it on the wrist; another, Reply to it (Plasma with the reply patch) | Both are gone from the watch's Notifications history. |
+| 5.83j | A re-send stays dismissed | An extension notification with a fixed `itemId` (an example extension, or Matrix re-delivering an event after `stoandl ext restart matrix`), dismissed on the wrist, then sent again with the same id | The second send isn't shown. |
+| 5.83k | Pref off keeps history | `settings set notifDismissalSync false`; repeat 5.83h | It leaves the popup but stays in the history (the behaviour before 4.46). The GUI's help on *Sync Notification Dismissals* and on *Clear dismissed notifications* name each other. |
+| 5.83l | Is callaudiod there | OnePlus 6: `busctl --user status org.mobian_project.CallAudio` | Note whether it answers (Plasma Dialer starts it). If not, 5.83m expects INFO `[call] no callaudiod (org.mobian_project.CallAudio) on the session bus; the call stays on the earpiece` instead of the loudspeaker. |
+| 5.83m | Answer on speaker | `stoandl daemon set call.answer_on_speaker true`; incoming call, answer on the watch | About a second after the call connects: INFO `[call] answered on the watch → loudspeaker`, and the caller is heard from the loudspeaker. |
+| 5.83n | Not over a headset, not from the phone | With Bluetooth earbuds connected, answer on the watch; then without them answer on the phone's screen; then key off and answer on the watch | Earbuds: INFO `a headset is in use, keeping it`, audio stays in the earbuds. Phone-answered and key off: the earpiece, no `[call] … loudspeaker` line. |
+
 ## 7. Regression sanity  (run after any of the above)
 
 - Notifications still bridge to the watch (`Notification queued for watch`

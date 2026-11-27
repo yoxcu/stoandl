@@ -26,6 +26,13 @@ class LibPebbleConfigProjectionTest {
         assertFalse(lp.watchConfig.proactivelyDownloadAppUpdates, "a web call stoandl never made")
         assertFalse(lp.watchConfig.notificationWindowState)
         assertFalse(lp.notificationConfig.respectDoNotDisturb)
+        assertFalse(lp.notificationConfig.answerCallsFromWatchOnSpeaker)
+    }
+
+    @Test
+    fun `respect_dnd is libpebble3's respectDoNotDisturb, answer_on_speaker stays stoandl's`() {
+        assertTrue(libPebbleConfigOf(base.copy(notificationRespectDnd = true)).notificationConfig.respectDoNotDisturb)
+        assertFalse(libPebbleConfigOf(base.copy(callAnswerOnSpeaker = true)).notificationConfig.answerCallsFromWatchOnSpeaker)
     }
 
     @Test

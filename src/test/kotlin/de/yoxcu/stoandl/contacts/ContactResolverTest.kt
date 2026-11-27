@@ -5,7 +5,9 @@ import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** The folder walk decides which address books count at all; a miss is silent (no caller name). */
 class ContactResolverTest {
@@ -52,5 +54,15 @@ class ContactResolverTest {
     @Test
     fun `a missing folder is just empty`() {
         assertNull(ContactResolver { listOf(File(root, "nope").path) }.resolve("01511111111"))
+    }
+
+    @Test
+    fun `numbers match on their last digits, whatever the punctuation`() {
+        assertTrue(ContactResolver.sameNumber("+49 170 1234567", "01701234567"))
+        assertTrue(ContactResolver.sameNumber("01701234567", "+49 (170) 123-4567"))
+        assertTrue(ContactResolver.sameNumber("1234", "+49 170 1234"), "a short number matches as a suffix")
+        assertFalse(ContactResolver.sameNumber("+49 170 1234567", "+49 170 7654321"))
+        assertFalse(ContactResolver.sameNumber("Alice", "Alice"), "no digits, no match")
+        assertFalse(ContactResolver.sameNumber("", "01701234567"))
     }
 }

@@ -12,6 +12,7 @@ import de.yoxcu.stoandl.dbus.ModemManagerCallMonitor
 import de.yoxcu.stoandl.dbus.MprisMusicControl
 import de.yoxcu.stoandl.dbus.TimedateTimeChanged
 import de.yoxcu.stoandl.calls.MissedCallLog
+import de.yoxcu.stoandl.calls.DndCallFilter
 import de.yoxcu.stoandl.config.ConfigStore
 import de.yoxcu.stoandl.config.ConfigParse
 import de.yoxcu.stoandl.config.ConfigField
@@ -64,6 +65,7 @@ import de.yoxcu.stoandl.voice.tts.TtsService
 import de.yoxcu.stoandl.debug.DebugControl
 import de.yoxcu.stoandl.developer.DeveloperControl
 import de.yoxcu.stoandl.dnd.DndSync
+import de.yoxcu.stoandl.dnd.HostDndReader
 import de.yoxcu.stoandl.dnd.detectHostDnd
 import de.yoxcu.stoandl.ext.ExtensionManager
 import io.rebble.libpebblecommon.database.entity.BoolWatchPref
@@ -97,7 +99,6 @@ import de.yoxcu.stoandl.util.unwrapVariant
 import de.yoxcu.stoandl.util.StoandlLibPebble
 import de.yoxcu.stoandl.util.watchesNow
 import de.yoxcu.stoandl.voice.LibspeexFrameDecoder
-import io.rebble.libpebblecommon.calls.SystemCallFilter
 import io.rebble.libpebblecommon.connection.DisplayedNotificationReplyResult
 import io.rebble.libpebblecommon.database.entity.BaseAction
 import io.rebble.libpebblecommon.host.JvmHost
@@ -469,6 +470,9 @@ class PebbleIntegration(
     private val lastSyncAt = ConcurrentHashMap<String, Long>()
     private fun stampSync(service: String) { lastSyncAt[service] = System.currentTimeMillis() / 1000 }
     private val contactResolver = ContactResolver { config.vcardPaths }
+    // This device's Do Not Disturb, for the notifications marked silent and the calls kept from ringing
+    // (dnd.sync's mirror has a backend of its own).
+    private val hostDnd = HostDndReader(scope)
     private val dialerNameCache = DialerNameCache()
     private val missedCallLog = MissedCallLog()
     // Headless BlueZ pairing agent so MITM/Secure-Connections pairing (newer Pebble firmware,
@@ -637,7 +641,8 @@ class PebbleIntegration(
             calendar = { calendarSync },
             // Backs MissedCallSyncer with our ModemManager-fed log so missed calls become timeline pins.
             callLog = { missedCallLog },
-            callFilter = { EveryCallRings },
+            // Which calls ring through Do Not Disturb (call.dnd_allow), asked only while the watch respects it.
+            callFilter = { DndCallFilter(hostDnd::isOn, { configStore.current().callDndAllow }, contactResolver) },
             // Serve notification pictures from our store (the watch pulls them over the imaging endpoint).
             notificationImages = { notificationImages },
             // GeoClue2 for watchapps' navigator.geolocation (PKJS) and location-aware sports/GPS apps. The
@@ -682,6 +687,7 @@ class PebbleIntegration(
             libPebbleRef, routeTable, notifDao, timelineNotifDao, configStore, notificationFilters, appNamePlacements,
             notificationImages, vibePatterns::custom, deviceInUse = SessionLock::inUse,
             mutedUntil = { globalMute.mutedUntil() },
+            hostSilenced = { hostDnd.isOn() },
         )
         wristActions.attach(WatchActionRouter(routeTable, notifOwners, notifDao, timelineNotifDao, notificationImages))
         // Extension supervisor: constructed now (so the control service can reach it); started below.
@@ -1629,7 +1635,8 @@ class PebbleIntegration(
 
     private fun startCallMonitor() {
         try {
-            ModemManagerCallMonitor(libPebble, scope, contactResolver, dialerNameCache, missedCallLog).start()
+            ModemManagerCallMonitor(libPebble, scope, contactResolver, dialerNameCache, missedCallLog,
+                answerOnSpeaker = { configStore.current().callAnswerOnSpeaker }).start()
             log.info { "ModemManager call monitor started" }
         } catch (e: Exception) {
             log.warn(e) { "Failed to start ModemManager call monitor (telephony notifications disabled)" }
@@ -2764,15 +2771,6 @@ private class LateNotificationActions : JvmNotificationActions {
 
     override suspend fun replyToDisplayedNotification(text: String, at: kotlin.time.Instant): DisplayedNotificationReplyResult =
         target().replyToDisplayedNotification(text, at)
-}
-
-/**
- * Whether the phone's Do Not Disturb lets a call ring the watch, which libpebble3 asks while the watch's
- * Respect Phone Silence pref is on. stoandl has no call filter of its own: every call rings, as before
- * libpebble3 asked.
- */
-private object EveryCallRings : SystemCallFilter {
-    override suspend fun allowsCall(number: String): Boolean = true
 }
 
 /** App actions offered on the wrist besides Reply, Open, Mute and Dismiss. */
@@ -4736,9 +4734,9 @@ private class StoandlControlImpl(
 /** Map a GUI config key to the sync subsystem `reconcile` must re-apply for it to take effect live, or
  *  null when the value is read live by its consumer with nothing to restart (notification.per_app →
  *  the push gate; geolocation.enabled → LiveGeolocation; firmware.notify → the notifier loop; tts.* →
- *  each synthesis; calendar.todos → the to-do writer). `libpebble` only re-projects the config libpebble3
- *  reads live: the catch-up window, and the calendar knobs, on which PhoneCalendarSyncer re-syncs by
- *  itself (a `calendar` refresh on top would be a second sync). */
+ *  each synthesis; calendar.todos → the to-do writer; call.* → each call). `libpebble` only re-projects the
+ *  config libpebble3 reads live: the catch-up window, notification.respect_dnd, and the calendar knobs, on
+ *  which PhoneCalendarSyncer re-syncs by itself (a `calendar` refresh on top would be a second sync). */
 internal fun serviceForConfigKey(key: String): String? = when {
     key.startsWith("weather.") -> "weather"
     key.startsWith("music.") -> "music"
@@ -4753,6 +4751,7 @@ internal fun serviceForConfigKey(key: String): String? = when {
     key == "notification.forward" -> "notifications"
     key == "notification.images" -> "images"
     key == "notification.catch_up_minutes" -> "libpebble"
+    key == "notification.respect_dnd" -> "libpebble"
     else -> null
 }
 

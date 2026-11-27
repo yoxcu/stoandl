@@ -3,9 +3,13 @@ package de.yoxcu.stoandl.dnd
 import de.yoxcu.stoandl.util.runCommand
 import de.yoxcu.stoandl.util.unwrapVariant
 import io.github.oshai.kotlinlogging.KotlinLogging
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.freedesktop.dbus.annotations.DBusInterfaceName
 import org.freedesktop.dbus.connections.impl.DBusConnection
 import org.freedesktop.dbus.connections.impl.DBusConnectionBuilder
@@ -30,7 +34,8 @@ private val log = KotlinLogging.logger {}
  *    `org.freedesktop.Notifications`, settable via `Inhibit()`/`UnInhibit()`. gnome-shell does **not**
  *    implement this property — that absence is exactly how we tell the two DEs apart. [KdeDndBackend]
  *
- * [DndSync] mirrors this to/from the watch's Quiet Time ([io.rebble.libpebblecommon.database.entity.BoolWatchPref.QuietTimeManuallyEnabled]).
+ * [DndSync] mirrors this to/from the watch's Quiet Time ([io.rebble.libpebblecommon.database.entity.BoolWatchPref.QuietTimeManuallyEnabled]);
+ * [HostDndReader] only reads it, for the notifications and calls it silences.
  */
 interface HostDndBackend {
     /** Human-readable backend name for logging (e.g. "GNOME", "KDE/Plasma"). */
@@ -64,6 +69,68 @@ fun detectHostDnd(scope: CoroutineScope): HostDndBackend? {
         gnome.close()
     }
     return null
+}
+
+/**
+ * Whether this device is in Do Not Disturb right now, read once per question: the one reader behind the
+ * notifications stoandl marks silent ([de.yoxcu.stoandl.pebble.WatchNotifier]) and the calls it keeps from
+ * ringing ([de.yoxcu.stoandl.calls.DndCallFilter]). It keeps no observer or subprocess, only the backend
+ * [detect] found (a KDE backend holds its bus connection). [DndSync] has a backend of its own: it observes
+ * and sets the state and holds KDE's inhibition cookie, which a reader must never release.
+ *
+ * Every read is bounded by [timeoutMs] and counts as off when slower, unreadable or with no backend, so a
+ * hung notification server can't hold a notification or a call. A read that finds no state detects the
+ * backend again, at most once per [redetectMs] (the session's notification server restarted, or wasn't up
+ * yet when the first read came). One read runs at a time; a question asked meanwhile waits for it.
+ */
+internal class HostDndReader(
+    private val scope: CoroutineScope,
+    private val detect: (CoroutineScope) -> HostDndBackend? = ::detectHostDnd,
+    private val timeoutMs: Long = READ_TIMEOUT_MS,
+    private val redetectMs: Long = REDETECT_MS,
+    private val now: () -> Long = System::currentTimeMillis,
+) {
+    private val lock = Any()
+    private var backend: HostDndBackend? = null
+    private var detectedAtMs: Long? = null
+    private var inFlight: Deferred<Boolean>? = null
+
+    /** This device's Do Not Disturb is on. False when it's off or can't be told within [timeoutMs]. */
+    suspend fun isOn(): Boolean {
+        val read = synchronized(lock) {
+            inFlight?.takeIf { it.isActive } ?: scope.async(Dispatchers.IO) { readNow() }.also { inFlight = it }
+        }
+        return withTimeoutOrNull(timeoutMs) { read.await() } ?: false
+    }
+
+    private fun readNow(): Boolean = try {
+        val b = backend
+        val state = b?.current()
+        if (state != null) state else redetect(b)?.current() == true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        log.debug { "Do Not Disturb unreadable: ${e.message}" }
+        false
+    }
+
+    /** A fresh backend once [redetectMs] passed since the last detection, else null. */
+    private fun redetect(old: HostDndBackend?): HostDndBackend? {
+        val t = now()
+        detectedAtMs?.let { if (t - it < redetectMs) return null }
+        detectedAtMs = t
+        old?.close()
+        backend = null
+        val found = detect(scope)
+        backend = found
+        log.debug { "Do Not Disturb reader: ${found?.name ?: "no backend on this session"}" }
+        return found
+    }
+
+    private companion object {
+        const val READ_TIMEOUT_MS = 500L
+        const val REDETECT_MS = 60_000L
+    }
 }
 
 // ---- GNOME / Phosh -------------------------------------------------------------------------------

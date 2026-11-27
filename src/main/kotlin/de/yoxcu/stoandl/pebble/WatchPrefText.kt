@@ -88,8 +88,12 @@ internal object WatchPrefText {
             "toggled on the watch, the charger is plugged or the watch restarts.")
         put("timezoneSource", "stoandl updates the watch when this device's time zone changes.")
         put("language", "Install packs under Firmware & language or on the Watch tab.")
-        put("notifRespectPhoneSilence", "stoandl marks no notification as silenced, so this changes nothing; " +
-            "Mirror Do Not Disturb (Notifications) follows your desktop instead.")
+        put("notifRespectPhoneSilence", "While this device is in Do Not Disturb, notifications go to the watch's " +
+            "history without popup, vibration or backlight; urgent ones still alert. Calls ring only for Ring " +
+            "during Do Not Disturb (Notifications).")
+        put("notifDismissalSync", "With Clear dismissed notifications (Notifications > On the watch) on, what you " +
+            "close on this device leaves the watch's history too. Also hides what you dismissed or replied to on " +
+            "the wrist. A notification re-sent after you dismissed it isn't shown again.")
         MINUTE_OF_DAY.forEach { put(it, MINUTE_OF_DAY_HELP) }
         // The description (upstream's) says what Automatic means.
         put("unitsTemperature", "stoandl fetches weather in this unit.")
@@ -133,8 +137,8 @@ internal object WatchPrefText {
         *QUIET_TIME_SLOTS.map { it to "Quiet Time on these days and hours" }.toTypedArray(),
         "notifVibeDelay" to "Delay notification vibration until the notification is visible (after animations)",
         "notifBacklight" to "Turn on the backlight when a notification arrives",
-        // Upstream's second sentence is about Android's call filter; stoandl lets every call through.
-        "notifRespectPhoneSilence" to "Notifications silenced by the phone's Do Not Disturb / Focus are delivered quietly (no popup, vibration or backlight)",
+        // Upstream's, for this device; its second sentence (Android's call filter) is call.dnd_allow, in the help.
+        "notifRespectPhoneSilence" to "Notifications silenced by this device's Do Not Disturb / Focus are delivered quietly (no popup, vibration or backlight)",
         "notifDismissalSync" to "Notifications dismissed or acted on are removed from the watch's notification history completely (otherwise they are just removed if visible in the notification popup)",
         "notifWindowTimeout" to "Notifications time out (disappear) after this period (unless Quiet Time is enabled)",
         "notifGroupingRange" to "Group notifications from the same sender received within this time",

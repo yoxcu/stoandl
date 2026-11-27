@@ -1,0 +1,64 @@
+package de.yoxcu.stoandl.calls
+
+import de.yoxcu.stoandl.contacts.ContactResolver
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import java.io.File
+import java.nio.file.Files
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** call.dnd_allow: which calls still ring the watch while this device is in Do Not Disturb. A wrong answer
+ *  is silent either way: a call that should ring doesn't, or DND rings through. */
+class DndCallFilterTest {
+    private val dir: File = Files.createTempDirectory("vcards").toFile()
+    private val contacts = ContactResolver { listOf(dir.path) }
+
+    @AfterTest
+    fun cleanUp() { dir.deleteRecursively() }
+
+    private fun filter(dnd: suspend () -> Boolean, vararg allow: String, timeoutMs: Long = 500) =
+        DndCallFilter(dnd, { allow.toList() }, contacts, timeoutMs)
+
+    @Test
+    fun `outside Do Not Disturb every call rings`() = runBlocking {
+        assertTrue(filter({ false }).allowsCall("+49 170 9999999"))
+    }
+
+    @Test
+    fun `in Do Not Disturb an empty list keeps every call off the watch`() = runBlocking {
+        assertFalse(filter({ true }).allowsCall("+49 170 9999999"))
+    }
+
+    @Test
+    fun `a listed number matches on its last digits`() = runBlocking {
+        val f = filter({ true }, "+49 170 1234567")
+        assertTrue(f.allowsCall("01701234567"))
+        assertTrue(f.allowsCall("+491701234567"))
+        assertFalse(f.allowsCall("01707654321"))
+    }
+
+    @Test
+    fun `a listed name matches the caller's contact, any case`() = runBlocking {
+        File(dir, "alice.vcf").writeText("BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Alice Example\r\nTEL:0170 1234567\r\nEND:VCARD\r\n")
+        val f = filter({ true }, "alice example")
+        assertTrue(f.allowsCall("+49 170 1234567"))
+        assertFalse(f.allowsCall("+49 170 7654321"), "not a contact")
+        assertFalse(filter({ true }, "Bob").allowsCall("+49 170 1234567"))
+    }
+
+    @Test
+    fun `an unreadable Do Not Disturb lets the call ring`() = runBlocking {
+        // HostDndReader answers false when it can't tell.
+        assertTrue(filter({ false }).allowsCall("+49 170 9999999"))
+    }
+
+    @Test
+    fun `a slow answer times out to ringing`() = runBlocking {
+        val started = System.nanoTime()
+        assertTrue(filter({ delay(10_000); true }, timeoutMs = 100).allowsCall("+49 170 9999999"))
+        assertTrue((System.nanoTime() - started) / 1_000_000 < 2_000)
+    }
+}

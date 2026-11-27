@@ -407,6 +407,13 @@ val GUI_CONFIG_FIELDS: List<ConfigField> = listOf(
         ConfigChoice("Watch → desktop", "to_host") { it.dndSync == StoandlConfig.DndSyncMode.TO_HOST },
         ConfigChoice("Both ways", "both") { it.dndSync == StoandlConfig.DndSyncMode.BOTH },
     )),
+    toggle("notification.respect_dnd", S_FORWARDING, "Respect Do Not Disturb (older watches)",
+        "Don't send notifications or ring calls during Do Not Disturb",
+        help = "Only for watches that take no settings from stoandl (Pebble Time, Time Steel and other classic " +
+            "models): while this device is in Do Not Disturb their notifications are dropped and calls don't ring, " +
+            "except urgent notifications and callers under Ring during Do Not Disturb. Newer watches use Respect " +
+            "Phone Do Not Disturb under Watch settings, which delivers quietly instead of dropping. On a fresh " +
+            "install, libpebble3 copies this once to that watch setting.") { it.notificationRespectDnd },
     int("notification.catch_up_minutes", S_FORWARDING, "Catch up after reconnecting",
         "Also send missed notifications up to this old (minutes)",
         help = "When the watch comes back, it also gets notifications it missed within this window. Nothing from " +
@@ -442,7 +449,9 @@ val GUI_CONFIG_FIELDS: List<ConfigField> = listOf(
     toggle("notification.sync_dismissals", S_NOTIF_WATCH, "Clear dismissed notifications",
         "Remove from the watch what you dismissed on this device",
         help = "A notification closed here, read in its app, or closed by an extension disappears from the watch " +
-            "too. A popup that merely timed out into the history stays.") { it.notificationSyncDismissals },
+            "too. A popup that merely timed out into the history stays. To also remove it from the watch's " +
+            "notification history, turn on Sync Notification Dismissals in Watch settings (PebbleOS 4.46 or " +
+            "later).") { it.notificationSyncDismissals },
     toggle("notification.per_app", S_PER_APP, "Per-app settings",
         "Remember each app so it can be muted or styled",
         help = "Every app that notifies gets an entry on the Alerts tab (mute, vibration, icon, colour, app name, " +
@@ -463,6 +472,17 @@ val GUI_CONFIG_FIELDS: List<ConfigField> = listOf(
             "shows its own call screen; Missed call still arrives. Their title also names the caller when the " +
             "number isn't in your contacts. \"calls\" is GNOME Calls; Plasma Mobile's Phone app needs no entry.",
         placeholder = "calls") { it.dialerApps },
+    list("call.dnd_allow", S_CALLS, "Ring during Do Not Disturb",
+        "Callers that still ring the watch while Do Not Disturb is on",
+        help = "Applies only while Respect Phone Do Not Disturb (Watch settings) or Respect Do Not Disturb (older " +
+            "watches) is on and this device is in Do Not Disturb; other calls then stay off the watch. Numbers " +
+            "match on their last digits, names match your contacts. Missed calls still reach the timeline.",
+        placeholder = "+49 170 1234567,Alice") { it.callDndAllow },
+    toggle("call.answer_on_speaker", S_CALLS, "Answer on speaker",
+        "Calls answered on the watch switch to the loudspeaker",
+        help = "Not while a headset or Bluetooth audio is in use, nor when stoandl can't tell (no pactl). Needs " +
+            "callaudiod, which GNOME Calls and Plasma Dialer use for call audio. Calls answered on the phone " +
+            "stay as they are.") { it.callAnswerOnSpeaker },
     list("contacts.vcard_paths", S_CALLS, "Contacts for caller ID",
         "vCard files or folders used to name incoming callers",
         help = "Numbers are matched on their last digits, so +49… and 0… forms both work; folders are searched " +
