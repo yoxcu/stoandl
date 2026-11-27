@@ -210,7 +210,8 @@ class WeatherPluginTest {
         val p = env.props()
         assertEquals(5.0, p.getValue(WeatherPlugin.PROPERTY_UV_INDEX).shape<NumericValueShape>(SourceShapeNames.NUMERIC_VALUE).value,
             "the hour it was fetched in (10:00)")
-        assertEquals(55.0, p.getValue(WeatherPlugin.PROPERTY_HUMIDITY).shape<NumericValueShape>(SourceShapeNames.NUMERIC_VALUE).value)
+        assertEquals(62.0, p.getValue(WeatherPlugin.PROPERTY_HUMIDITY).shape<NumericValueShape>(SourceShapeNames.NUMERIC_VALUE).value,
+            "today's mean, as upstream's")
         assertEquals(60.0, p.getValue(WeatherPlugin.PROPERTY_UTC_OFFSET).shape<NumericValueShape>(SourceShapeNames.NUMERIC_VALUE).value)
         assertEquals("23°C", p.getValue(WeatherPlugin.PROPERTY_FEELS_LIKE).shape<ShortTextShape>(SourceShapeNames.SHORT_TEXT).text)
     }

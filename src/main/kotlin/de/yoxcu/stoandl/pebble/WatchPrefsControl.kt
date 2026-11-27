@@ -90,9 +90,10 @@ class WatchPrefsControl(
     private val connectedCapabilities: () -> Set<ProtocolCapsFlag>? = { null },
     /** The connected watch's capabilities, else the most recently connected watch's, as [lastKnownFirmware]. */
     private val lastKnownCapabilities: () -> Set<ProtocolCapsFlag>? = connectedCapabilities,
-    /** Whether weather sync owns the night-backlight times ([WatchPrefText.MINUTE_OF_DAY]: `weather.enabled` and
-     *  `weather.backlight_sun_times` on), so [applyConfigured] leaves their pins alone. */
-    private val sunTimesFromWeather: () -> Boolean = { false },
+    /** Whether weather sync sets the night-backlight times ([WatchPrefText.MINUTE_OF_DAY]) of a watch with these
+     *  prefs (`WeatherSync.setsBacklightTimes`): [applyConfigured] then leaves their pins alone and [list] flags
+     *  them `fromweather`. */
+    private val sunTimesFromWeather: (List<WatchPreference<*>>) -> Boolean = { false },
 ) {
     /** `<id>@<firmware>` pins already reported as too new for the watch, so a reconnect logs them at DEBUG. */
     private val tooNewReported: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -107,13 +108,15 @@ class WatchPrefsControl(
         if (prefs.isEmpty()) return
         val firmware = connectedFirmware()
         val capabilities = connectedCapabilities()
+        // The watch's prefs, read only for a pin of the night-backlight times; unread, the pins apply.
+        val sunFromWeather by lazy { loadPrefs()?.let(sunTimesFromWeather) == true }
         prefs.forEach { (id, raw) ->
             val pref = WatchPref.from(id)
             if (pref == null) {
                 log.warn { "Unknown watch pref '$id' in config — ignoring (try 'stoandl settings')" }
                 return@forEach
             }
-            if (id in WatchPrefText.MINUTE_OF_DAY && sunTimesFromWeather()) {
+            if (id in WatchPrefText.MINUTE_OF_DAY && sunFromWeather) {
                 val message = "Not applying watch pref $id: Night backlight follows the sun " +
                     "(weather.backlight_sun_times) sets it from the forecast"
                 if (sunPinsReported.add(id)) log.info { message } else log.debug { message }
@@ -188,7 +191,8 @@ class WatchPrefsControl(
     /**
      * Tab-separated records in [WatchPrefText.displayOrder] (by section, then as its table lists them): `id \t type \t
      * current \t default \t allowed \t flags \t name \t description \t section \t help \t requires`. `flags` is a comma list: `debug` for an
-     * advanced pref, `needsfw` for one the watch's firmware ([lastKnownFirmware]) is too old for. A requires clause naming a pref the
+     * advanced pref, `needsfw` for one the watch's firmware ([lastKnownFirmware]) is too old for, `fromweather` for a
+     * night-backlight time weather sync sets ([sunTimesFromWeather]). A requires clause naming a pref the
      * watch's firmware ([lastKnownFirmware]) is too old for is left out: that firmware ignores it, so it gates
      * nothing. So is one naming a pref only some firmware has while no firmware is known, rather than lock
      * rows that may be the user's to set. A pref the watch ([lastKnownCapabilities]) reads as something else
@@ -198,6 +202,7 @@ class WatchPrefsControl(
     fun list(): List<String> {
         val current = loadPrefs()?.let(::readByLastKnownWatch) ?: return emptyList()
         val firmware = lastKnownFirmware()
+        val sunFromWeather = sunTimesFromWeather(current)
         return current.sortedWith(compareBy(WatchPrefText.displayOrder) { it.pref }).map { wp ->
             val pref = wp.pref
             val gatedBy = WatchPrefText.requiredPref(pref)?.let { WatchPref.from(it) }
@@ -212,6 +217,7 @@ class WatchPrefsControl(
                 listOfNotNull(
                     "debug".takeIf { pref.isDebugSetting },
                     "needsfw".takeIf { tooOldFor(pref, firmware) != null },
+                    "fromweather".takeIf { sunFromWeather && pref.id in WatchPrefText.MINUTE_OF_DAY },
                 ).joinToString(","),
                 WatchPrefText.name(pref),
                 describe(pref, quickLaunchNote(pref)),

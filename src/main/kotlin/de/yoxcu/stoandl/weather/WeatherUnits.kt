@@ -9,7 +9,6 @@ import io.rebble.libpebblecommon.database.entity.WindUnits
 import io.rebble.libpebblecommon.services.FirmwareVersion
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
  * Whether weather goes to the watch in °F: the one temperature-unit rule every weather consumer follows (weather
@@ -36,7 +35,11 @@ fun windUnits(prefs: List<WatchPreference<*>>, imperial: Boolean): WindUnits =
     (prefs.firstOrNull { it.pref == EnumWatchPref.WindSpeed }?.valueOrDefault() as? WindUnits ?: WindUnits.FromDistance)
         .resolved(imperial)
 
-/** [weatherFahrenheit] as it changes: on a units change on the host, on the watch, or of the temperature pref. */
+/**
+ * [weatherFahrenheit] on every units change on the host or the watch, the temperature pref included, repeats
+ * included: [firmware] is read, not followed, so a watch switch changes the rule without an emission here, and a
+ * value equal to the last one emitted can still be a change against what the watch last got. The collector
+ * compares with the unit it last sent.
+ */
 fun LibPebble.weatherInFahrenheit(firmware: () -> FirmwareVersion?): Flow<Boolean> =
     combine(healthSettings, watchPrefs) { health, prefs -> weatherFahrenheit(prefs, health.imperialUnits, firmware()) }
-        .distinctUntilChanged()

@@ -1993,7 +1993,7 @@ class PebbleIntegration(
                 watches.filterIsInstance<ConnectedPebbleDevice>().firstOrNull()?.watchInfo?.capabilities
                     ?: watches.filterIsInstance<KnownPebbleDevice>().maxByOrNull { it.lastConnected }?.capabilities
             },
-            sunTimesFromWeather = { config.weatherEnabled && config.weatherBacklightSunTimes },
+            sunTimesFromWeather = { prefs -> weatherSyncRef.get()?.setsBacklightTimes(prefs) == true },
         )
         watchPrefsControlRef.set(control)
         log.info {

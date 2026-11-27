@@ -287,7 +287,11 @@ lives in `pebble/WatchPrefText.kt`; `gui/tools/watch-pref-text.tsv` is its gener
 ([GUI mock fixtures](#gui-mock-fixtures)). `flags` is a comma list: `debug` for advanced settings, `needsfw`
 for a pref the watch's firmware is too old for (the release the description's *Needs PebbleOS … or later* note
 names, from the same libpebble3 table; judged by the connected, else the last connected watch, and never set with
-none known). Such a pref can still be set: it syncs once the watch is updated. `type` ∈ **`bool`** (`current`/`allowed`
+none known). Such a pref can still be set: it syncs once the watch is updated. `fromweather` marks the two
+night-backlight times while weather sync sets them: weather sync runs (`weather.enabled` with a place, a source or
+GPS) with `weather.backlight_sun_times` on, and the watch has *Change Backlight Color at Night* on and its time zone
+not set by hand (`WeatherSync.setsBacklightTimes`, the rule the pins follow too). The GUI shows them read-only then and
+re-reads the list on a `ConfigChanged` for a `weather.*` key. `type` ∈ **`bool`** (`current`/`allowed`
 = `true|false`), **`number`** (`current` is the value with its unit appended, e.g. `3000 ms`; `allowed`
 is `min..max[ unit]`), **`enum`** (`current` + `allowed` are **display names** like `Standard - Low`,
 not the Kotlin constant — round-trip-safe, `SetWatchPref` accepts either. A code the watch holds that libpebble3
@@ -305,8 +309,8 @@ and `SetWatchPref` refuses it then; with no watch connected it is listed, `descr
 `; touch watches only` (or `; PebbleOS 4.38 or later`)), **`color`** (`current` is `0xRRGGBB`; `allowed` is `RRGGBB|<preset name>|…`), **`time`** (a minute of
 the day: the night-backlight times `lightColorSunriseMinute`/`lightColorSunsetMinute`, `current`/`default` a 24 h
 `HH:MM`, `allowed` the literal `HH:MM`; `SetWatchPref` takes `HH:MM` or a plain minute count such as `450`. While
-`weather.enabled` and `weather.backlight_sun_times` are on, weather sync writes them from the forecast and their
-`watch.*` pins are skipped), and
+weather sync writes them from the forecast, they carry the `fromweather` flag and their `watch.*` pins are skipped),
+and
 **`schedule`** (the Quiet Time weekday/weekend hours: `current`/`default` are a 24 h `HH:MM-HH:MM`
 window in the watch's local time, where an end before the start runs overnight; `allowed` is the
 literal `HH:MM-HH:MM`. The hours alone do nothing: the matching `bool` pref
@@ -591,7 +595,7 @@ per-service masters (notifications, weather, calendar, music, health, dnd) are o
 |---|---|
 | `ListWatches` | `name` · `state`(connected/recovery/connecting/disconnected) · `battery`(0–100 or empty) · `transport`(ble/classic or empty) · `color`(#rrggbb or empty) · `accent`(#rrggbb or empty) · `shape`(round/rect) · `updating`(reboot:/prf:`<version>` or empty) |
 | `ListApps` | `uuid` · `type` · `order` · `flags`(⊆ active,sideloaded,config,system,synced) · `title` · `developer` · `version` |
-| `ListWatchPrefs` | `id` · `type` · `current` · `default` · `allowed` · `flags`(⊆ debug,needsfw) · `name` · `description` · `section` · `help` · `requires` |
+| `ListWatchPrefs` | `id` · `type` · `current` · `default` · `allowed` · `flags`(⊆ debug,needsfw,fromweather) · `name` · `description` · `section` · `help` · `requires` |
 | `ListCalendars` | `id` · `name` · `enabled`/`disabled` · `accountId`(owning source id, `discover`, or empty) |
 | `ListCalendarSources` | `id`(`caldav:`/`ical:`/`ics:`…) · `type`(caldav/ical/ics) · `url` · `username` · `label` · `lastError` · `lastSync`(epoch s or empty) — never the password |
 | `ListLanguages` | `id` · `isoLocal` · `displayName` · `installed`(yes/no) · `source`(rebble/github/pebbleos) |

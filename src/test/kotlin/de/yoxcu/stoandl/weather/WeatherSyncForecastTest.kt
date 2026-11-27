@@ -3,17 +3,26 @@
 package de.yoxcu.stoandl.weather
 
 import de.yoxcu.stoandl.util.LenientJson
+import io.rebble.libpebblecommon.connection.LibPebble
+import io.rebble.libpebblecommon.database.dao.WatchPreference
+import io.rebble.libpebblecommon.database.entity.BoolWatchPref
 import io.rebble.libpebblecommon.weather.WeatherDailyForecast
 import io.rebble.libpebblecommon.weather.WeatherHourlyForecast
 import io.rebble.libpebblecommon.weather.WeatherLocationData
 import io.rebble.libpebblecommon.weather.WeatherType
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import java.lang.reflect.Proxy
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
@@ -43,21 +52,21 @@ class WeatherSyncForecastTest {
         assertEquals(7, p.dailyForecast.size)
         assertEquals((0 until 7).map { m + it * 86_400L + 5 * 3600 + 1800 }, p.dailyForecast.map { it.sunriseUtcSecs })
         assertEquals((0 until 7).map { m + it * 86_400L + 21 * 3600 }, p.dailyForecast.map { it.sunsetUtcSecs })
-        // Today's wind, feels-like and humidity are the current reading; later days the day's own.
+        // Today's wind and feels-like are the current reading, later days the day's own; humidity is each day's mean.
         val (today, tomorrow) = p.dailyForecast
         assertEquals(WeatherDailyForecast(
             highTemp = 20, lowTemp = 10, weatherType = WeatherType.Sun, precipProbability = 0, windSpeedMph = 10,
-            uvIndexX10 = 55, feelsLikeTemp = 23, windDirectionDeg = 250, wmoCode = 0, humidityPct = 55, precipSumMm = 0,
+            uvIndexX10 = 55, feelsLikeTemp = 23, windDirectionDeg = 250, wmoCode = 0, humidityPct = 62, precipSumMm = 0,
             sunriseUtcSecs = m + 5 * 3600 + 1800, sunsetUtcSecs = m + 21 * 3600,
         ), today)
         assertEquals(13, tomorrow.windSpeedMph, "mph as fetched")
         assertEquals(65.toShort(), tomorrow.uvIndexX10, "UV ×10")
         assertEquals(20.toShort(), tomorrow.feelsLikeTemp)
         assertEquals(181, tomorrow.windDirectionDeg)
-        assertNull(tomorrow.humidityPct)
+        assertEquals(65, tomorrow.humidityPct, "the day's mean, rounded")
         // Today's scalars.
         assertEquals(23.toShort(), p.todayFeelsLikeTemp)
-        assertEquals(43.toShort(), p.todayUvIndexX10, "the current UV")
+        assertEquals(55.toShort(), p.todayUvIndexX10, "the day's peak, not the current UV (the hours carry that)")
         assertEquals(0.toShort(), p.todayPrecipProbability)
         assertEquals(10, p.todayWindSpeed)
         assertEquals(250, p.todayWindDirection)
@@ -134,11 +143,41 @@ class WeatherSyncForecastTest {
     }
 
     @Test
+    fun `weather owns the night-backlight times only where it sets them`() {
+        val scope = CoroutineScope(SupervisorJob())
+        val on = WeatherSync(noLibPebble, scope, emptyList(), 30, backlightSunTimes = true)
+        val off = WeatherSync(noLibPebble, scope, emptyList(), 30, backlightSunTimes = false)
+        try {
+            val night = WatchPreference(BoolWatchPref.BacklightColorDayNightEnabled, true)
+            val manualZone = WatchPreference(BoolWatchPref.TimezoneSourceIsManual, true)
+            assertTrue(on.setsBacklightTimes(listOf(night)))
+            assertFalse(off.setsBacklightTimes(listOf(night)), "weather.backlight_sun_times off")
+            assertFalse(on.setsBacklightTimes(emptyList()), "the night colour is off by default")
+            assertFalse(on.setsBacklightTimes(listOf(night, manualZone)), "a time zone set by hand is left alone")
+        } finally {
+            on.stop()
+            off.stop()
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun `a polar day or night or no day gives nothing`() {
         assertNull(sunTimesFor(listOf(day("2026-06-21T00:00:00Z", "2026-06-21T00:00:00Z")), berlin))
         assertNull(sunTimesFor(emptyList(), berlin))
     }
 }
+
+/** A LibPebble nothing may call. */
+private val noLibPebble: LibPebble =
+    Proxy.newProxyInstance(LibPebble::class.java.classLoader, arrayOf(LibPebble::class.java)) { proxy, method, args ->
+        when (method.name) {
+            "toString" -> "no LibPebble"
+            "hashCode" -> System.identityHashCode(proxy)
+            "equals" -> proxy === args?.firstOrNull()
+            else -> throw UnsupportedOperationException("LibPebble.${method.name}")
+        }
+    } as LibPebble
 
 /** Canned Open-Meteo forecast replies (`timeformat=unixtime`, `timezone=auto`, UTC+1), for the weather tests. */
 internal object OpenMeteoReply {
@@ -150,9 +189,9 @@ internal object OpenMeteoReply {
     private fun arr(values: List<Any?>) = values.joinToString(",", "[", "]") { it?.toString() ?: "null" }
 
     /**
-     * Every field WeatherSync asks for: [days] days (high 20.4+i, low 10+i, sunrise 05:30, sunset 21:00) and
-     * [hours] hours from local midnight (temperature = the hour of the day, the last of the second day −200;
-     * [nullHour] has none).
+     * Every field WeatherSync asks for, plus the current humidity and UV it leaves to the day's mean and peak:
+     * [days] days (high 20.4+i, low 10+i, sunrise 05:30, sunset 21:00) and [hours] hours from local midnight
+     * (temperature = the hour of the day, the last of the second day −200; [nullHour] has none).
      */
     fun full(days: Int = 7, hours: Int = 168, nullHour: Int? = null): String {
         val d = 0 until days
@@ -172,7 +211,8 @@ internal object OpenMeteoReply {
                "precipitation_sum":${arr(d.map { 0.4 * it })},
                "uv_index_max":${arr(d.map { 5.5 + it })},
                "wind_speed_10m_max":${arr(d.map { 12.0 + it })},
-               "wind_direction_10m_dominant":${arr(d.map { 180 + it })}},
+               "wind_direction_10m_dominant":${arr(d.map { 180 + it })},
+               "relative_humidity_2m_mean":${arr(d.map { 61.6 + 3 * it })}},
              "hourly":{"time":${arr(h.map { MIDNIGHT + it * 3600L })},
                "temperature_2m":${arr(h.map { if (it == nullHour) null else if (it == 47) -200.0 else (it % 24).toDouble() })},
                "weather_code":${arr(h.map { 0 })},

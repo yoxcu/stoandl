@@ -12,8 +12,8 @@ daemon get <key>`, or in `gui/tools/config-schema.tsv`, the copy the tests gener
 `requires` naming real keys and options, egress rows off by default, `stoandl.conf.example` at the
 defaults), but the *Applies* column is prose and only a human can keep it honest.
 
-**Scope.** `stoandl.conf` has 91 top-level keys plus two prefix families (`watch.<prefId>`,
-`extension.<name>.<key>`). 87 of them are rendered by the schema-driven Settings pages, which also render
+**Scope.** `stoandl.conf` has 100 top-level keys plus two prefix families (`watch.<prefId>`,
+`extension.<name>.<key>`). 96 of them are rendered by the schema-driven Settings pages, which also render
 two secrets (`voice.api_key`, `tts.api_key`, kept in the keyring, never in the file); the remaining four
 are reachable through a **richer dedicated surface** and are listed in
 [§3](#3-keys-deliberately-not-in-the-schema). Nothing is unreachable.
@@ -99,6 +99,7 @@ All `weather.*` keys reconcile through `applyWeather()`, which tears down and re
 | Weather | `weather.gps` | toggle | live | — | `false` |
 | Weather | `weather.reverse_geocode` | toggle | live | — (opt-in egress) | `false` |
 | Weather on the watch | `weather.pins` | toggle | live | — | `true` |
+| Weather on the watch | `weather.backlight_sun_times` | toggle | live | — (requires `weather.enabled`; no egress of its own) | `true` |
 | Weather on the watch | `weather.intercept_pkjs` | toggle | live | — (opt-in egress) | `false` |
 | Weather on the watch | `weather.interval` | int | live | 5–1440 min | `30` |
 | Advanced weather | `weather.location_source` | combo | live | manual/gnome/command | `None` |

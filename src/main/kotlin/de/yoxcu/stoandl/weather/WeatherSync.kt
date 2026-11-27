@@ -388,6 +388,16 @@ class WeatherSync(
         withTimeoutOrNull(5.seconds) { libPebble.watchPrefs.first() } ?: emptyList()
 
     /**
+     * Whether this sync sets the night-backlight times of a watch with [prefs]: [backlightSunTimes] on, the night
+     * colour on and the time zone not set by hand ([syncBacklightSunTimes]'s rule). The one owner rule: while it
+     * holds, the `watch.*` pins of the two times are skipped and the GUI shows them read-only; otherwise they are
+     * the user's. A sync that has no forecast yet (the place didn't answer) still owns them.
+     */
+    fun setsBacklightTimes(prefs: List<WatchPreference<*>>): Boolean =
+        backlightSunTimes && prefBool(prefs, BoolWatchPref.BacklightColorDayNightEnabled) &&
+            !prefBool(prefs, BoolWatchPref.TimezoneSourceIsManual)
+
+    /**
      * Upstream's `updateBacklightColorSchedule`: today's sunrise and sunset at the main place ([primaryForecast],
      * the pins' rule) become the minutes the watch switches its backlight colour at, in this device's time zone,
      * the one the watch is synced to. Nothing is written while the night colour is off, while the watch keeps a
@@ -395,12 +405,10 @@ class WeatherSync(
      * libpebble3 holds the keys for firmware before 4.42, which doesn't have them.
      */
     private fun syncBacklightSunTimes(results: List<LocationForecast>, prefs: List<WatchPreference<*>>) {
-        fun bool(pref: BoolWatchPref) =
-            prefs.firstOrNull { it.pref == pref }?.valueOrDefault() as? Boolean ?: pref.defaultValue
         fun minute(pref: NumberWatchPref) =
             prefs.firstOrNull { it.pref == pref }?.valueOrDefault() as? Long ?: pref.defaultValue
-        if (!bool(BoolWatchPref.BacklightColorDayNightEnabled)) return
-        if (bool(BoolWatchPref.TimezoneSourceIsManual)) {
+        if (!prefBool(prefs, BoolWatchPref.BacklightColorDayNightEnabled)) return
+        if (prefBool(prefs, BoolWatchPref.TimezoneSourceIsManual)) {
             val message = "Night backlight times not set from the forecast: the watch's time zone is set by hand"
             if (!manualZoneLogged) log.info { message } else log.debug { message }
             manualZoneLogged = true
@@ -570,10 +578,10 @@ private fun keyFor(name: String): Uuid {
 }
 
 private const val CURRENT_FIELDS =
-    "temperature_2m,weather_code,apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_direction_10m,uv_index"
+    "temperature_2m,weather_code,apparent_temperature,wind_speed_10m,wind_direction_10m"
 private const val DAILY_FIELDS = "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset," +
     "precipitation_probability_max,precipitation_sum,uv_index_max,wind_speed_10m_max,wind_direction_10m_dominant," +
-    "apparent_temperature_max"
+    "apparent_temperature_max,relative_humidity_2m_mean"
 private const val HOURLY_FIELDS = "temperature_2m,weather_code,precipitation_probability,precipitation,uv_index"
 
 /** The days the watch's v4 forecast list holds (firmware WEATHER_DB_MAX_FORECAST_DAYS). */
@@ -590,6 +598,10 @@ internal fun sourcesText(results: List<LocationForecast>): String =
         "$source: ${names.joinToString(", ")}"
     }
 
+/** [pref]'s value in [prefs], its default when they don't hold it. */
+private fun prefBool(prefs: List<WatchPreference<*>>, pref: BoolWatchPref): Boolean =
+    prefs.firstOrNull { it.pref == pref }?.valueOrDefault() as? Boolean ?: pref.defaultValue
+
 /** A minute of the day as `HH:MM`. */
 private fun clockText(minute: Int) = String.format(java.util.Locale.ROOT, "%02d:%02d", minute / 60, minute % 60)
 
@@ -598,7 +610,8 @@ private fun clockText(minute: Int) = String.format(java.util.Locale.ROOT, "%02d:
  * without the current temperature and two complete days (today's and tomorrow's forecast are the v3 record).
  *
  * The v4 extras follow upstream's WeatherFetcher: a daily row per complete day (up to [FORECAST_DAYS]; today's
- * wind, feels-like and humidity are the current reading, as the watch expects them to match its today fields),
+ * wind and feels-like are the current reading, as the watch expects them to match its today fields; humidity is
+ * the day's mean and today's UV the day's peak, which the watch's warnings read as the day's figures),
  * today's and tomorrow's hours (the hourly series starts at the place's local midnight, so hours 24–47 are
  * tomorrow; a series stops at its first missing hour rather than shift the rest), UV ×10, wind in mph and the
  * place's UTC offset. Each extra the reply lacks stays null or empty, which the watch reads as unknown.
@@ -630,7 +643,7 @@ internal fun populatedFrom(
                     feelsLikeTemp = (if (today) cur.apparentTemperature else d.apparentMax.getOrNull(i))?.toTemp(),
                     windDirectionDeg = if (today) cur.windDirection else d.windDirectionDominant.getOrNull(i),
                     wmoCode = code,
-                    humidityPct = if (today) cur.humidity else null,
+                    humidityPct = d.humidityMean.getOrNull(i)?.roundToInt(),
                     precipSumMm = d.precipSum.getOrNull(i)?.roundToInt(),
                     sunriseUtcSecs = d.sunrise.getOrNull(i),
                     sunsetUtcSecs = d.sunset.getOrNull(i),
@@ -658,7 +671,7 @@ internal fun populatedFrom(
         latitude = resp.latitude,
         longitude = resp.longitude,
         dailyForecast = daily,
-        todayUvIndexX10 = cur.uvIndex?.toX10(),
+        todayUvIndexX10 = daily[0].uvIndexX10,
         todayPrecipProbability = daily[0].precipProbability,
         todayWindSpeed = cur.windSpeed?.roundToInt(),
         todayWindDirection = cur.windDirection,

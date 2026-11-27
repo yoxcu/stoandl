@@ -54,7 +54,7 @@ class WatchPrefsControlTest {
         connectedFirmware = { firmware },
         connectedWatchType = { watchType },
         connectedCapabilities = { capabilities },
-        sunTimesFromWeather = { sunFromWeather },
+        sunTimesFromWeather = { prefs -> sunFromWeather && prefs == listed },
     )
 
     @Test
@@ -506,6 +506,21 @@ class WatchPrefsControlTest {
         sunFromWeather = false
         control.applyConfigured(pins)
         assertEquals(listOf<Any?>(1215L, true), written.map { it.value })
+    }
+
+    @Test
+    fun `the night-backlight times weather sets list as fromweather, the rest of the list as before`() {
+        listed = listOf(
+            WatchPreference(BoolWatchPref.BacklightColorDayNightEnabled, true),
+            WatchPreference(NumberWatchPref.BacklightColorSunriseMinute, null),
+            WatchPreference(NumberWatchPref.BacklightColorSunsetMinute, null),
+        )
+        fun flags() = control.list().associate { it.split('\t').let { r -> r[0] to r[5] } }
+        sunFromWeather = true
+        assertEquals(mapOf("lightColorDayNightEnabled" to "", "lightColorSunriseMinute" to "fromweather",
+            "lightColorSunsetMinute" to "fromweather"), flags(), "judged by the watch's prefs, as the pins are")
+        sunFromWeather = false
+        assertEquals(setOf(""), flags().values.toSet(), "the user's while weather doesn't set them")
     }
 
     // ---- Quiet Time schedule slots (PebbleOS 4.42; the fork's QuietTimeSlotWatchPref and retiredFrom) -------------

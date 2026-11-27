@@ -53,6 +53,7 @@ internal data class OpenMeteoForecast(
         @SerialName("uv_index_max") val uvIndexMax: List<Double?> = emptyList(),
         @SerialName("wind_speed_10m_max") val windSpeedMax: List<Double?> = emptyList(),
         @SerialName("wind_direction_10m_dominant") val windDirectionDominant: List<Int?> = emptyList(),
+        @SerialName("relative_humidity_2m_mean") val humidityMean: List<Double?> = emptyList(),
     )
 
     /** One row per hour from today's local midnight (`timezone=auto`). */

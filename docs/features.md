@@ -875,7 +875,7 @@ new is contacted) ([TESTING §5.82](../TESTING.md)):
   sets the Time 2's *Change Backlight Color at Night* times to the main place's sunrise and sunset (PebbleOS
   4.42), unless that is off or the watch's time zone is set by hand. The two times now list as `HH:MM`
   (`stoandl settings set lightColorSunriseMinute 6:45`); the GUI puts the switch under the night colour and shows
-  the times read-only while it is on.
+  the times read-only while weather sync sets them (one daemon rule, which the `watch.*` pins follow too).
 
 ### Find my phone
 
