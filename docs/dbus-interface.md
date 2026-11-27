@@ -19,7 +19,7 @@ document is the contract between the daemon and any out-of-process front-end.
 > gdbus introspect --session --dest de.yoxcu.stoandl --object-path /de/yoxcu/stoandl
 > ```
 >
-> A live introspection should show the 122 methods below **plus 11 signals** (see
+> A live introspection should show the 123 methods below **plus 11 signals** (see
 > [Eleven signals](#eleven-signals-augment-polling-no-properties)) and no properties.
 
 ## Service summary
@@ -96,14 +96,14 @@ the public control API — callers never invoke it; BlueZ does.
 
 ### Type signatures
 
-Six types appear across the 122 methods and the signals:
+Six types appear across the 123 methods and the signals:
 
 | Kotlin | D-Bus sig | Plain language |
 |---|---|---|
 | `String` | `s` | string |
 | `Boolean` | `b` | boolean |
 | `Int` | `i` | signed 32-bit int (`SetAppOrder`'s position, the health `offset`, the progress signals' `percent`) |
-| `Long` | `x` | signed 64-bit int (only the `sinceEpoch` of `BatteryHistory`/`BatteryActivity`/`BatteryPower`) |
+| `Long` | `x` | signed 64-bit int (only the `sinceEpoch` of `BatteryHistory`/`BatteryActivity`/`BatteryPower`/`BatteryWatchfaces`) |
 | `Double` | `d` | double (only the coordinates of `AddWeatherLocation`) |
 | `List<String>` | `as` | array of strings (one per record; fields tab-separated) |
 
@@ -143,6 +143,7 @@ tab-separated payloads. "CLI" is the `stoandl` subcommand that calls each method
 | `BatteryInsights` | `(s) → s` | Derived insights for the GUI Battery card. `ok:` + 12 tab fields (see below), `unknown:<name>` (too little data), or `notready:`. | `watch battery insights` |
 | `BatteryActivity` | `(s,x) → s` | Per-interval drop + notification counts for `(watch, sinceEpoch)`. `ok:` + newline-joined `ts\tdrop\tnotif\tnotifDnd` records (see below); `notready:` when capture is off. | `watch battery activity` |
 | `BatteryPower` | `(s,x) → s` | Estimated battery-drain attribution for `(watch, sinceEpoch)` (heartbeat only). `ok:` + newline-joined `category\testDrainPct\tsharePct` slices, largest first (empty body for a GATT-only watch); `notready:`. | `watch battery power` |
+| `BatteryWatchfaces` | `(s,x) → s` | Measured drain per watchface for `(watch, sinceEpoch)` (heartbeat, fw ≥ 4.39). `ok:` + newline-joined `uuid\tname\thours\tdropPerHour\tlastSeen\tfew\tcurrent` records, most hours first (see below; empty body without heartbeat data); `notready:` when capture is off. | `watch battery faces` |
 | `HeartbeatInfo` | `(s) → s` | Header of the newest captured analytics heartbeat for `watch` (connected watch; empty = the connected one). `ok:watchTs\trx\tsize\tversion\tbuildId\tfw\tknown\tmetricCount` (see below); `unknown:<label>` (watch not connected, or no heartbeat captured yet); `notready:` (`battery.heartbeat` off). | none (`watch battery heartbeat` reads the files offline) |
 | `HeartbeatMetrics` | `(s) → as` | **Every** metric of that newest heartbeat in wire order, one `name\tvalue\ttext\traw` record each (101 on fw ≥ 4.33). Empty whenever `HeartbeatInfo` is not `ok:` or says `known` 0. | none (`watch battery heartbeat --all` decodes the files offline) |
 | `Connect` | `(s) → s` | Connect/switch to a known watch by name (exact-then-unique-substring); hands it the single connection slot: it gets the persisted connection goal and every other watch loses it, so only it reconnects after a restart. Refused (`error:`) while a firmware or language update runs or a pairing window is open (its end hands the goal back to the watch that had it), unless it names the watch that is connecting or connected. Empty name: resume after `Disconnect` (the watch holding the connection goal connects again; when no watch, a new one being paired included, holds it and no pairing window is open, a lone known watch, or with Bluetooth on the most recently connected one, gets it). A name resumes too. Inside a Quiet Time pause the `ok:` message says the link comes back when Quiet Time ends. | `watch connect [name]` |
@@ -200,6 +201,16 @@ on-time weight, so `estDrainPct` is a percent of battery (slices sum to the wind
 the window has no measured discharge to anchor to) and `sharePct` is the slice's share of it. A modeled
 **estimate**, not measured energy — the record has no per-subsystem mAh. Powers the GUI's "what drew
 power" pie. See [battery-insights.md](battery-insights.md).
+
+`BatteryWatchfaces` record (per line, after `ok:`): `uuid \t name \t hours \t dropPerHour \t lastSeen \t
+few \t current`. `uuid` is the face's (lowercase, as `ListApps` has it, so `GetAppIcon` finds its icon),
+`name` the one the watch reported (may be empty); `hours` are the hours counted for the face (one
+decimal) and `dropPerHour` the firmware-measured SoC percent per hour over them (two decimals);
+`lastSeen` is the newest counted hour (epoch seconds); `few` is 1 under six hours, `current` 1 for the
+face the newest record names. An hour counts for a face only when it and the hour before both name it,
+it was off the charger and the face was in front for at least 80 % of it. A measured figure, but the
+whole watch's drain in those hours (backlight, notifications, heart rate count too). Powers the GUI's
+Watchfaces card. See [battery-insights.md](battery-insights.md).
 
 `HeartbeatInfo` / `HeartbeatMetrics` back the GUI's **Debug → Heartbeat** page: the raw analytics record
 the watch emits hourly, decoded in full. Both look the watch up among the **connected** watches (its
@@ -767,6 +778,7 @@ a page without a firmware check.
 | Pair progress as push (vs `PairStatus` polling) | signal | poll only | `PairStatusChanged(s status)` on each internal `pairingState` change | **wiring-only** — `pairingState` already maintained |
 | Rename / nickname a known watch | action | none | `SetWatchNickname(s watch, s nickname) → s` | **wiring-only** — `KnownPebbleDevice.setNickname()` exists |
 | Battery insights (trend, discharge rate, time-to-empty, charge cycles, voltage) | data | **shipped** | `BatteryHistory(s,x)` + `BatteryInsights(s)` | **done** — decodes the watch's hourly analytics native-heartbeat (primary; also works over Classic + backfills), with the GATT level series as fallback. See [battery-insights.md](battery-insights.md) |
+| Battery drain per watchface | data | **to be tested** | `BatteryWatchfaces(s,x)` | **done** — the heartbeat names the face on the wrist in every record since fw 4.39; the Battery page's Watchfaces card lists each face's measured %/h over the hours it alone was on (icon from `GetAppIcon`, *few hours* under six, *now* on the current face). Usage in those hours counts too. See [battery-insights.md](battery-insights.md) |
 | Battery charging state | data | **shipped** (was "not feasible" over GATT) | folded into `BatteryInsights` (`charging` field) | **done** — the heartbeat's `charge_time_ms` gives a *measured* charge signal; the GATT fallback still can't (0x180F is level-only), so it infers charging from a rising level |
 
 ### Screen 2 — Apps & Faces

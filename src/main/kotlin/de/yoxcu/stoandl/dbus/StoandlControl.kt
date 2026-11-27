@@ -299,6 +299,17 @@ interface StoandlControl : DBusInterface {
      *  disabled. */
     fun BatteryPower(watch: String, sinceEpoch: Long): String
 
+    /** Measured drain per watchface for the Battery page's Watchfaces card (heartbeat source, fw ≥
+     *  4.39). [watch] selects a watch (empty = connected); [sinceEpoch] filters the counted hours (0 =
+     *  all). Returns `ok:` + newline-joined `uuid\tname\thours\tdropPerHour\tlastSeen\tfew\tcurrent`
+     *  records, most hours first: `hours` counted for the face (an hour counts when it and the one
+     *  before name the face, it was off the charger and the face was in front for ≥ 80 % of it),
+     *  `dropPerHour` the measured SoC percent per hour over them, `lastSeen` the newest counted hour
+     *  (epoch seconds), `few` 1 under six hours, `current` 1 for the face the newest record names.
+     *  Everything the watch did in those hours counts too. `ok:` with an empty body when there's no
+     *  heartbeat data; `notready:<msg>` when battery capture is disabled. */
+    fun BatteryWatchfaces(watch: String, sinceEpoch: Long): String
+
     /** Header of the most recent captured analytics heartbeat (the GUI's Debug → Heartbeat page).
      *  [watch] selects a watch (empty = connected). Returns
      *  `ok:<watchTs>\t<rx>\t<size>\t<version>\t<buildId>\t<fw>\t<known>\t<metricCount>` — `watchTs`/`rx`

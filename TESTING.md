@@ -2850,3 +2850,23 @@ GUI: nothing new (the page runs in the browser). Off-device: `ConfigPageServerTe
 | 5.86d | CDN fonts and scripts | A v2 settings page that loads a script or font from a CDN it doesn't declare | The CDN loads are refused (console); `stoandl perms allow <app> Internet/<cdn host>` and opening the settings again fixes it. |
 | 5.86e | Plugins off, legacy apps unchanged | `plugins.enabled` off; a Clay page (5.40a) and an http(s) page (5.40f); then plugins on with a legacy app (no `usesPermissions`) | Both load and save as in 5.40, with no `Content-Security-Policy` header and no `RTCPeerConnection` removal. |
 | 5.86f | `Pebble.openUrl` | Plugins on; a page with `configPage` in its pbw that calls `Pebble.openUrl('https://example.com/help')` from a button; then from the console `Pebble.openUrl('javascript:alert(1)')` and, without a click, `Pebble.openUrl('https://example.com/')` | The button: a confirm "Open https://example.com/help?", OK opens a new tab (the promise resolves `true`), Cancel resolves `false` with no tab. `javascript:` rejects with "openUrl needs an http(s) URL" and shows no confirm. Without a click the browser may block the popup: then it resolves `false`. In the new tab `window.opener` is `null`. |
+
+## 5.87 Battery drain per watchface  ⚠️ UNVERIFIED (needs the Time 2 on fw ≥ 4.39, and again on fw ≥ 4.45 for the 575/569 B layouts)
+
+`HeartbeatStore.watchfaces` groups the hourly heartbeat's measured `soc_pct_drop` by the face it names
+(`watchface_uuid`/`watchface_name`, in every record since fw 4.39). An hour counts for a face only when it
+and the hour before name the face, it was off the charger and the face was in front for ≥ 80 % of it
+(`watchface_time_ms`). D-Bus `BatteryWatchfaces`, CLI `stoandl watch battery faces`, GUI Battery page →
+**Watchfaces** card. Off-device: `HeartbeatStoreTest` (switch, charging and app hours left out; sums and
+rates), `HeartbeatLayoutTest` (the strings at each layout's offsets). Raw strings:
+`stoandl watch battery heartbeat --all | grep watchface`.
+
+| # | Test | Steps | Expected |
+|---|------|-------|----------|
+| 5.87a | Faces named | Time 2 on fw ≥ 4.39, connected a few hours; `stoandl watch battery heartbeat --all \| grep watchface` | `watchface_name` is the face on the wrist and `watchface_uuid` its `{uuid}`, in the newest record even though no face launched in that hour. |
+| 5.87b | Two faces | Wear face A for a day off the charger, then face B for a day; `stoandl watch battery faces --since 3d` | Two rows, A and B by name, with plausible hours (about a day each, less the switch hour and charging) and a %/h near `watch battery insights`'s discharge rate; B carries `now`. The hour of the switch counts for neither. |
+| 5.87c | App hours left out | While on face B, run a workout or another app in front for most of an hour; re-run 5.87b after the next heartbeat | B's hours don't grow by that hour (its `watchface_time_ms` is well under 80 % of the hour: check with `heartbeat --all`). |
+| 5.87d | Few hours | Switch to a face C for 2–3 hours, then `faces --since 1d` | C's row has `few hours`; in the GUI it is dimmed with "few hours". |
+| 5.87e | GUI card | GUI → Watch → Battery insights, 7 days | A **Watchfaces** card below "What drew power": each face with its menu icon (a generic glyph for a face without one), its name, "1.4 %/h over 37 h", a bar scaled to the worst face, `now` on the current face, and the footer about other use counting too. Switching to 24 h re-reads it. |
+| 5.87f | Older firmware | A watch on fw ≤ 4.38 (or its stored records) | `faces` says "No watchface hours yet …"; the card shows its placeholder. |
+| 5.87g | fw ≥ 4.45 | Repeat 5.87a–b on fw 4.45/4.46 or later (575/569 B records) | Same results: the strings are read behind the two removed metrics. |

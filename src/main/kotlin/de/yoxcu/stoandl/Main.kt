@@ -176,7 +176,7 @@ private fun printUsage() {
     row("watch", "list connect disconnect pair")
     row("", "unpair repair")
     row("", "battery [history|insights|activity|")
-    row("", "         power|heartbeat] · find")
+    row("", "         power|faces|heartbeat] · find")
     row("apps", "list launch install remove order")
     row("settings", "list · set <id> <value> · reset")
     row("notif", "list mute unmute style vibe-test filter")
@@ -1561,9 +1561,10 @@ private fun ctlBattery(rest: List<String>) {
         "insights" -> batteryInsights(rest.drop(1))
         "activity" -> batteryActivity(rest.drop(1))
         "power" -> batteryPower(rest.drop(1))
+        "faces" -> batteryFaces(rest.drop(1))
         "heartbeat" -> batteryHeartbeat(rest.drop(1))
         else -> {
-            System.err.println("Usage: stoandl watch battery [history|insights|activity|power|heartbeat] [--watch <name>] [--since <dur>]")
+            System.err.println("Usage: stoandl watch battery [history|insights|activity|power|faces|heartbeat] [--watch <name>] [--since <dur>]")
             System.err.println("       heartbeat [--limit <n>] [--raw] [--all]   (--all = every metric of the newest record)")
             System.exit(EXIT_USAGE)
         }
@@ -1695,6 +1696,38 @@ private fun batteryPower(args: List<String>) {
                     val abs = if (totalDrain > 0) String.format(java.util.Locale.ROOT, "~%.2f%%", drain) else "—"
                     println(String.format(java.util.Locale.ROOT, "  %-12s %5.1f%%  %7s  %s", f.getOrElse(0) { "?" }, share, abs, bar))
                 }
+            }
+            else -> handleStatusResponse(resp)
+        }
+    }
+}
+
+// Measured drain per watchface (the GUI's Watchfaces card), from the hourly heartbeat (fw ≥ 4.39).
+private fun batteryFaces(args: List<String>) {
+    val watch = flagValue(args, "--watch") ?: ""
+    val since = System.currentTimeMillis() / 1000 - parseDurationSeconds(flagValue(args, "--since") ?: "7d")
+    withControl { control ->
+        val resp = control.BatteryWatchfaces(watch, since)
+        val (kind, body) = splitStatus(resp)
+        when (kind) {
+            "ok" -> {
+                if (body.isBlank()) {
+                    println("No watchface hours yet (needs the hourly analytics heartbeat of PebbleOS 4.39 or later).")
+                    return@withControl
+                }
+                // Wire: uuid \t name \t hours \t dropPerHour \t lastSeen \t few \t current.
+                val rows = body.split('\n').map { it.split('\t') }
+                println("  %-28s %7s %6s".format("FACE", "HOURS", "%/H"))
+                rows.forEach { f ->
+                    val name = f.getOrElse(1) { "" }.ifBlank { f.getOrElse(0) { "?" } }
+                    val notes = listOfNotNull(
+                        "few hours".takeIf { f.getOrElse(5) { "0" } == "1" },
+                        "now".takeIf { f.getOrElse(6) { "0" } == "1" },
+                    ).joinToString(", ")
+                    println("  %-28s %7s %6s  %s".format(name.take(28), f.getOrElse(2) { "?" }, f.getOrElse(3) { "?" }, notes).trimEnd())
+                }
+                println("Measured hourly drain while each face was on the wrist: an estimate, since other use")
+                println("in those hours (backlight, notifications, heart rate) counts for the face too.")
             }
             else -> handleStatusResponse(resp)
         }

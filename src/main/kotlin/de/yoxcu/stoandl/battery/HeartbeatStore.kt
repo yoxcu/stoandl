@@ -126,11 +126,15 @@ class HeartbeatStore(
         fun pct(name: String): Int = u32(name).toInt().coerceIn(0, 100)
         // Scaled percentages carry an inline u16 scale right after the u32 value; divide by it.
         fun scaled(name: String): Double = l.scaled(p, name) ?: 0.0
+        // Before fw 4.39 the face strings were cleared after every heartbeat and set only when a face
+        // launched, so a record named a face only for an hour that launched one (PebbleOS 8f40b2ab5).
+        val namesFace = compareReleases(l.fw, FACE_EVERY_HEARTBEAT) >= 0
         return HeartbeatActivity(
             ts = p.u64le(1),
             socPct = soc,
             socDropPct = l.scaled(p, SOC_DROP)?.takeIf { it in 0.0..100.0 },
             intervalMs = u32(CHARGE_MS) + u32(DISCHARGE_MS),
+            chargeMs = u32(CHARGE_MS),
             backlightMs = u32("backlight_on_time_ms"),
             backlightIntensityPct = pct("backlight_avg_intensity_pct"),
             vibratorMs = u32("vibrator_on_time_ms"),
@@ -140,6 +144,8 @@ class HeartbeatStore(
             hrmMs = u32("hrm_on_time_ms"),
             phoneCallMs = u32("phone_call_time_ms"),
             watchfaceMs = u32("watchface_time_ms"),
+            watchfaceUuid = if (namesFace) faceUuid(l.str(p, "watchface_uuid")) else null,
+            watchfaceName = if (namesFace) l.str(p, "watchface_name")?.ifEmpty { null } else null,
             btConnectedMs = u32("connectivity_connected_time_ms"),
             cpuRunningPct = scaled("cpu_running_pct"),
             cpuAppPct = scaled("task_cpu_app_pct"),
@@ -276,6 +282,46 @@ class HeartbeatStore(
         return src.entries
             .map { PowerSlice(it.key, if (anchored) it.value else 0.0, 100.0 * it.value / total) }
             .sortedByDescending { it.sharePct }
+    }
+
+    /**
+     * The measured drain per watchface over the window (the Battery page's Watchfaces card), most
+     * hours first.
+     *
+     * An hourly record counts for face X only when it and the record right before it (an hour
+     * earlier, not after a gap) both name X, so the face did not change during the hour; it was off
+     * the charger (`charge_ms` 0) with a measured `soc_pct_drop`; and the face was in the foreground
+     * for at least [FACE_FOREGROUND_MIN] of it (`watchface_time_ms`), which drops hours a workout or
+     * other app took over (the record goes on naming the face the user returns to). Per face the
+     * counted drops are summed and divided by the counted hours. A face with fewer than [FEW_HOURS]
+     * counted hours is kept but marked `few`. Only fw ≥ 4.39 names the face in every record (see
+     * [HeartbeatActivity.watchfaceUuid]); older records count for no face.
+     *
+     * This is measured, not modeled, but it is the whole watch's drain in those hours: backlight,
+     * notifications and heart-rate hours differ from day to day and count for whichever face was on.
+     */
+    fun watchfaces(serialQuery: String, sinceEpoch: Long): List<WatchfaceDrain> {
+        val rows = activity(serialQuery, 0)
+        val current = rows.lastOrNull()?.watchfaceUuid
+        class Acc(var drop: Double = 0.0, var ms: Long = 0, var lastSeen: Long = 0, var name: String? = null)
+        val faces = LinkedHashMap<String, Acc>()
+        for ((prev, r) in rows.zipWithNext()) {
+            if (r.ts < sinceEpoch) continue
+            val face = r.watchfaceUuid ?: continue
+            if (prev.watchfaceUuid != face) continue // switched during the hour, or no face before
+            if (r.ts - prev.ts !in 1..INTERVAL_MAX_MS / 1000) continue // records missing in between
+            val drop = r.socDropPct ?: continue
+            if (r.chargeMs != 0L || r.intervalMs <= 0) continue
+            if (r.watchfaceMs < FACE_FOREGROUND_MIN * r.intervalMs) continue
+            val a = faces.getOrPut(face) { Acc() }
+            a.drop += drop
+            a.ms += r.intervalMs
+            if (r.ts >= a.lastSeen) { a.lastSeen = r.ts; a.name = r.watchfaceName ?: a.name }
+        }
+        return faces.map { (uuid, a) ->
+            val hours = a.ms / 3_600_000.0
+            WatchfaceDrain(uuid, a.name, hours, a.drop / hours, a.lastSeen, hours < FEW_HOURS, uuid == current)
+        }.sortedByDescending { it.hours }
     }
 
     // ---- internals -----------------------------------------------------------------------------
@@ -427,6 +473,20 @@ class HeartbeatStore(
         private const val VOLTAGE_DELTA = "battery_voltage_delta"
         private const val CHARGE_MS = "battery_charge_time_ms"
         private const val DISCHARGE_MS = "battery_discharge_duration_ms"
+
+        /** The first release whose every heartbeat names the face on the wrist (PebbleOS 8f40b2ab5). */
+        private const val FACE_EVERY_HEARTBEAT = "4.39.0"
+
+        /** An hour counts for its face only when the face was in the foreground this share of it. */
+        private const val FACE_FOREGROUND_MIN = 0.8
+
+        /** Below this many counted hours a face's rate is marked `few`. */
+        private const val FEW_HOURS = 6.0
+
+        /** The watch's `{xxxxxxxx-…}` uuid string as stoandl writes uuids, or null when it is none. */
+        private fun faceUuid(s: String?): String? =
+            s?.removePrefix("{")?.removeSuffix("}")?.lowercase()
+                ?.takeIf { runCatching { java.util.UUID.fromString(it) }.isSuccess && it.length == 36 }
 
         /** One-hour reporting interval, with slack for a partial first record after boot. */
         private const val INTERVAL_MIN_MS = 1_800_000L // 0.5 h

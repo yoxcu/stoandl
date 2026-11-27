@@ -298,6 +298,16 @@ internal object HeartbeatLayouts {
             return raw.toDouble() / scale
         }
 
+        /** A STR metric up to its NUL, trimmed; null when this release lacks it or [p] is too short. */
+        fun str(p: ByteArray, name: String): String? {
+            val o = off(name) ?: return null
+            val m = metric(name)
+            require(m.kind == MKind.STR) { "heartbeat metric '$name' is not a string" }
+            if (o + m.size > p.size) return null
+            val end = (o until o + m.size).firstOrNull { p[it].toInt() == 0 } ?: (o + m.size)
+            return String(p, o, end - o, Charsets.UTF_8).trim()
+        }
+
         private fun metric(name: String): M = metrics.first { it.name == name }
 
         private fun at(p: ByteArray, name: String, width: Int): Int? =
@@ -329,10 +339,7 @@ internal object HeartbeatLayouts {
         return l.metrics.map { m ->
             val o = l.offsets.getValue(m.name)
             when (m.kind) {
-                MKind.STR -> {
-                    val end = (o until o + m.strLen + 1).firstOrNull { p[it].toInt() == 0 } ?: (o + m.strLen + 1)
-                    HeartbeatMetric(m.name, null, String(p, o, end - o, Charsets.UTF_8).trim(), null)
-                }
+                MKind.STR -> HeartbeatMetric(m.name, null, l.str(p, m.name), null)
                 MKind.I32 -> {
                     val v = p.i32le(o).toLong()
                     HeartbeatMetric(m.name, v.toDouble(), null, v)

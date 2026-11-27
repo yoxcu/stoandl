@@ -4,6 +4,7 @@ import de.yoxcu.stoandl.battery.HeartbeatLayoutTest.Companion.putU16
 import de.yoxcu.stoandl.battery.HeartbeatLayoutTest.Companion.putU32
 import de.yoxcu.stoandl.battery.HeartbeatLayoutTest.Companion.synthetic567
 import de.yoxcu.stoandl.battery.HeartbeatLayoutTest.Companion.synthetic569
+import de.yoxcu.stoandl.battery.HeartbeatLayoutTest.Companion.synthetic579
 import java.io.File
 import java.nio.file.Files
 import kotlin.math.abs
@@ -12,6 +13,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -142,5 +144,75 @@ class HeartbeatStoreTest {
         assertFalse(store.hasData("BAD"))
         assertTrue(store.history("BAD", 0).isEmpty())
         assertFalse(assertNotNull(store.latestDump("BAD")).known)
+    }
+
+    /** An hour with [face] on the wrist the whole time, [drop] % used; [extra] overrides metrics. */
+    private fun faceHour(k: Int, face: String, drop: Double, extra: Map<String, Long> = emptyMap(), fw446: Boolean = false): ByteArray {
+        val values = hour + mapOf(
+            "battery_soc_pct_drop" to Math.round(drop * 100),
+            "watchface_time_ms" to 3_600_000L,
+        ) + extra
+        val texts = mapOf("watchface_name" to (FACES[face] ?: ""), "watchface_uuid" to (if (face.isEmpty()) "" else "{$face}"))
+        val ts = T0 + k * 3600L
+        return if (fw446) synthetic569(ts, values, texts) else synthetic579(ts, values, texts)
+    }
+
+    @Test
+    fun watchfaceDrainCountsOnlyWholeDischargingHoursOfOneFace() {
+        val hours = listOf(
+            faceHour(0, A, 9.0), // no hour before it: not counted
+            faceHour(1, A, 1.0),
+            faceHour(2, A, 1.2, fw446 = true), // a 4.46 record in the middle reads the same
+            faceHour(3, A, 1.4),
+            faceHour(4, B, 5.0), // switched to B during this hour
+            faceHour(5, B, 2.0),
+            faceHour(6, B, 3.0),
+            faceHour(7, B, 4.0, mapOf("battery_charge_time_ms" to 1_800_000L, "battery_discharge_duration_ms" to 1_800_000L)),
+            faceHour(8, B, 9.0, mapOf("watchface_time_ms" to 1_000_000L)), // a workout app took the hour
+            faceHour(9, "", 1.0), // names no face
+            faceHour(10, A, 1.0), // the hour before named none
+            faceHour(12, A, 7.0), // hour 11 is missing: the face may have changed in between
+        )
+        hours.forEach { store.record(it, "T2", "v4.41.1") }
+
+        assertEquals(A, store.activity("T2", 0).first().watchfaceUuid, "braces stripped")
+        assertEquals("Tic Toc", store.activity("T2", 0).first().watchfaceName)
+        assertNull(store.activity("T2", 0)[9].watchfaceUuid)
+
+        val faces = store.watchfaces("T2", 0)
+        assertEquals(listOf(A, B), faces.map { it.uuid })
+        val a = faces[0]
+        assertEquals("Tic Toc", a.name)
+        assertEquals(3.0, a.hours, 1e-9)
+        assertEquals(1.2, a.dropPerHour, 1e-9)
+        assertEquals(T0 + 3 * 3600L, a.lastSeen)
+        assertTrue(a.few, "under six hours")
+        assertTrue(a.current, "the newest record names A")
+        val b = faces[1]
+        assertEquals("Kalk", b.name)
+        assertEquals(2.0, b.hours, 1e-9)
+        assertEquals(2.5, b.dropPerHour, 1e-9)
+        assertFalse(b.current)
+
+        // The window filters the counted hours, not the hour before them (hour 4, before the window).
+        assertEquals(listOf(B to 2.0), store.watchfaces("T2", T0 + 5 * 3600L).map { it.uuid to it.hours })
+    }
+
+    @Test
+    fun watchfaceDrainIgnoresFirmwareThatNamesTheFaceOnlyAtLaunch() {
+        // Before 4.39 (567 B) a record named the face only in an hour that launched one.
+        val texts = mapOf("watchface_name" to "Kalk", "watchface_uuid" to "{$B}")
+        val values = hour + ("watchface_time_ms" to 3_600_000L)
+        for (k in 0..3) store.record(synthetic567(T0 + k * 3600L, values, texts), "OLD", "v4.38.2")
+
+        assertNull(store.activity("OLD", 0).last().watchfaceUuid)
+        assertTrue(store.watchfaces("OLD", 0).isEmpty())
+    }
+
+    private companion object {
+        const val T0 = 1_790_000_000L
+        const val A = "8f3c8985-1a2b-4c3d-9e8f-0123456789ab"
+        const val B = "5e5da3f1-0000-4000-8000-00000000000b"
+        val FACES = mapOf(A to "Tic Toc", B to "Kalk")
     }
 }

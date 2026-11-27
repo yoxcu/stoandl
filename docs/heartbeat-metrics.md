@@ -83,7 +83,7 @@ layouts since 4.20 (567 B and 579 B share one column: 579 B only appends #103–
 and 569 B #38 and #47, `until` in `HeartbeatLayout.kt`); `—` means the metric does not exist in that layout. For older releases run
 `tools/hb_layouts_from_source.py <PebbleOS> --offsets v4.10.0` (or the release in question). `since` is
 the first release whose `analytics.def` has the metric; records are decoded only from 4.10.0 on.
-✅ marks the 28 the battery views read; `stoandl watch battery heartbeat --all` and the
+✅ marks the 30 the battery views read; `stoandl watch battery heartbeat --all` and the
 `HeartbeatMetrics` D-Bus method decode all of them.
 
 | # | metric | type | since | 523/v1 | 527/v1 | 523/v2 | 567·579/v3 | 575/v3 | **569/v3** | used |
@@ -147,8 +147,8 @@ the first release whose `analytics.def` has the metric; records are decoded only
 | 57 | `low_power_time_ms` | u32 ms | 4.9.158 | 318 | 318 | 318 | 318 | 314 | **308** |  |
 | 58 | `stationary_time_ms` | u32 ms | 4.9.158 | 322 | 322 | 322 | 322 | 318 | **312** |  |
 | 59 | `watchface_time_ms` | u32 ms | 4.9.158 | 326 | 326 | 326 | 326 | 322 | **316** | ✅ |
-| 60 | `watchface_name` | char[33] | 4.9.158 | 330 | 330 | 330 | 330 | 326 | **320** |  |
-| 61 | `watchface_uuid` | char[40] | 4.9.158 | 363 | 363 | 363 | 363 | 359 | **353** |  |
+| 60 | `watchface_name` | char[33] | 4.9.158 | 330 | 330 | 330 | 330 | 326 | **320** | ✅ |
+| 61 | `watchface_uuid` | char[40] | 4.9.158 | 363 | 363 | 363 | 363 | 359 | **353** | ✅ |
 | 62 | `watchface_crash_count` | u32 | 4.9.172 | 403 | 403 | 403 | 403 | 399 | **393** |  |
 | 63 | `watchface_crash_revert_count` | u32 | 4.9.172 | 407 | 407 | 407 | 407 | 403 | **397** |  |
 | 64 | `pfs_space_free_kb` | u32 | 4.9.158 | 411 | 411 | 411 | 411 | 407 | **401** |  |
@@ -243,7 +243,7 @@ Calibrate per board and per fuel-gauge backend: the Round 2 (getafix) moved to t
 
 ### App / UX telemetry
 
-`watchface_name` + `watchface_uuid` (the face launched in that hour — see below; strings), `watchface_crash_count` +
+`watchface_name` + `watchface_uuid` (since fw 4.39 the face on the wrist, before it the face launched in that hour — see below; strings), `watchface_crash_count` +
 `watchface_crash_revert_count` (sideloaded-face crashes), `app_message_sent_count` /
 `app_message_received_count` (PebbleKit + extension throughput), `app_tick_timer_second_subscribed`
 (per-second tick subscribers — a classic drain culprit), `button_pressed_count`, `touch_event_count`,
@@ -258,9 +258,13 @@ or counted it during that hour. The heartbeat re-collects some each time (`fw_ve
 `last_reboot_reason`, `uptime_s` and the battery, CPU, memory, stack, storage and settings groups), but
 not these event-set ones:
 `utc_offset_s` is written only when the phone sets the time (`clock/service.c`), i.e. in the record
-covering a connect or a time sync, and `watchface_name`/`watchface_uuid` only when a watchface launches
-(`app_manager.c`). In any other hour they read 0 / empty, so they can't tell the watch's current offset or
-face on their own.
+covering a connect or a time sync. In any other hour it reads 0, so it can't tell the watch's current
+offset on its own. `watchface_name`/`watchface_uuid` were event-set too up to fw 4.38 (written only
+when a watchface launched); since fw 4.39 (PebbleOS 8f40b2ab5, `app_manager.c`
+`pbl_analytics_external_collect_watchface`) the heartbeat re-collects them, so every record names the
+last launched face (the one the user returns to while an app is in front) as `{uuid}` in lowercase
+hex. The Battery page's per-watchface drain rests on that, so it reads only records of fw ≥ 4.39 (see
+[battery-insights.md](battery-insights.md)).
 
 ### New in 567 B / v3 (fw ≥ 4.33)
 

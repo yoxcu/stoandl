@@ -149,6 +149,31 @@ class HeartbeatLayoutTest {
     }
 
     @Test
+    fun watchfaceStringsReadAtEachLayoutsOffset() {
+        // The strings sit behind both mid-record cuts, so fw 4.45 and 4.46 move them 4 and 10 B.
+        val uuid = "{8f3c8985-1a2b-4c3d-9e8f-0123456789ab}" // 38 chars + NUL fill the field
+        val texts = mapOf("watchface_name" to "Tic Toc", "watchface_uuid" to uuid)
+        val records = listOf(
+            synthetic567(texts = texts) to (330 to 363),
+            synthetic579(texts = texts) to (330 to 363),
+            synthetic579(texts = texts).cut("sifli_ipc_not_idle_count", 4) to (326 to 359),
+            synthetic569(texts = texts) to (320 to 353),
+        )
+        for ((p, offs) in records) {
+            val l = assertNotNull(HeartbeatLayouts.of(p))
+            assertEquals(offs, l.off("watchface_name") to l.off("watchface_uuid"), "${l.size} B")
+            assertEquals("Tic Toc", l.str(p, "watchface_name"), "${l.size} B")
+            assertEquals(uuid, l.str(p, "watchface_uuid"), "${l.size} B")
+            assertEquals("Tic Toc", HeartbeatLayouts.decodeAll(p).first { it.name == "watchface_name" }.text)
+        }
+        val p = synthetic569(texts = mapOf("watchface_name" to "", "watchface_uuid" to ""))
+        val l = assertNotNull(HeartbeatLayouts.of(p))
+        assertEquals("", l.str(p, "watchface_uuid"), "a record that names no face")
+        assertNull(l.str(ByteArray(340), "watchface_uuid"), "too short for the field")
+        assertFailsWith<IllegalArgumentException> { l.str(p, "watchface_time_ms") }
+    }
+
+    @Test
     fun unknownLayoutsAreRejectedNotMisdecoded() {
         val cases = listOf(
             567 to 2, 567 to 4, // right size, wrong version
@@ -296,7 +321,11 @@ class HeartbeatLayoutTest {
          * `i` holds `1000 + i` (negated for signed kinds), strings hold `"s<i>"`, and [overrides] then
          * replace values by name (the u32 at the metric's offset).
          */
-        fun synthetic567(watchTs: Long = 1_790_000_000L, overrides: Map<String, Long> = emptyMap()): ByteArray {
+        fun synthetic567(
+            watchTs: Long = 1_790_000_000L,
+            overrides: Map<String, Long> = emptyMap(),
+            texts: Map<String, String> = emptyMap(),
+        ): ByteArray {
             val p = ByteArray(567)
             p[0] = 3
             for (i in 0..7) p[1 + i] = (watchTs ushr (8 * i)).toByte()
@@ -311,18 +340,33 @@ class HeartbeatLayoutTest {
                 }
             }
             for ((name, v) in overrides) p.putU32(V3.first { it.name == name }.off, v)
+            // [texts] replace strings by name: the whole field (up to the next metric) is zeroed first.
+            for ((name, t) in texts) {
+                val i = V3.indexOfFirst { it.name == name }
+                val o = V3[i].off
+                p.fill(0, o, V3[i + 1].off)
+                t.toByteArray().copyInto(p, o)
+            }
             return p
         }
 
         /** [synthetic567] plus the three u32s fw 4.39.0 appended (7001, 7002, 7003): 579 B / v3. */
-        fun synthetic579(watchTs: Long = 1_790_000_000L, overrides: Map<String, Long> = emptyMap()): ByteArray =
-            synthetic567(watchTs, overrides).copyOf(579).also {
+        fun synthetic579(
+            watchTs: Long = 1_790_000_000L,
+            overrides: Map<String, Long> = emptyMap(),
+            texts: Map<String, String> = emptyMap(),
+        ): ByteArray =
+            synthetic567(watchTs, overrides, texts).copyOf(579).also {
                 it.putU32(567, 7001); it.putU32(571, 7002); it.putU32(575, 7003)
             }
 
         /** [synthetic579] without the two metrics fw 4.45.0 and 4.46.0 dropped: 569 B / v3. */
-        fun synthetic569(watchTs: Long = 1_790_000_000L, overrides: Map<String, Long> = emptyMap()): ByteArray =
-            synthetic579(watchTs, overrides).cut("task_cpu_pulse_pct", 6).cut("sifli_ipc_not_idle_count", 4)
+        fun synthetic569(
+            watchTs: Long = 1_790_000_000L,
+            overrides: Map<String, Long> = emptyMap(),
+            texts: Map<String, String> = emptyMap(),
+        ): ByteArray =
+            synthetic579(watchTs, overrides, texts).cut("task_cpu_pulse_pct", 6).cut("sifli_ipc_not_idle_count", 4)
 
         /** Remove metric [name] ([width] bytes at its [V3] offset); cut the later of two metrics first. */
         fun ByteArray.cut(name: String, width: Int): ByteArray {

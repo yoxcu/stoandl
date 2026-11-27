@@ -83,6 +83,8 @@ data class HeartbeatActivity(
     val socDropPct: Double?,
     /** Wall time the record covers, ms (`charge_time_ms + discharge_duration_ms`); ~3.6e6 for a full hour. */
     val intervalMs: Long,
+    /** Of that, time on the charger, ms (`battery_charge_time_ms`); 0 for an hour off the charger. */
+    val chargeMs: Long,
     val backlightMs: Long,
     val backlightIntensityPct: Int,
     val vibratorMs: Long,
@@ -91,7 +93,12 @@ data class HeartbeatActivity(
     val speakerVolumePct: Int,
     val hrmMs: Long,
     val phoneCallMs: Long,
+    /** Time a watchface was in the foreground this interval, ms (`watchface_time_ms`). */
     val watchfaceMs: Long,
+    /** The face on the wrist (`watchface_uuid`, lowercase, no braces) and its name; null before fw
+     *  4.39, which named the face only in the hour it launched, and when the record names none. */
+    val watchfaceUuid: String?,
+    val watchfaceName: String?,
     /** BT connected on-time, ms (`connectivity_connected_time_ms`). */
     val btConnectedMs: Long,
     val cpuRunningPct: Double,
@@ -116,6 +123,25 @@ data class HeartbeatActivity(
  * on-times. "Display" is proxied by the backlight; "System" is the always-on floor.
  */
 data class PowerSlice(val category: String, val estDrainPct: Double, val sharePct: Double)
+
+/**
+ * The measured drain while one watchface was on the wrist (the Battery page's Watchfaces card): the
+ * firmware's hourly SoC drop summed over the hours that count for the face, divided by those hours.
+ * An hour counts only when it and the hour before both name the face, it was off the charger, and
+ * the face was in the foreground for most of it (see [HeartbeatStore.watchfaces]). Everything else
+ * the watch did in those hours counts too, so it is not the face's own cost. [few] marks fewer than
+ * six hours; [current] the face the newest record names.
+ */
+data class WatchfaceDrain(
+    val uuid: String,
+    val name: String?,
+    val hours: Double,
+    val dropPerHour: Double,
+    /** Watch timestamp (epoch seconds) of the face's newest counted hour. */
+    val lastSeen: Long,
+    val few: Boolean,
+    val current: Boolean,
+)
 
 /** The latest decoded battery fields from a single native-heartbeat record. */
 data class BatterySnapshot(

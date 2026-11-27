@@ -136,19 +136,20 @@ stoandl watch battery insights [--watch N]  # summary: %, voltage, time-remainin
 stoandl watch battery history [--since 24h] [--watch N]   # the sparkline series
 stoandl watch battery activity [--since 24h] [--watch N]  # per-interval drop + notification counts
 stoandl watch battery power [--since 24h] [--watch N]     # estimated battery-drain attribution (the "pie")
+stoandl watch battery faces [--since 7d] [--watch N]      # measured drain per watchface (fw ≥ 4.39)
 stoandl watch battery heartbeat [--watch serial] [--limit N] [--raw]   # decoded heartbeats (offline)
 stoandl watch battery heartbeat --all [--watch serial]  # every metric of the newest record (offline)
 ```
 
-`history`/`insights`/`activity`/`power` are daemon-computed (the same data the GUI's Battery page reads
-via `BatteryHistory`/`BatteryInsights`/`BatteryActivity`/`BatteryPower`). `heartbeat` reads the NDJSON
+`history`/`insights`/`activity`/`power`/`faces` are daemon-computed (the same data the GUI's Battery page reads
+via `BatteryHistory`/`BatteryInsights`/`BatteryActivity`/`BatteryPower`/`BatteryWatchfaces`). `heartbeat` reads the NDJSON
 files directly, so it works with no daemon — use it to confirm B decodes on real hardware. `--all` is
 the same full-record view the GUI's **Debug → Heartbeat** page shows (via `HeartbeatInfo` /
 `HeartbeatMetrics`).
 
 ## Derived charts (GUI Battery page)
 
-Three views the official cloud screen showed, rebuilt locally from the fields above — all read-side, no
+Four views, three of them ones the official cloud screen showed, rebuilt locally from the fields above — all read-side, no
 new capture, and they backfill from already-stored records:
 
 - **Battery drain (bar).** Per-interval SoC drop — the firmware's own `soc_pct_drop`, or the
@@ -176,6 +177,18 @@ new capture, and they backfill from already-stored records:
   > Emery) aren't yet split out. **Caveat:** the `hrm` on-time offset (`@174`) is firmware-source-derived
   > and not hardware-verified — if the HRM slice still looks large after weighting, confirm `hrmMs` is
   > genuinely near-hour-scale (continuous HR) and not an offset slip via `analytics native metrics_dump`.
+- **Watchfaces (bars).** The measured drain while each watchface was on the wrist, in % per hour,
+  with the hours it rests on. Since fw 4.39 (PebbleOS 8f40b2ab5) every heartbeat names the face the
+  user is on (`watchface_uuid`/`watchface_name`; while an app is in front, the face they return to);
+  older releases named it only in the hour a face launched, so their records count for no face. An
+  hour counts for face X only when **(1)** it and the record right before it (an hour earlier, no gap)
+  both name X, so the face did not change during it, **(2)** it was off the charger (`charge_time_ms`
+  0) with a measured `soc_pct_drop`, and **(3)** the face was in front for at least 80 % of it
+  (`watchface_time_ms / interval`), which drops hours a workout or other app took over. Per face the
+  counted drops are summed and divided by the counted hours; under six hours the row is marked *few
+  hours*. It is measured, not modeled, but it is the whole watch's drain in those hours: backlight,
+  notifications and heart-rate hours vary by day and count for whichever face was on, so compare faces
+  over days, not single hours. Heartbeat source only. `BatteryWatchfaces`.
 - **Notification overlay.** Faint bands on the % chart mark hours that received notifications
   (`notification_received_count`), denser where there were more — the battery/notification correlation
   the official combined graph hinted at. `BatteryActivity`.

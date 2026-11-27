@@ -484,6 +484,7 @@ stoandl watch battery insights   # charge trend, discharge rate, time-to-empty, 
 stoandl watch battery history    # the battery %-over-time series (--since 24h / 7d / …)
 stoandl watch battery activity   # per-hour battery drain + notifications-received counts
 stoandl watch battery power      # estimated usage share: what drew power (display, radio, CPU, …)
+stoandl watch battery faces      # measured drain per watchface (fw ≥ 4.39)
 stoandl watch battery heartbeat  # the raw decoded heartbeat record
 ```
 
@@ -508,6 +509,12 @@ and 569 B / v3 of fw 4.39, 4.45 and 4.46), without which the three views were em
 _implemented — to be tested_ (§5.29M). Whether stoandl's link workarounds still pay off on fw 4.42–4.46, and
 what MTU 247 brings, is measured in §5.78 (nothing changed for it). See
 [battery-insights.md](battery-insights.md).
+
+_Implemented — to be tested ([TESTING.md §5.87](../TESTING.md)):_ the drain **per watchface**. Since fw 4.39
+every heartbeat names the face on the wrist, so `stoandl watch battery faces` and the Battery page's
+**Watchfaces** card list each face's measured % per hour over the hours it alone was on (off the charger,
+the face in front for most of the hour, no switch during it), with its icon, *few hours* under six and
+*now* on the current face. It is the whole watch's drain in those hours, so other use counts too.
 
 ### Developer connection
 
