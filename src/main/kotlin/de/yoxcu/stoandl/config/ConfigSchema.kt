@@ -920,10 +920,11 @@ val GUI_CONFIG_FIELDS: List<ConfigField> = listOf(
         requires = "firmware.github=true|firmware.cohorts=true") { it.firmwareNotify },
     toggle("firmware.auto_update", S_UPDATES, "Install updates automatically",
         "Install a newer release on its own, without asking",
-        help = "Checks like the message above, then installs: only a release over a release that the watch boots " +
-            "directly, never from recovery, and each version once per watch. The watch restarts, and stoandl says " +
-            "when it runs the new version. With Disconnect during Quiet Time on, the watch is offline during its " +
-            "Quiet Time, so a time window inside it never finds the watch.",
+        help = "Checks like the message above, then installs: only a release (Rebble's for a classic watch), never " +
+            "a pre-release, never over a development build, never from recovery, and each version once per watch. " +
+            "Pre-releases are still offered. The watch restarts, and stoandl says when it runs the new version. " +
+            "With Disconnect during Quiet Time on, the watch is offline during its Quiet Time, so a time window " +
+            "inside it never finds the watch.",
         requires = "firmware.github=true|firmware.cohorts=true") { it.firmwareAutoUpdate },
     text("firmware.auto_update_window", S_UPDATES, "Only between",
         "Local times for automatic installs, empty for any time",

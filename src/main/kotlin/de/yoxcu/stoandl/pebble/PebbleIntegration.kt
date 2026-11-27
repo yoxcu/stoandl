@@ -72,10 +72,8 @@ import de.yoxcu.stoandl.dnd.HostDndReader
 import de.yoxcu.stoandl.dnd.detectHostDnd
 import de.yoxcu.stoandl.ext.ExtensionManager
 import io.rebble.libpebblecommon.database.entity.BoolWatchPref
-import io.rebble.libpebblecommon.database.entity.QuietTimeSchedule
 import de.yoxcu.stoandl.firmware.FirmwareControl
-import de.yoxcu.stoandl.firmware.nextOpening
-import de.yoxcu.stoandl.firmware.openedAt
+import de.yoxcu.stoandl.firmware.firmwareCheckLoop
 import de.yoxcu.stoandl.language.LanguageControl
 import de.yoxcu.stoandl.notification.NotificationAppsControl
 import de.yoxcu.stoandl.icons.AppIconExtractor
@@ -168,7 +166,6 @@ import io.rebble.libpebblecommon.connection.color
 import io.rebble.libpebblecommon.services.WatchInfo
 import io.rebble.libpebblecommon.services.FirmwareVersion
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.floor
@@ -190,8 +187,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
@@ -2095,25 +2090,12 @@ class PebbleIntegration(
         // once each time the window opens instead (the check cache still bounds the lookups); a change of
         // either auto-update key re-plans the wait.
         scope.launch {
-            var ranIn: LocalDateTime? = null  // the opening of the window it last ran in
-            while (true) {
-                val cfg = config
-                val settings = cfg.firmwareAutoUpdate to cfg.firmwareAutoUpdateWindow
-                val window = QuietTimeSchedule.parse(cfg.firmwareAutoUpdateWindow)?.takeIf { cfg.firmwareAutoUpdate }
-                val now = LocalDateTime.now()
-                val opened = window?.openedAt(now)
-                if (opened != null && opened != ranIn) {
-                    ranIn = opened
-                } else {
-                    val deadline = window?.nextOpening(now)?.atZone(ZoneId.systemDefault())?.toInstant()?.toEpochMilli()
-                        ?: (System.currentTimeMillis() + dailyMs)
-                    val elapsed = merge(
-                        flow { delayUntilWallClock(deadline, wakeups()); emit(true) },
-                        configStore.updates.filter { (it.firmwareAutoUpdate to it.firmwareAutoUpdateWindow) != settings }.map { false },
-                    ).first()
-                    // A window's next pass finds it open and runs there.
-                    if (!elapsed || window != null) continue
-                }
+            firmwareCheckLoop(
+                config = configStore.updates,
+                intervalMs = dailyMs,
+                nowMs = System::currentTimeMillis,
+                waitUntil = { deadlineMs -> delayUntilWallClock(deadlineMs, wakeups()) },
+            ) {
                 if (shouldRun() && libPebble.watchesNow().any { it is ConnectedPebbleDevice }) {
                     firmwareControl.autoUpdateOrNotify(dailyMs)
                 }

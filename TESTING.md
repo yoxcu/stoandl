@@ -2915,10 +2915,12 @@ Off-device: `SenderAttributeTest`, `DisplayedItemTest`, `LibPebbleConfigProjecti
 
 `firmware.auto_update` makes `FirmwareControl.autoUpdateOrNotify` (each fresh connect, the daily loop, and
 once when `firmware.auto_update_window` opens) install a newer release with `FirmwareUpdateTrigger.AutoUpdate`
-instead of only notifying: a release over a release that boots directly, not in recovery, not over a dev
-build, each (watch, version) once. On the reconnect running it: **PebbleOS updated** on the watch and the
-desktop. Log: `Installing firmware <v> automatically on <watch> (running <old>)`, or `Not installing
-firmware <v> automatically: <reason>`. Off-device: `FirmwareAutoUpdateTest`, `ConfigSchemaTest`.
+instead of only notifying: a release (a classic watch's Rebble `-rbl` ones too), not a pre-release, not in
+recovery, not over a dev build, on the watch it checked, each (watch, version) once. On the reconnect running
+it: **PebbleOS updated** on the watch and the desktop. Log: `Installing firmware <v> automatically on <watch>
+(running <old>)`, or `Not installing firmware <v> automatically[ after all]: <reason>`. Off-device:
+`FirmwareAutoUpdateTest`, `FirmwareCheckLoopTest` (one run per opening, a re-plan, past midnight),
+`ConfigSchemaTest`.
 Flash on charger.
 
 | # | Test | Steps | Expected |
@@ -2930,6 +2932,9 @@ Flash on charger.
 | 5.89e | GUI rows | GUI → Settings → Firmware & language → Updates and downloads, with a source on | *Install updates automatically* below *Tell me about updates*, and *Only between* (placeholder `02:00-05:00`) greyed out until it is on. `2am-5am` is refused with the 24-hour hint; `23:00-02:00` and empty are accepted. |
 | 5.89f | Quiet Time pause | `power.quiet_time_link_off` on, the watch's Quiet Time 22:00–07:00, window `02:00-05:00` | Nothing installs overnight (the link is paused, documented); the reconnect after Quiet Time is outside the window and only notifies. |
 | 5.89g | Not a release | A dev build on the watch (e.g. a local `-dirty` build) with auto on and no window; reconnect | No install, `Not installing firmware … automatically: the watch runs …, not a release`, the Update notification instead. |
+| 5.89h | Pre-release | `firmware.github_prereleases` on while GitHub's newest build for the watch is a `-rc`/`-beta`, auto on, no window; reconnect | No install, `Not installing firmware … automatically: … is a pre-release`, the Update notification for it instead. |
+| 5.89i | Classic watch | A classic watch (e.g. Pebble Time) one Rebble release behind, `firmware.cohorts` on, auto on, no window; reconnect | The `-rbl` release installs on its own as in 5.89a; 5.89b follows. |
+| 5.89j | Another watch meanwhile | Two watches; with auto on, connect the outdated one and, while `stoandl firmware status` says `downloading`, `stoandl watch connect <the other>` | The other watch isn't flashed: `Not installing firmware … automatically after all: <other> is connected now, not <first>`; `firmware status` goes back to `idle`. Reconnecting the first one installs it. |
 
 ## 5.90 App data usage and the plugin action log  ⚠️ UNVERIFIED (needs a watch, a PKJS app that makes XHRs to two hosts, a phone with Wi-Fi and mobile data under NetworkManager)
 

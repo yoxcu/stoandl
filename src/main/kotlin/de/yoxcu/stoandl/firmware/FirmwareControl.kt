@@ -14,7 +14,6 @@ import io.rebble.libpebblecommon.connection.ConnectedPebbleDevice
 import io.rebble.libpebblecommon.connection.LibPebble
 import io.rebble.libpebblecommon.connection.endpointmanager.FirmwareUpdateTrigger
 import io.rebble.libpebblecommon.connection.endpointmanager.FirmwareUpdater.FirmwareUpdateStatus
-import io.rebble.libpebblecommon.connection.endpointmanager.bootsAfterDirectInstall
 import io.rebble.libpebblecommon.connection.endpointmanager.isRelease
 import io.rebble.libpebblecommon.connection.endpointmanager.timeline.CustomTimelineActionHandler
 import io.rebble.libpebblecommon.database.entity.QuietTimeSchedule
@@ -358,7 +357,12 @@ class FirmwareControl(
                 val refusal = autoInstallRefusal(dev, res)
                 if (refusal == null) {
                     log.info { "Installing firmware ${res.latest} automatically on ${dev.displayName()} (running ${res.current})" }
-                    val started = startFlash(res, FirmwareUpdateTrigger.AutoUpdate)
+                    // The download takes a while: the watch connected by then must still be this one, and
+                    // still have nothing against it (`watch connect` may have switched to another meanwhile).
+                    val started = startFlash(res, FirmwareUpdateTrigger.AutoUpdate) { then ->
+                        if (then.serial != dev.serial) "${then.displayName()} is connected now, not ${dev.displayName()}"
+                        else autoInstallRefusal(then, res)
+                    }
                     if (!started.startsWith("ok:")) log.info { "Automatic firmware install: $started" }
                     return
                 }
@@ -374,23 +378,27 @@ class FirmwareControl(
     }
 
     /**
-     * Why [update] mustn't be installed on [dev] without asking, or null. Only a release over a release that
-     * the watch boots directly (a newer release over a release always does; a dual-slot watch would go
-     * through recovery for anything else), never from recovery (that flash is the user's), and each version
-     * once per watch ([autoTargets]).
+     * Why [update] mustn't be installed on [dev] without asking, or null. Never from recovery (that flash is
+     * the user's), never over a development build nor one onto the watch, never a pre-release (even
+     * with `firmware.github_prereleases` on: those are offered, not installed), and each version once per
+     * watch ([autoTargets]: that also covers libpebble3's DidNotBoot, which would send the same version
+     * through recovery next time, and lasts as long as this daemon too).
+     *
+     * A dual-slot watch boots whichever slot pblboot ranks higher, so there both builds must be releases by
+     * its rule (libpebble3's [isRelease]: no 4-part backport tag); a newer release over a release then always
+     * boots after the direct install. A single-slot watch (the classic ones, from cohorts) boots what it is
+     * given, and Rebble's releases carry a `-rbl` suffix: there only a development build is refused.
      */
     private fun autoInstallRefusal(dev: CommonConnectedDevice, update: CheckResult.Update): String? {
         val running = dev.watchInfo.runningFwVersion
-        val target = FirmwareVersion.from(
-            update.latest, isRecovery = false, gitHash = "", timestamp = Instant.DISTANT_PAST,
-            isDualSlot = running.isDualSlot, isSlot0 = false,
-        )
+        val target = FirmwareTag.parse(update.latest)
         return when {
             dev !is ConnectedPebbleDevice || running.isRecovery -> "the watch is in recovery"
-            !running.isRelease -> "the watch runs ${running.stringVersion}, not a release"
-            target == null || !target.isRelease -> "${update.latest} is not a release"
-            running.isDualSlot && !bootsAfterDirectInstall(running, target) ->
-                "the watch wouldn't boot ${update.latest} after a direct install"
+            isDevBuild(running.stringVersion) || (running.isDualSlot && !running.isRelease) ->
+                "the watch runs ${running.stringVersion}, not a release"
+            target == null || isDevBuild(update.latest) || (running.isDualSlot && !isDualSlotRelease(update.latest)) ->
+                "${update.latest} is not a release"
+            target.suffix?.let(PRE_RELEASE::matches) == true -> "${update.latest} is a pre-release"
             autoTargets[dev.serial] == update.latest -> "it was installed automatically once already"
             else -> null
         }
@@ -421,7 +429,13 @@ class FirmwareControl(
         notifyDesktop?.invoke("PebbleOS updated", body, null)
     }
 
-    private fun startFlash(update: CheckResult.Update, trigger: FirmwareUpdateTrigger): String {
+    /** Download [update] and flash it on the watch connected then. [recheck], for an install nobody asked
+     *  for, says why that watch mustn't get it after all (the flash is then dropped, with a log line). */
+    private fun startFlash(
+        update: CheckResult.Update,
+        trigger: FirmwareUpdateTrigger,
+        recheck: ((CommonConnectedDevice) -> String?)? = null,
+    ): String {
         if (prep.value is Prep.Downloading) return "busy:A firmware update is already being prepared"
         prep.value = Prep.Downloading(update.bundle.name)
         scope.launch {
@@ -431,11 +445,15 @@ class FirmwareControl(
                 val dev = device()
                 // Another install that began during the download: libpebble3 would drop this one silently.
                 val busy = dev?.let(::busyReason)
+                val refusal = if (dev != null && busy == null) recheck?.invoke(dev) else null
                 if (dev == null) {
                     log.warn { "Watch disconnected before flashing $name" }
                     prep.value = Prep.Failed("The watch disconnected before $name could be flashed; update again")
                 } else if (busy != null) {
                     prep.value = Prep.Failed("$busy; update again once it has finished")
+                } else if (refusal != null) {
+                    log.info { "Not installing firmware ${update.latest} automatically after all: $refusal" }
+                    prep.value = null
                 } else {
                     if (trigger == FirmwareUpdateTrigger.AutoUpdate) autoTargets[dev.serial] = update.latest
                     flash(dev, file.absolutePath, trigger)
@@ -602,6 +620,19 @@ class FirmwareControl(
     }
 
     companion object {
+        /** A build someone made rather than a published one: `git describe`'s `-<n>-g<hash>`, or a dirty tree. */
+        private val DEV_BUILD = Regex("""-\d+-g\p{XDigit}+|-dirty""")
+
+        /** A [FirmwareTag.suffix] that marks a beta or a release candidate. */
+        private val PRE_RELEASE = Regex("""(?:beta|rc)\d*""")
+
+        private fun isDevBuild(tag: String): Boolean = DEV_BUILD.containsMatchIn(tag)
+
+        /** Whether pblboot ranks [tag] as a release (libpebble3's [isRelease]), not as a dev build. */
+        private fun isDualSlotRelease(tag: String): Boolean = FirmwareVersion.from(
+            tag, isRecovery = false, gitHash = "", timestamp = Instant.DISTANT_PAST, isDualSlot = true, isSlot0 = false,
+        )?.isRelease == true
+
         /**
          * How long a firmware check answer is reused. PebbleOS releases a few times a month, so three
          * hours costs little freshness while the GUI asks on every Watch page. The daily connect-time

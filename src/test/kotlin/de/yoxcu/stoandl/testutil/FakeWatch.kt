@@ -35,6 +35,7 @@ internal fun fakeConnectedWatch(
     firmwareUpdateState: FirmwareUpdater.FirmwareUpdateStatus = FirmwareUpdater.FirmwareUpdateStatus.NotInProgress.Idle(),
     firmwareUpdater: FirmwareUpdater = strictStub(),
     name: String = "Pebble Time 2 1A2B",
+    serial: String = FAKE_SERIAL,
 ): ConnectedPebbleDevice {
     val id = object : PebbleIdentifier {
         override val asString: String = identifier
@@ -42,11 +43,11 @@ internal fun fakeConnectedWatch(
         override fun hashCode() = asString.hashCode()
     }
     return RealConnectedPebbleDevice(
-        watchInfo = watchInfo(platform, firmware, capabilities, identifier, dualSlot),
+        watchInfo = watchInfo(platform, firmware, capabilities, identifier, dualSlot, serial),
         knownDevice = strictStub<KnownPebbleDevice> { method, _ ->
             when (method) {
                 "getIdentifier" -> id
-                "getSerial" -> FAKE_SERIAL
+                "getSerial" -> serial
                 "getName", "displayName" -> name
                 "getNickname" -> null
                 else -> unexpected("KnownPebbleDevice", method)
@@ -83,7 +84,7 @@ internal inline fun <reified T : Any> strictStub(noinline answer: ((String, Arra
 
 internal fun unexpected(type: String?, method: String): Nothing = throw UnsupportedOperationException("$type.$method")
 
-/** The serial every fake watch reports (its [KnownPebbleDevice] and its [WatchInfo] alike). */
+/** The serial a fake watch reports unless given one (its [KnownPebbleDevice] and its [WatchInfo] alike). */
 internal const val FAKE_SERIAL = "XXXXXXXXXXXX"
 
 private fun version(tag: String, recovery: Boolean, dualSlot: Boolean) = FirmwareVersion.from(
@@ -92,6 +93,7 @@ private fun version(tag: String, recovery: Boolean, dualSlot: Boolean) = Firmwar
 
 private fun watchInfo(
     platform: WatchHardwarePlatform, firmware: String, capabilities: Set<ProtocolCapsFlag>, address: String, dualSlot: Boolean,
+    serial: String,
 ) =
     WatchInfo(
         runningFwVersion = version(firmware, recovery = false, dualSlot),
@@ -99,7 +101,7 @@ private fun watchInfo(
         platform = platform,
         bootloaderTimestamp = Instant.DISTANT_PAST,
         board = platform.revision,
-        serial = FAKE_SERIAL,
+        serial = serial,
         btAddress = address,
         resourceCrc = 0,
         resourceTimestamp = Instant.DISTANT_PAST,

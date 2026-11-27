@@ -1,6 +1,7 @@
 package de.yoxcu.stoandl.firmware
 
 import de.yoxcu.stoandl.config.StoandlConfig
+import de.yoxcu.stoandl.testutil.FAKE_SERIAL
 import de.yoxcu.stoandl.testutil.fakeConnectedWatch
 import de.yoxcu.stoandl.testutil.strictStub
 import io.rebble.libpebblecommon.connection.CommonConnectedDevice
@@ -16,6 +17,7 @@ import io.rebble.libpebblecommon.metadata.WatchColor
 import io.rebble.libpebblecommon.metadata.WatchHardwarePlatform
 import io.rebble.libpebblecommon.services.FirmwareVersion
 import io.rebble.libpebblecommon.services.WatchInfo
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -179,6 +181,56 @@ class FirmwareAutoUpdateTest {
     }
 
     @Test
+    fun aClassicWatchTakesRebblesRelease() = runBlocking {
+        // cohorts.rebble.io tags every release `-rbl`; a single-slot watch has no boot order to mind.
+        source.latest = "v4.4.3-rbl"
+        connect(watch("v4.4.2-rbl", platform = WatchHardwarePlatform.PEBBLE_SNOWY_DVT))
+        awaitFlashes(1)
+        assertEquals(listOf(FirmwareUpdateTrigger.AutoUpdate), flashed)
+        connect(watch("v4.4.2-rbl", platform = WatchHardwarePlatform.PEBBLE_SNOWY_DVT))
+        settle()
+        assertEquals(1, flashed.size, "once per version and watch there too")
+    }
+
+    @Test
+    fun aClassicDevBuildIsNotReplaced() = runBlocking {
+        source.latest = "v4.4.3-rbl"
+        connect(watch("v4.4.2-3-g1a2b3c4", platform = WatchHardwarePlatform.PEBBLE_SNOWY_DVT))
+        settle()
+        assertEquals(0, flashed.size)
+        assertEquals(listOf("Firmware update available"), desktop.map { it.substringBefore('|') })
+    }
+
+    @Test
+    fun aPreReleaseIsOfferedNotInstalled() = runBlocking {
+        // firmware.github_prereleases makes the source answer one; it still asks first.
+        source.latest = "v4.42.0-rc1"
+        connect(watch("v4.41.1", dualSlot = true))
+        settle()
+        assertEquals(0, flashed.size)
+        assertEquals(listOf("Firmware update available"), desktop.map { it.substringBefore('|') })
+    }
+
+    @Test
+    fun aWatchConnectedDuringTheDownloadIsNotFlashed() = runBlocking {
+        val gate = CompletableDeferred<Unit>()
+        source.gate = gate
+        connect(watch("v4.41.1"))
+        withTimeout(5.seconds) { while (source.downloads.get() == 0) delay(10) }
+        // `stoandl watch connect` to another watch while the download runs.
+        watches.value = listOf(watch("v4.41.1", serial = "Q000000000009", name = "Pebble Time 2 9Z9Z"))
+        gate.complete(Unit)
+        settle()
+        assertEquals(0, flashed.size)
+        assertEquals(emptyList(), desktop)
+
+        // The checked watch is still owed it.
+        source.gate = null
+        connect(watch("v4.41.1"))
+        awaitFlashes(1)
+    }
+
+    @Test
     fun aWatchInRecoveryIsLeftToTheUser() = runBlocking {
         connect(recoveryWatch())
         settle()
@@ -249,8 +301,12 @@ class FirmwareAutoUpdateTest {
         running: String,
         state: FirmwareUpdateStatus = FirmwareUpdateStatus.NotInProgress.Idle(),
         dualSlot: Boolean = false,
+        platform: WatchHardwarePlatform = WatchHardwarePlatform.CORE_ASTERIX,
+        serial: String = FAKE_SERIAL,
+        name: String = "Pebble Time 2 1A2B",
     ) = fakeConnectedWatch(
-        firmware = running, dualSlot = dualSlot, firmwareUpdateState = state, firmwareUpdater = updater(),
+        platform = platform, firmware = running, dualSlot = dualSlot, firmwareUpdateState = state,
+        firmwareUpdater = updater(), name = name, serial = serial,
     )
 
     private fun updater(): FirmwareUpdater = strictStub { method, args ->
@@ -291,7 +347,10 @@ class FirmwareAutoUpdateTest {
 
     private class FakeSource(private val pbz: File) : FirmwareSource {
         val lookups = AtomicInteger()
+        val downloads = AtomicInteger()
         @Volatile var latest = "v4.42.0"
+        /** When set, a download waits for it. */
+        @Volatile var gate: CompletableDeferred<Unit>? = null
         override val label = "fake"
         override val disabledHint = "fake is off"
         override val cacheKey = "fake"
@@ -299,7 +358,11 @@ class FirmwareAutoUpdateTest {
             lookups.incrementAndGet()
             val bundle = object : FirmwareBundle {
                 override val name = "normal_${boardRevision}_$latest.pbz"
-                override suspend fun download(): File = pbz
+                override suspend fun download(): File {
+                    downloads.incrementAndGet()
+                    gate?.await()
+                    return pbz
+                }
             }
             return FirmwareSource.Resolution.Found(latest, bundle)
         }

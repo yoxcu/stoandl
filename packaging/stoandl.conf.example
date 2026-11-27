@@ -343,8 +343,10 @@ firmware.cohorts_url = https://cohorts.rebble.io
 firmware.notify = true
 
 # Install a newer release on its own instead of asking (uses the sources above, no egress of its own).
-# Only a release over a release that the watch boots directly, never from recovery, and each version once
-# per watch; the watch restarts, and stoandl says so once it runs the new version. Off by default.
+# Only a release (Rebble's -rbl ones on a classic watch), never a pre-release (with
+# firmware.github_prereleases those are still only offered), never over a development build, never from
+# recovery, and each version once per watch; the watch restarts, and stoandl says so once it runs the new
+# version. Off by default.
 firmware.auto_update = false
 
 # Only install automatically between these local times (HH:MM-HH:MM, may run past midnight, e.g.

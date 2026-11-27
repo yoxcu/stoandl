@@ -1022,16 +1022,17 @@ tested ([TESTING.md §5.88](../TESTING.md))._
 
 As in the official app (upstream `ff2707ac`, `0ca3d644`, `30d0d537`), `firmware.auto_update` (off by default)
 installs a newer firmware release by itself, through libpebble3's `AutoUpdate` trigger, from the same opt-in
-sources as the update notification (no egress of its own). Only a release over a release that boots
-directly, never on a watch in recovery or over a dev build, and each version once per watch, so a build the
-watch won't boot isn't flashed in a loop. `firmware.auto_update_window` (`HH:MM-HH:MM`, may run past
+sources as the update notification (no egress of its own). Only a release (on a classic watch Rebble's
+`-rbl` ones), never a pre-release (those stay offered), never on a watch in recovery or over a dev build,
+only on the watch it was checked for, and each version once per watch, so a build the watch won't boot isn't
+flashed in a loop. `firmware.auto_update_window` (`HH:MM-HH:MM`, may run past
 midnight) limits it to a daily window: the check runs once when the window opens and on every connect inside
 it; outside, a connect only notifies. When the watch reconnects on the new version, **PebbleOS updated**
 shows on the watch and the desktop. With `power.quiet_time_link_off` a window inside Quiet Time never finds
 the watch (documented, no extra trigger). In the GUI the two rows are under Settings → Firmware & language →
 Updates and downloads; the Watch page's firmware banner shows the install like any other. See
 [configuration.md → Automatic install](configuration.md#automatic-install). Off-device:
-`FirmwareAutoUpdateTest`, `ConfigSchemaTest`. _Implemented — to be tested ([TESTING.md §5.89](../TESTING.md))._
+`FirmwareAutoUpdateTest`, `FirmwareCheckLoopTest`, `ConfigSchemaTest`. _Implemented — to be tested ([TESTING.md §5.89](../TESTING.md))._
 
 ### Reply to desktop notifications
 
