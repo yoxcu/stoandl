@@ -113,6 +113,14 @@ internal suspend fun healthSeries(
             dailyAvgRows(win.labels, win.days.map { d -> bounds(d).let { (s, e) -> lp.getAverageHeartRate(s, e) } })
         }
         "activities" -> activitySessions(lp, win.start, win.end).map { it.seriesRow() }
+        "spo2" -> if (isDay) {
+            spo2MinuteRows(win.start, lp.getHealthDataForRange(win.start, win.end)
+                .map { Triple(it.timestamp, it.spo2Percent, it.spo2Quality) })
+        } else {
+            dailySpo2Rows(win.labels, win.days.map { d ->
+                bounds(d).let { (s, e) -> spo2Stats(lp.getHealthDataForRange(s, e).map { it.spo2Percent }) }
+            })
+        }
         else -> emptyList()
     }
 }
@@ -156,3 +164,22 @@ internal fun heartMinuteRows(dayStart: Long, minutes: List<Pair<Long, Int>>): Li
 /** One `label \t avgBpm` bar per day; an empty average for a day without a reading. */
 internal fun dailyAvgRows(labels: List<String>, avgs: List<Double?>): List<String> =
     labels.indices.map { i -> "${labels[i]}\t${avgs[i]?.roundToInt() ?: ""}" }
+
+/** A day's blood oxygen as `minuteOfDay \t pct \t quality` rows, only the minutes with a reading, from
+ *  its minute records `(epochSec, pct, quality)` (pct 0 = no reading; quality is the firmware's
+ *  HeartRateQuality code). Empty = no SpO2 that day. */
+internal fun spo2MinuteRows(dayStart: Long, minutes: List<Triple<Long, Int, Int>>): List<String> =
+    minutes.filter { it.second > 0 }
+        .map { (ts, pct, quality) -> "${((ts - dayStart) / 60L).toInt().coerceIn(0, 1439)}\t$pct\t$quality" }
+
+/** The rounded average and the minimum of the SpO2 readings in [percents] (0 = no reading), or null
+ *  without one. Shared by `GetHealthSeries` and the daily export. */
+internal fun spo2Stats(percents: List<Int>): Pair<Int, Int>? {
+    val readings = percents.filter { it > 0 }
+    if (readings.isEmpty()) return null
+    return readings.average().roundToInt() to readings.min()
+}
+
+/** One `label \t avgPct \t minPct` bar per day; empty fields for a day without a reading. */
+internal fun dailySpo2Rows(labels: List<String>, stats: List<Pair<Int, Int>?>): List<String> =
+    labels.indices.map { i -> "${labels[i]}\t${stats[i]?.first ?: ""}\t${stats[i]?.second ?: ""}" }

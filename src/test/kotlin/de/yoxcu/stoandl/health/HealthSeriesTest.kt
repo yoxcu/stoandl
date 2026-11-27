@@ -51,6 +51,17 @@ class HealthSeriesTest {
     }
 
     @Test
+    fun `spo2 minutes and daily bars`() {
+        assertEquals(listOf("0\t97\t4", "180\t94\t2"),
+            spo2MinuteRows(dayStart, listOf(Triple(dayStart, 97, 4), Triple(dayStart + 60, 0, 0),
+                Triple(dayStart + 10_800, 94, 2))))
+        assertEquals(96 to 94, spo2Stats(listOf(0, 97, 94, 98, 0)))
+        assertEquals(null, spo2Stats(listOf(0, 0)))
+        assertEquals(listOf("Mon 23\t96\t94", "Tue 24\t\t"),
+            dailySpo2Rows(listOf("Mon 23", "Tue 24"), listOf(96 to 94, null)))
+    }
+
+    @Test
     fun `sleep timeline puts deep last`() {
         val bed = dayStart - 2 * 3600   // 22:00, 4 h into the 6 PM window
         val rows = sleepTimelineRows(dayStart, listOf(

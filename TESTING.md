@@ -2932,3 +2932,24 @@ log's layout and cleaning); GUI smoke (`stoandl-smoke: data usage …`, `perms n
 | 5.90f | Dialog actions | The same app's *Permissions* dialog | *Recent plugin actions* with the newest first (at most 10), a failed one's line in red. An app that never ran one has no such section. |
 | 5.90g | Plugins off | `plugins.enabled` off, open the PKJS app of 5.90a again | `perms usage` still counts its traffic; the dialog still shows the network section. |
 | 5.90h | No NetworkManager | On a machine without NetworkManager (or with it stopped), open the app | Its traffic is counted, none of it as mobile. |
+
+## 5.91 Blood oxygen (SpO2)  ⚠️ UNVERIFIED (needs the Time 2 on PebbleOS ≥ 4.42, then a watch below 4.42 or the Time Steel)
+
+The fork reads and writes the watch's 3-byte `spo2Preferences` record (`Spo2PreferencesValue`, held back below
+4.42.0), stores the v14 minute record's `spo2_percent`/`spo2_quality` (Room version 55), and the daemon reports
+`spo2`/`spo2_interval` in `GetHealthProfile` (fourth field: `needs a Time 2`, `needs PebbleOS 4.42`), the
+`spo2` series of `GetHealthSeries` and the `spo2*` export fields. Off-device: `HealthProfileTest`,
+`HealthSeriesTest`, fork `Spo2PreferencesValueTest`, `HealthDataParserSpo2Test`, `HealthDataMigrationTest`;
+GUI smoke (`stoandl-smoke: health spo2 …`, `health profile spo2 …`).
+
+| # | Test | Steps | Expected |
+|---|------|-------|----------|
+| 5.91a | Upgrade | `stoandl backup`, then start the new jar on the existing database (`STOANDL_LOG=DEBUG`) | It starts without wiping anything (the watches, locker and health history are there); `stoandl health` shows the same days as before. |
+| 5.91b | Set on | Time 2 on ≥ 4.42 connected. `stoandl health profile set spo2 on`, then `spo2_interval 30min`; on the watch open Settings → Health | `ok:Set spo2 = on (synced …)`; the watch shows blood oxygen On, every 30 minutes. `stoandl health profile` lists `spo2 on (on\|off)` and `spo2_interval 30min (10min\|30min\|1h\|off)` with no `[…]`. |
+| 5.91c | Wrist change | On the watch switch blood oxygen off, and set its *during activities* toggle on; then `stoandl health profile` | `spo2 off` within seconds (DEBUG `Health settings handleWrite: spo2Preferences -> …`). Then `stoandl health profile set height_cm <same>`: the watch keeps blood oxygen off and *during activities* on. |
+| 5.91d | 5 minutes refused | `stoandl health profile set spo2_interval 5min` | `error:Expected 10min/30min/1h/off …`; nothing is sent. |
+| 5.91e | Readings | Blood oxygen on, every 10 min; keep the watch on and sit still for an hour (or sleep with it); `stoandl health sync`, with `health.export_samples` on | `samples/<today>.ndjson` has minutes with `spo2` (90–100) and `spo2_q`; `daily.ndjson` has `spo2_avg` and `spo2_min` for the day. |
+| 5.91f | GUI card | GUI → Health, Daily, then Weekly | A *Blood oxygen* card after Heart rate: dots at the readings' times with Average and Min in %; Weekly shows one average bar per day with readings. A day without readings has no card. |
+| 5.91g | GUI profile | GUI → Settings → Health & battery → Health profile | A *Blood oxygen* card after Heart rate: the switch and *Measurement interval* (10 min, 30 min, 1 h, Off) follow 5.91b/c, and changing them reaches the watch. |
+| 5.91h | Older firmware | A watch below 4.42 (e.g. 4.41.x) connected; `stoandl health profile`, then `set spo2 on`; GUI profile page | Both rows end in `[needs PebbleOS 4.42]`; the set answers `ok:Set spo2 = on (stored, but SpO2 needs PebbleOS 4.42)` and DEBUG `handleInsert: value is null: HealthParams spo2Preferences`, nothing written to the watch. The GUI's rows are locked with "SpO2 needs PebbleOS 4.42". After updating the watch to ≥ 4.42 the stored value is sent. |
+| 5.91i | No sensor | The Time Steel (or a Pebble 2 HR) connected | Both rows end in `[needs a Time 2]`; the GUI's rows are locked; the Health tab shows no Blood oxygen card. |

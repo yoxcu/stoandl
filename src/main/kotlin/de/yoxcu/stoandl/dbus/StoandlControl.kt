@@ -354,7 +354,11 @@ interface StoandlControl : DBusInterface {
      *  HealthParams BlobDB — distinct from the read-only data sync). Each entry is tab-separated
      *  `key \t value`; keys: `tracking`, `activity_insights`, `sleep_insights`, `hrm`, `hrm_interval`
      *  (`5min`/`10min`/`30min`/`1h`/`off`; setting `5min` needs a connected watch on firmware 4.39.0+, so its
-     *  record carries a third field: the intervals [SetHealthProfile] accepts now, `|`-joined), `hrm_activity` (continuous HR during detected walks and runs), `units` (`metric`/`imperial`; also the unit weather is sent in),
+     *  record carries a third field: the intervals [SetHealthProfile] accepts now, `|`-joined), `hrm_activity` (continuous HR during detected walks and runs),
+     *  `spo2` (blood oxygen in the background, `on`/`off`) and `spo2_interval` (`10min`/`30min`/`1h`/`off`), each with
+     *  the accepted values third and a fourth field: why the watch won't use them (`needs a Time 2`, `needs
+     *  PebbleOS 4.42`), empty when it will (an older daemon sends no fourth field; read that as empty). The
+     *  value is stored either way and reaches the watch once it can take it. `units` (`metric`/`imperial`; also the unit weather is sent in),
      *  `height_cm`, `weight_kg`, `age`, `birth_year` (setting either one sets both), `gender`
      *  (`female`/`male`/`other`), `resting_hr`, `max_hr` (derived, read-only: 220 − age; [SetHealthProfile] refuses
      *  any other value), `hr_zones` (derived, read-only: `<z1>,<z2>,<z3>`, the bpm where the watch's Fat Burn,
@@ -394,6 +398,9 @@ interface StoandlControl : DBusInterface {
      *  - `activities` → any period: one row per workout (Walk/Run/OpenWorkout) that starts in it, oldest first,
      *    `start(epochSec)\tdurationMin\ttype\tsteps\tdistanceM\tkcal\tavgHr\tmaxHr\tz1\tz2\tz3` (z1–z3 =
      *    minutes in heart-rate zones 1–3; the five HR fields empty when the watch measured none during it).
+     *  - `spo2` → `day`: the minutes with a blood oxygen reading, `minuteOfDay\tpct\tquality` (quality = the
+     *    watch's HeartRateQuality code); `week`/`month`: one row per day `label\tavgPct\tminPct` (both empty
+     *    = no reading that day). Only a Time 2 on PebbleOS 4.38+ measures SpO2 (`spo2` in [GetHealthProfile]).
      *  Unknown metric → empty list. */
     fun GetHealthSeries(metric: String, periodType: String, offset: Int): List<String>
 

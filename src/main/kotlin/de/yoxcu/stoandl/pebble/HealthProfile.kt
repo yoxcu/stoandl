@@ -3,7 +3,9 @@ package de.yoxcu.stoandl.pebble
 import io.rebble.libpebblecommon.database.entity.HRMonitoringInterval
 import io.rebble.libpebblecommon.database.entity.HealthGender
 import io.rebble.libpebblecommon.database.entity.currentYear
+import io.rebble.libpebblecommon.database.entity.supportsSpo2Preferences
 import io.rebble.libpebblecommon.health.HealthSettings
+import io.rebble.libpebblecommon.metadata.WatchColor
 import java.util.Locale
 
 /** The `hrm_interval` spelling of each interval, in display order. A code the watch sent that libpebble3
@@ -17,10 +19,48 @@ internal val HRM_INTERVAL_NAMES = listOf(
     HRMonitoringInterval.Disabled to "off",
 )
 
+/** The `spo2_interval` spellings: [HRM_INTERVAL_NAMES] without 5 minutes, which the firmware measures as 10. */
+internal val SPO2_INTERVAL_NAMES = HRM_INTERVAL_NAMES.filter { it.first != HRMonitoringInterval.FiveMin }
+
+/** The watches with the SpO2 sensor (the Time 2's gh3x2x). Not [io.rebble.libpebblecommon.metadata.supportsHrm],
+ *  which also holds the Pebble 2 HR. */
+private val SPO2_COLORS = setOf(
+    WatchColor.Time2Gunmetal, WatchColor.Time2Silver, WatchColor.Time2Gold,
+    WatchColor.PebbleTime2BlackGray, WatchColor.PebbleTime2BlackRed,
+    WatchColor.PebbleTime2SilverBlue, WatchColor.PebbleTime2SilverGray,
+)
+
+/**
+ * Why the watch won't use the `spo2` records, or empty when it will (or there is no watch to tell):
+ * `needs a Time 2` for a watch without the sensor, `needs PebbleOS 4.42` for older firmware, which has
+ * no room for the toggle in its record; libpebble3 holds the record back then (`supportsSpo2Preferences`,
+ * the same rule). [color] null or [WatchColor.Unknown] doesn't rule out a Time 2. Only reported: a
+ * `SetHealthProfile` still stores the value, for the watch to get once it can.
+ */
+internal fun spo2Gate(color: WatchColor?, firmware: String?): String = when {
+    color != null && color != WatchColor.Unknown && color !in SPO2_COLORS -> "needs a Time 2"
+    firmware != null && WatchPrefsControl.firmwareOf(firmware)?.let(::supportsSpo2Preferences) == false ->
+        "needs PebbleOS 4.42"
+    else -> ""
+}
+
 /** The `hr_zones` value: where the Fat Burn, Endurance and Performance zones start, in bpm. */
 private fun HealthSettings.hrZones() = "$hrZone1Threshold,$hrZone2Threshold,$hrZone3Threshold"
 
 private fun HRMonitoringInterval.profileName() = HRM_INTERVAL_NAMES.first { it.first == this }.second
+
+/** An interval spelling (or an alias) in [names], or null. */
+private fun parseInterval(v: String, names: List<Pair<HRMonitoringInterval, String>>): HRMonitoringInterval? {
+    val interval = when (v.lowercase()) {
+        "5min", "5m" -> HRMonitoringInterval.FiveMin
+        "10min", "10m" -> HRMonitoringInterval.TenMin
+        "30min", "30m" -> HRMonitoringInterval.ThirtyMin
+        "1h", "60min", "1hr" -> HRMonitoringInterval.OneHour
+        "off", "disabled" -> HRMonitoringInterval.Disabled
+        else -> return null
+    }
+    return interval.takeIf { i -> names.any { it.first == i } }
+}
 
 /**
  * The `key \t value` records of `GetHealthProfile`, in display order. The `hrm_interval` record has a
@@ -29,12 +69,14 @@ private fun HRMonitoringInterval.profileName() = HRM_INTERVAL_NAMES.first { it.f
  * the one [age][HealthSettings.ageYears] implies in [year] while libpebble3 hasn't stored one yet.
  * `max_hr` and `hr_zones` are derived (see [applyHealthProfileKey]); `hr_zones` is the three zone
  * thresholds libpebble3 stores and sends to the watch, `<fat burn>,<endurance>,<performance>` in bpm
- * (the watch's names for its zones 1 to 3).
+ * (the watch's names for its zones 1 to 3). `spo2` and `spo2_interval` (blood oxygen) have the
+ * accepted values third and a fourth field, [spo2Gate]: why the watch won't use them, empty when it will.
  */
 internal fun healthProfileRecords(
     s: HealthSettings,
     connected: Map<String, String>,
     year: Int = currentYear(),
+    spo2Gate: String = "",
 ): List<String> {
     fun b(v: Boolean) = if (v) "on" else "off"
     val choices = HRM_INTERVAL_NAMES
@@ -47,6 +89,9 @@ internal fun healthProfileRecords(
         "hrm\t${b(s.hrmEnabled)}",
         "hrm_interval\t${s.hrmMeasurementInterval.profileName()}\t$choices",
         "hrm_activity\t${b(s.hrmActivityTrackingEnabled)}",
+        "spo2\t${b(s.spo2Enabled)}\ton|off\t$spo2Gate",
+        "spo2_interval\t${s.spo2MeasurementInterval.profileName()}\t" +
+            "${SPO2_INTERVAL_NAMES.joinToString("|") { it.second }}\t$spo2Gate",
         "units\t${if (s.imperialUnits) "imperial" else "metric"}",
         "height_cm\t${s.heightMm / 10}",
         "weight_kg\t${String.format(Locale.ROOT, "%.1f", s.weightDag / 100.0)}",
@@ -89,15 +134,12 @@ internal fun applyHealthProfileKey(
         "activity_insights" -> cur.copy(activityInsightsEnabled = bool(v) ?: return err(onOff))
         "sleep_insights" -> cur.copy(sleepInsightsEnabled = bool(v) ?: return err(onOff))
         "hrm" -> cur.copy(hrmEnabled = bool(v) ?: return err(onOff))
-        "hrm_interval" -> cur.copy(hrmMeasurementInterval = when (v.lowercase()) {
-            "5min", "5m" -> HRMonitoringInterval.FiveMin
-            "10min", "10m" -> HRMonitoringInterval.TenMin
-            "30min", "30m" -> HRMonitoringInterval.ThirtyMin
-            "1h", "60min", "1hr" -> HRMonitoringInterval.OneHour
-            "off", "disabled" -> HRMonitoringInterval.Disabled
-            else -> return err("Expected 5min/10min/30min/1h/off")
-        })
+        "hrm_interval" -> cur.copy(hrmMeasurementInterval = parseInterval(v, HRM_INTERVAL_NAMES)
+            ?: return err("Expected 5min/10min/30min/1h/off"))
         "hrm_activity" -> cur.copy(hrmActivityTrackingEnabled = bool(v) ?: return err(onOff))
+        "spo2" -> cur.copy(spo2Enabled = bool(v) ?: return err(onOff))
+        "spo2_interval" -> cur.copy(spo2MeasurementInterval = parseInterval(v, SPO2_INTERVAL_NAMES)
+            ?: return err("Expected 10min/30min/1h/off (the watch measures SpO2 no more often than every 10 minutes)"))
         "units" -> cur.copy(imperialUnits = when (v.lowercase()) {
             "imperial" -> true
             "metric" -> false

@@ -3694,7 +3694,15 @@ private class StoandlControlImpl(
             log.warn(e) { "healthSettings read failed" }
             return emptyList()
         }
-        return healthProfileRecords(s, connectedFirmwareTags(lp))
+        return healthProfileRecords(s, connectedFirmwareTags(lp), spo2Gate = spo2GateNow(lp))
+    }
+
+    /** [spo2Gate] for the connected watch, else the most recently connected one (empty with none known). */
+    private fun spo2GateNow(lp: LibPebble): String {
+        val known = lp.watchesNow().filterIsInstance<KnownPebbleDevice>()
+        val watch = known.firstOrNull { it is ConnectedPebbleDevice } ?: known.maxByOrNull { it.lastConnected }
+            ?: return ""
+        return spo2Gate(watch.color, watch.runningFwVersion)
     }
 
     /** Each connected watch's display name → its running firmware tag, for the health-profile gates. */
@@ -3715,7 +3723,10 @@ private class StoandlControlImpl(
         return try {
             lp.updateHealthSettings(next)
             log.info { "Health profile: set $key = $v" }
-            "ok:Set $key = $v (synced to the watch when connected)"
+            // SpO2 is stored whatever the watch; say when it won't take it (the record waits in libpebble3).
+            val gate = if (key.trim().lowercase().startsWith("spo2")) spo2GateNow(lp) else ""
+            if (gate.isNotEmpty()) "ok:Set $key = $v (stored, but SpO2 $gate)"
+            else "ok:Set $key = $v (synced to the watch when connected)"
         } catch (e: Exception) {
             log.warn(e) { "updateHealthSettings failed" }
             "error:${e.message ?: "update failed"}"

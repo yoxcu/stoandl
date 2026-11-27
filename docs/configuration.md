@@ -995,11 +995,13 @@ stoandl health dump daily      # raw NDJSON (daily | activities)
 
 Files are written under `~/.config/stoandl/health/` (honouring `XDG_CONFIG_HOME`):
 
-- `daily.ndjson` — one object per day (keyed by date), upserted on each sync.
+- `daily.ndjson` — one object per day (keyed by date), upserted on each sync; with blood oxygen readings
+  (a Time 2 with `spo2` on in `stoandl health profile`) also `spo2_avg` and `spo2_min` in %.
 - `activities.ndjson` — one object per workout session (keyed by start time); with a heart-rate reading during
   it also `avg_hr`, `max_hr` and `hr_zone_min` (minutes in zones 1–3, as in `daily.ndjson`). Without
   `hrm_activity` the watch measures only every 10 minutes or less often, so a short walk often has none.
-- `samples/<date>.ndjson` — minute-level steps + heart rate (only with `health.export_samples`).
+- `samples/<date>.ndjson` — minute-level steps + heart rate (only with `health.export_samples`), and `spo2`
+  (%) with `spo2_q` (the watch's signal quality code) in a minute with a blood oxygen reading.
 
 Units are normalised for consumers: **distance in metres, energy in kcal, durations in minutes**;
 timestamps are unix epoch seconds. Both halves are local-only (no egress), so they're **on by default**.
@@ -1013,7 +1015,7 @@ timestamps are unix epoch seconds. Both halves are local-only (no egress), so th
 |-----|---------|---------|
 | `health.sync` | `true` | Request a health sync from the watch on every connect (incremental — the first run, with an empty DB, is a full pull). Costs a little watch BLE/battery. |
 | `health.export` | `true` | Project the synced data to NDJSON under `~/.config/stoandl/health/` whenever new data arrives. |
-| `health.export_samples` | `false` | Also write minute-level samples (steps + heart rate per minute). Much higher volume than the daily summary, so off by default. |
+| `health.export_samples` | `false` | Also write minute-level samples (steps + heart rate per minute, and blood oxygen in a minute with a reading). Much higher volume than the daily summary, so off by default. |
 | `health.export_days` | `30` | How many days back each export re-projects (the daily/activities/samples window). Days already written outside the window stay in place. |
 
 **Health profile.** The watch's own tracking settings are not stoandl keys: they live on the watch and
@@ -1026,3 +1028,7 @@ the watch's Fat Burn, Endurance and Performance zones start: 50, 70 and 85 % of 
 stoandl refuses it unless every connected watch runs 4.39.0 or newer, and asks you to connect the
 watch first when none is; older firmware would treat it as invalid and show and measure 10 minutes. A
 5-minute interval picked on the watch itself is kept as is.
+`spo2` (blood oxygen, `on`/`off`) and `spo2_interval` (`10min`, `30min`, `1h` or `off`; the firmware measures
+SpO2 every 10 minutes at most) take effect on a Time 2 running PebbleOS 4.42 or newer, the first with room for
+the switch in its `spo2Preferences` record. On anything else `health profile` marks both rows
+`[needs a Time 2]` or `[needs PebbleOS 4.42]`, and a set is stored and sent once the watch can take it.

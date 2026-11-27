@@ -781,6 +781,24 @@ activities`, and on the Health tab's new *Workouts* card (one row per walk, run 
 a zone bar). Without *HR during activities* (`hrm_activity`) the watch measures only every 10 minutes or less
 often, so a short workout often shows none, and the row says so ([TESTING §5.84, 5.77p](../TESTING.md)).
 
+### Blood oxygen (SpO2)
+
+The Time 2 measures blood oxygen in the background while you are still, and from PebbleOS 4.42 its Settings →
+Health keeps the on/off switch and the interval in one 3-byte `spo2Preferences` record, synced like the heart
+rate one. stoandl reads and writes it: `stoandl health profile set spo2 on|off` and `spo2_interval
+10min|30min|1h|off` (no 5 minutes: the firmware measures SpO2 every 10 minutes at most), and a change on the
+wrist shows up in `stoandl health profile`. The record also holds the watch's *during activities* toggle,
+which stoandl hands back unchanged. Below 4.42 the firmware has another layout, so libpebble3 holds the record
+back until the watch runs 4.42; `health profile` and the GUI say why the rows don't apply (`needs a Time 2`,
+`needs PebbleOS 4.42`), and a set is still stored. The readings themselves have come in every minute record
+since PebbleOS 4.38 (v14) and were dropped; libpebble3 now stores them (database version 55, the fork's own;
+earlier minutes keep 0). They reach `samples/<date>.ndjson` (`spo2`, `spo2_q`), `daily.ndjson` (`spo2_avg`,
+`spo2_min`), `GetHealthSeries("spo2")`, and the GUI: a *Blood oxygen* card on the Health tab (a day's readings
+as dots with the average and lowest, daily average bars for a week or month) and on the Health profile page.
+Off-device: `HealthProfileTest`, `HealthSeriesTest`, fork `Spo2PreferencesValueTest`,
+`HealthDataParserSpo2Test`, `HealthDataMigrationTest`; GUI smoke (`stoandl-smoke: health spo2 …`, `health
+profile spo2 …`, `MOCK_FW=v4.41.1` for the locked rows). _Implemented — to be tested ([TESTING.md §5.91](../TESTING.md))._
+
 ### Do Not Disturb on the watch: quiet notifications, calls that ring, answer on speaker
 
 This device's Do Not Disturb now reaches the watch the way a phone's does in the official app, through one

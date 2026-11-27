@@ -768,6 +768,7 @@ private fun healthProfile(args: List<String>) {
         if (key.isNullOrBlank() || value.isBlank()) {
             System.err.println("Usage: stoandl health profile set <key> <value>\n" +
                 "  keys: tracking, activity_insights, sleep_insights, hrm (on/off), hrm_interval (5min/10min/30min/1h/off; 5min needs fw 4.39.0+), hrm_activity (on/off),\n" +
+                "        spo2 (on/off; Time 2 on fw 4.42.0+), spo2_interval (10min/30min/1h/off),\n" +
                 "        units (metric/imperial), height_cm, weight_kg, age (sets birth_year), birth_year (sets age), gender (female/male/other), resting_hr\n" +
                 "  max_hr (220 - age) and hr_zones (50/70/85 % of the heart rate reserve, max_hr - resting_hr) are derived and read-only")
             System.exit(EXIT_USAGE); return
@@ -780,12 +781,14 @@ private fun healthProfile(args: List<String>) {
     withControl { control ->
         val records = control.GetHealthProfile()
         if (records.isEmpty()) { println("No health profile available (is a health-capable watch set up?)"); return }
-        // A third field lists the values the daemon accepts for that key right now.
+        // A third field lists the values the daemon accepts for that key right now; a fourth says why
+        // the watch won't use the key (empty = it will).
         val rows = records.mapNotNull { val f = it.split('\t'); if (f.size < 2) null else f }
         val w = rows.maxOf { it[0].length }
         rows.forEach { f ->
             val choices = f.getOrNull(2)?.takeIf { it.isNotBlank() }?.let { "   ($it)" } ?: ""
-            println("  ${f[0].padEnd(w)}  ${f[1]}$choices")
+            val gate = f.getOrNull(3)?.takeIf { it.isNotBlank() }?.let { "   [$it]" } ?: ""
+            println("  ${f[0].padEnd(w)}  ${f[1]}$choices$gate")
         }
         println("\nSet one with:  stoandl health profile set <key> <value>")
     }

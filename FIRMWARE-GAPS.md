@@ -273,6 +273,16 @@ a `Flow`. Rather than re-publicise upstream declarations on every bump, stoandl 
   sealed interface, so the internal enum needs a branch in every exhaustive `when` (`WatchSettingsPlugin`, the
   daemon's `WatchPrefsControl`; upstream's app module, which stoandl never builds, would need one too). If upstream
   adds its own slots, take its type and keep the daemon's `quietslot` text on top.
+- **Fork-only Room version.** SpO2 (PebbleOS 4.42's 3-byte `spo2Preferences` record and the v14 minute
+  record's `spo2_percent`/`spo2_quality`) is the fork's alone: `Spo2PreferencesValue` in `HealthSettings.kt`,
+  `HealthDataEntity.spo2Percent`/`spo2Quality` and **Room version 55** (`AutoMigration(54, 55)`,
+  `schema/…/55.json`), checked by `HealthDataMigrationTest`. If upstream's next bump brings its own 55, renumber:
+  take upstream's 55 (and its JSON), move the fork's two columns to the next version with a new
+  `AutoMigration(55, 56)`, regenerate that schema, and point `HealthDataMigrationTest` at upstream's 55 as the
+  start. A database that already ran the fork's 55 then has the columns upstream's 55 lacks, so Room's
+  validation fails on it: give that step a manual migration that adds only what is missing, and run the test
+  from a fork-55 database as well. If upstream adds SpO2 itself, take its columns and record and keep the
+  daemon's `spo2` profile rows on top.
 - **No longer refreshed by a bump.** The language-pack catalog. Upstream deleted the in-tree list (`7cf80230`),
   and the daemon's `src/main/resources/language-packs.json` is a frozen copy whose `_origin` key names the
   commit. Fetching upstream's server manifest instead would be new egress, so it would need an opt-in key.

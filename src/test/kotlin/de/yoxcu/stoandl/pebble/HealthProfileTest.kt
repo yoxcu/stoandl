@@ -3,6 +3,7 @@ package de.yoxcu.stoandl.pebble
 import io.rebble.libpebblecommon.database.entity.HRMonitoringInterval
 import io.rebble.libpebblecommon.database.entity.HealthGender
 import io.rebble.libpebblecommon.health.HealthSettings
+import io.rebble.libpebblecommon.metadata.WatchColor
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -39,7 +40,8 @@ class HealthProfileTest {
         assertEquals("74.5", r["weight_kg"])
         assertEquals("other", r["gender"])
         assertEquals(
-            listOf("tracking", "activity_insights", "sleep_insights", "hrm", "hrm_interval", "hrm_activity", "units",
+            listOf("tracking", "activity_insights", "sleep_insights", "hrm", "hrm_interval", "hrm_activity", "spo2",
+                "spo2_interval", "units",
                 "height_cm", "weight_kg", "age", "birth_year", "gender", "resting_hr", "max_hr", "hr_zones"),
             rows(base).map { it[0] },
         )
@@ -161,7 +163,60 @@ class HealthProfileTest {
         }
         // The watch's own 5 minutes stays selectable whatever is connected.
         assertEquals(all, choices(base.copy(hrmMeasurementInterval = HRMonitoringInterval.FiveMin), emptyMap()))
-        // Only hrm_interval carries a third field.
-        assertEquals(listOf("hrm_interval"), rows(base).filter { it.size > 2 }.map { it[0] })
+        // Only hrm_interval and the SpO2 pair carry a third field.
+        assertEquals(listOf("hrm_interval", "spo2", "spo2_interval"), rows(base).filter { it.size > 2 }.map { it[0] })
+    }
+
+    @Test
+    fun `spo2 records carry the accepted values and the gate`() {
+        val gated = healthProfileRecords(base, time2, year, spo2Gate = "needs PebbleOS 4.42").map { it.split('\t') }
+        assertEquals(listOf("spo2", "off", "on|off", "needs PebbleOS 4.42"), gated.single { it[0] == "spo2" })
+        assertEquals(listOf("spo2_interval", "10min", "10min|30min|1h|off", "needs PebbleOS 4.42"),
+            gated.single { it[0] == "spo2_interval" })
+        // Usable: the fourth field is there and empty.
+        assertEquals(listOf("spo2", "off", "on|off", ""), rows(base).single { it[0] == "spo2" })
+        // Only the SpO2 pair has a fourth field.
+        assertEquals(listOf("spo2", "spo2_interval"), gated.filter { it.size > 3 }.map { it[0] })
+    }
+
+    @Test
+    fun `spo2 and spo2_interval set the settings libpebble3 sends`() {
+        val on = applyHealthProfileKey(base, "spo2", "on").getOrThrow()
+        assertEquals(base.copy(spo2Enabled = true), on)
+        assertEquals("on", records(on)["spo2"])
+        val hourly = applyHealthProfileKey(on, "SPO2_INTERVAL", " 1h ").getOrThrow()
+        assertEquals(HRMonitoringInterval.OneHour, hourly.spo2MeasurementInterval)
+        assertEquals("1h", records(hourly)["spo2_interval"])
+        assertEquals(HRMonitoringInterval.Disabled,
+            applyHealthProfileKey(base, "spo2_interval", "off").getOrThrow().spo2MeasurementInterval)
+        // The heart rate interval is untouched.
+        assertEquals(base.hrmMeasurementInterval, hourly.hrmMeasurementInterval)
+        // SpO2 changes are never refused: the gate is only reported.
+        assertNull(healthProfileRefusal(base, hourly, emptyMap()))
+        assertNull(healthProfileRefusal(base, on, mapOf("Time Steel" to "v4.4.2")))
+    }
+
+    @Test
+    fun `spo2_interval has no 5 minutes`() {
+        // The firmware measures SpO2 at 10 minutes for code 4; the watch's own menu lacks it.
+        val five = applyHealthProfileKey(base, "spo2_interval", "5min")
+        assertTrue(five.isFailure)
+        assertContains(five.exceptionOrNull()!!.message!!, "10min/30min/1h/off")
+        assertTrue(applyHealthProfileKey(base, "spo2", "maybe").isFailure)
+        assertEquals(listOf("10min", "30min", "1h", "off"), SPO2_INTERVAL_NAMES.map { it.second })
+    }
+
+    @Test
+    fun `spo2 gate names the watch or firmware`() {
+        assertEquals("", spo2Gate(WatchColor.Time2Gunmetal, "v4.42.0"))
+        assertEquals("", spo2Gate(WatchColor.PebbleTime2SilverBlue, "v4.47.3"))
+        assertEquals("needs PebbleOS 4.42", spo2Gate(WatchColor.Time2Silver, "v4.41.1"))
+        // The Pebble 2 HR has a heart rate sensor but no SpO2.
+        assertEquals("needs a Time 2", spo2Gate(WatchColor.Pebble2HRBlack, "v4.47.3"))
+        assertEquals("needs a Time 2", spo2Gate(WatchColor.TimeSteelGold, "v4.4.2"))
+        // Hardware unknown: only the firmware can rule it out.
+        assertEquals("", spo2Gate(null, "v4.42.1"))
+        assertEquals("", spo2Gate(WatchColor.Unknown, null))
+        assertEquals("needs PebbleOS 4.42", spo2Gate(null, "v4.38.2"))
     }
 }

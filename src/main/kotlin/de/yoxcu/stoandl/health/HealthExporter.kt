@@ -42,7 +42,7 @@ private val log = KotlinLogging.logger {}
  *
  *     daily.ndjson         one object per day (steps/distance/calories + sleep + heart rate)
  *     activities.ndjson    one object per workout overlay (Walk / Run / OpenWorkout), with its heart rate
- *     samples/<date>.ndjson   minute-level steps + heart rate (only when health.export_samples=on)
+ *     samples/<date>.ndjson   minute-level steps + heart rate + SpO2 (only when health.export_samples=on)
  *
  * `daily.ndjson` and `activities.ndjson` are upserts keyed by day / session start: each run re-projects
  * the last [exportDays] days and merges over existing rows, so older days already written stay put.
@@ -117,7 +117,7 @@ class HealthExporter(
             val samplesDir = File(baseDir, "samples").apply { mkdirs() }
             for (date in days) {
                 val rows = libPebble.getHealthDataForRange(date.epochStart(), date.plusDays(1).epochStart())
-                    .filter { it.steps > 0 || it.heartRate > 0 }
+                    .filter { it.steps > 0 || it.heartRate > 0 || it.spo2Percent > 0 }
                 if (rows.isEmpty()) continue
                 val text = rows.map { r ->
                     buildJsonObject {
@@ -125,6 +125,10 @@ class HealthExporter(
                         put("steps", r.steps)
                         put("hr", r.heartRate)
                         put("hr_zone", r.heartRateZone)
+                        if (r.spo2Percent > 0) {
+                            put("spo2", r.spo2Percent)
+                            put("spo2_q", r.spo2Quality)
+                        }
                     }
                 }.toNdjson()
                 File(samplesDir, "${date}.ndjson").writeText(text)
@@ -142,9 +146,10 @@ class HealthExporter(
         val avgHr = libPebble.getAverageHeartRate(dayStart, dayEnd)
         val restingHr = libPebble.getRestingHeartRate(dayStart)
         val zones = libPebble.getHRZoneMinutes(dayStart, dayEnd)
+        val spo2 = spo2Stats(libPebble.getHealthDataForRange(dayStart, dayEnd).map { it.spo2Percent })
 
         val steps = move?.steps ?: 0
-        val hasData = steps > 0 || sleep != null || avgHr != null || zones.isNotEmpty()
+        val hasData = steps > 0 || sleep != null || avgHr != null || zones.isNotEmpty() || spo2 != null
         if (!hasData) return null
 
         return buildJsonObject {
@@ -162,6 +167,10 @@ class HealthExporter(
             }
             restingHr?.let { put("resting_hr", it) }
             avgHr?.let { put("avg_hr", it.roundToInt()) }
+            spo2?.let { (avg, min) ->
+                put("spo2_avg", avg)
+                put("spo2_min", min)
+            }
             if (zones.isNotEmpty()) {
                 put("hr_zone_min", buildJsonObject {
                     zones.toSortedMap().forEach { (zoneIdx, minutes) -> put(zoneIdx.toString(), minutes) }
