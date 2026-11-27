@@ -674,7 +674,9 @@ the source by the watch's generation: **Core devices** from a public GitHub repo
 `firmware.cohorts`). **(c) Update notification** — with a source enabled, stoandl checks on each
 connect (throttled to once/day) and, when newer firmware is available, pushes an **Update**
 notification to **both the watch and the host desktop**; pressing Update on either flashes the build
-right there (no phone/CLI). Toggle `firmware.notify` (default on when a source is).
+right there (no phone/CLI). Toggle `firmware.notify` (default on when a source is). **(d) Automatic
+install** — `firmware.auto_update` installs a release by itself, optionally only in a time window (see
+[Automatic firmware install](#automatic-firmware-install-in-a-time-window), to be tested).
 
 > Flashing is the riskiest thing stoandl does. It's guarded by the pre-flash safety checks and
 > Pebble's recovery firmware, but flash on charger and keep the watch in range.
@@ -939,6 +941,21 @@ the watch; the Matrix options are in its extension settings form (now a full for
 `SenderAttributeTest`, `DisplayedItemTest`, `LibPebbleConfigProjectionTest`, the Matrix extension's
 `client_test.go`. See [extensions.md](extensions.md#ondisplayed-and-replytodisplayed). _Implemented — to be
 tested ([TESTING.md §5.88](../TESTING.md))._
+
+### Automatic firmware install in a time window
+
+As in the official app (upstream `ff2707ac`, `0ca3d644`, `30d0d537`), `firmware.auto_update` (off by default)
+installs a newer firmware release by itself, through libpebble3's `AutoUpdate` trigger, from the same opt-in
+sources as the update notification (no egress of its own). Only a release over a release that boots
+directly, never on a watch in recovery or over a dev build, and each version once per watch, so a build the
+watch won't boot isn't flashed in a loop. `firmware.auto_update_window` (`HH:MM-HH:MM`, may run past
+midnight) limits it to a daily window: the check runs once when the window opens and on every connect inside
+it; outside, a connect only notifies. When the watch reconnects on the new version, **PebbleOS updated**
+shows on the watch and the desktop. With `power.quiet_time_link_off` a window inside Quiet Time never finds
+the watch (documented, no extra trigger). In the GUI the two rows are under Settings → Firmware & language →
+Updates and downloads; the Watch page's firmware banner shows the install like any other. See
+[configuration.md → Automatic install](configuration.md#automatic-install). Off-device:
+`FirmwareAutoUpdateTest`, `ConfigSchemaTest`. _Implemented — to be tested ([TESTING.md §5.89](../TESTING.md))._
 
 ### Reply to desktop notifications
 

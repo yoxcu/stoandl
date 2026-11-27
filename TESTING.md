@@ -2894,3 +2894,22 @@ Off-device: `SenderAttributeTest`, `DisplayedItemTest`, `LibPebbleConfigProjecti
 | 5.88h | Matrix read on view | Matrix extension settings (GUI form or `stoandl ext config matrix mark_read_on_view true`), window state on as in 5.88d. Someone posts in a room; open it on the watch | NeoChat shows the message read by you within a few seconds; the notification stays open and on the watch (the receipt's echo doesn't clear it). Reading another message of that room in NeoChat still clears the room's notifications off the watch. With the option off, opening sends nothing. |
 | 5.88i | Matrix settings form | GUI → Apps → Extensions → matrix → Settings | A form with the homeserver, user ID, password/token/recovery key as password fields, Notify on, quick replies, the mark-read options, previews, voice notes as text, key backup and log level, showing the current values; saving one keeps the rest of the `config` file (the `*_file` lines too) and restarts the extension. |
 
+## 5.89 Automatic firmware install in a time window  ⚠️ UNVERIFIED (needs a Core watch one release behind the latest on GitHub, `firmware.github` on)
+
+`firmware.auto_update` makes `FirmwareControl.autoUpdateOrNotify` (each fresh connect, the daily loop, and
+once when `firmware.auto_update_window` opens) install a newer release with `FirmwareUpdateTrigger.AutoUpdate`
+instead of only notifying: a release over a release that boots directly, not in recovery, not over a dev
+build, each (watch, version) once. On the reconnect running it: **PebbleOS updated** on the watch and the
+desktop. Log: `Installing firmware <v> automatically on <watch> (running <old>)`, or `Not installing
+firmware <v> automatically: <reason>`. Off-device: `FirmwareAutoUpdateTest`, `ConfigSchemaTest`.
+Flash on charger.
+
+| # | Test | Steps | Expected |
+|---|------|-------|----------|
+| 5.89a | Any time | Watch on the release before the latest, `stoandl daemon set firmware.auto_update true` (or GUI → Settings → Firmware & language → *Install updates automatically*), window empty; `stoandl watch disconnect`, `stoandl watch connect` | Within seconds of the connect the install starts on its own (`Installing firmware … automatically`; the Watch page's firmware banner shows the progress), with no Update notification first. |
+| 5.89b | PebbleOS updated | After 5.89a, let the watch reboot and reconnect | One **PebbleOS updated** notification on the watch and one on the desktop, `<watch> was updated to <v>`, without an Update button. Another disconnect/connect shows nothing more. |
+| 5.89c | Window closed | Back on an older release (sideload it), window set to a range not holding now (e.g. starting two hours from now, `HH:MM-HH:MM`); reconnect | Nothing installs; the usual **Firmware update** notification with Update appears (if `firmware.notify` is on). |
+| 5.89d | Window opens | Leave the watch connected through the start of the window of 5.89c | At the window's start (on a suspended phone: its first wake after it) the install starts on its own; 5.89b follows. A reconnect later in the same window installs nothing more. |
+| 5.89e | GUI rows | GUI → Settings → Firmware & language → Updates and downloads, with a source on | *Install updates automatically* below *Tell me about updates*, and *Only between* (placeholder `02:00-05:00`) greyed out until it is on. `2am-5am` is refused with the 24-hour hint; `23:00-02:00` and empty are accepted. |
+| 5.89f | Quiet Time pause | `power.quiet_time_link_off` on, the watch's Quiet Time 22:00–07:00, window `02:00-05:00` | Nothing installs overnight (the link is paused, documented); the reconnect after Quiet Time is outside the window and only notifies. |
+| 5.89g | Not a release | A dev build on the watch (e.g. a local `-dirty` build) with auto on and no window; reconnect | No install, `Not installing firmware … automatically: the watch runs …, not a release`, the Update notification instead. |

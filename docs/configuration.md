@@ -790,6 +790,8 @@ in `stoandl.conf`:
 | `firmware.cohorts` | `false` | **Classic / Rebble watches** (Pebble Time / Time Steel / Time Round / Pebble 2): allow `check`/`update` to query Rebble's cohorts service. |
 | `firmware.cohorts_url` | `https://cohorts.rebble.io` | Base URL of the cohorts service — override only for a self-hosted/mirror instance. |
 | `firmware.notify` | `true` | When a source is on, notify you when newer firmware appears — on both the watch and your desktop (see below). |
+| `firmware.auto_update` | `false` | When a source is on, install a newer release by itself instead of asking (see [Automatic install](#automatic-install)). No egress of its own. |
+| `firmware.auto_update_window` | *(empty)* | Only install automatically between these local times, `HH:MM-HH:MM` (may run past midnight, e.g. `23:00-02:00`); empty = any time. |
 
 ### Update notifications (watch + desktop)
 
@@ -829,6 +831,24 @@ reflash so it can leave recovery.
 
 `stoandl firmware status` prints the current state at any time (`idle`, `downloading`, `inprogress`,
 `reboot`, `failed`).
+
+### Automatic install
+
+With `firmware.auto_update` on, the same check installs what it finds instead of asking, through
+libpebble3's `AutoUpdate` trigger (the Watch page's firmware banner follows it like any flash). It installs
+only a release over a release that the watch boots directly (a newer release over a release always does),
+never on a watch in recovery and never over a dev or local build, and each version once per watch: a watch
+that comes back on its old build isn't flashed with the same version again (until the daemon restarts) and
+gets the usual Update notification instead. When the watch reconnects running the new version, a **PebbleOS
+updated** notification (`<watch> was updated to <version>`) shows on the watch and the desktop, without a
+button. Whatever isn't installed is notified as before, if `firmware.notify` is on.
+
+`firmware.auto_update_window` limits it to a daily window, e.g. `02:00-05:00`. Outside it a connect only
+notifies; when the window opens, stoandl checks once (on a suspended phone: at its first wake in the
+window), and a watch that connects inside it is checked at once rather than at most once a day. The 3-hour
+check cache bounds those lookups. With `power.quiet_time_link_off` the watch is offline during its Quiet
+Time, so a window inside the Quiet Time never finds it: pick a window outside it, or leave the window
+empty. Off by default: an unattended flash restarts the watch on your wrist.
 
 ### Recovery & factory reset (no config, no network)
 

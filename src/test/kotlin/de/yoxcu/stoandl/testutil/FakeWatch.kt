@@ -21,8 +21,8 @@ import kotlin.time.Instant
  * A connected watch as one libpebble3 `watches` emission sees it: a new object per call, as libpebble3 builds
  * one. [ConnectedPebbleDevice] is sealed upstream (no Proxy can implement it), so this is libpebble3's own
  * [RealConnectedPebbleDevice] (the daemon's tests are friends of the fork module) over strict stubs: the
- * watch's identity, board, firmware, capabilities and language-pack state are the arguments, [language]
- * answers the language-pack calls, and anything else throws.
+ * watch's identity, board, firmware, capabilities, firmware-update and language-pack state are the arguments,
+ * [language] answers the language-pack calls, [firmwareUpdater] the firmware ones, and anything else throws.
  */
 internal fun fakeConnectedWatch(
     platform: WatchHardwarePlatform = WatchHardwarePlatform.CORE_ASTERIX,
@@ -31,6 +31,10 @@ internal fun fakeConnectedWatch(
     installState: LanguagePackInstallState = LanguagePackInstallState.Idle(),
     language: ConnectedPebble.LanguageInstall = strictStub(),
     identifier: String = "AA:BB:CC:DD:EE:FF",
+    dualSlot: Boolean = false,
+    firmwareUpdateState: FirmwareUpdater.FirmwareUpdateStatus = FirmwareUpdater.FirmwareUpdateStatus.NotInProgress.Idle(),
+    firmwareUpdater: FirmwareUpdater = strictStub(),
+    name: String = "Pebble Time 2 1A2B",
 ): ConnectedPebbleDevice {
     val id = object : PebbleIdentifier {
         override val asString: String = identifier
@@ -38,18 +42,24 @@ internal fun fakeConnectedWatch(
         override fun hashCode() = asString.hashCode()
     }
     return RealConnectedPebbleDevice(
-        watchInfo = watchInfo(platform, firmware, capabilities, identifier),
+        watchInfo = watchInfo(platform, firmware, capabilities, identifier, dualSlot),
         knownDevice = strictStub<KnownPebbleDevice> { method, _ ->
-            if (method == "getIdentifier") id else unexpected("KnownPebbleDevice", method)
+            when (method) {
+                "getIdentifier" -> id
+                "getSerial" -> FAKE_SERIAL
+                "getName", "displayName" -> name
+                "getNickname" -> null
+                else -> unexpected("KnownPebbleDevice", method)
+            }
         },
         activeDevice = strictStub<ActiveDevice>(),
         services = ConnectedPebble.Services(
-            debug = strictStub(), appRunState = strictStub(), firmware = strictStub<FirmwareUpdater>(),
+            debug = strictStub(), appRunState = strictStub(), firmware = firmwareUpdater,
             messages = strictStub(), time = strictStub(), appMessages = strictStub(), logs = strictStub(),
             coreDump = strictStub(), music = strictStub(), pkjs = strictStub(), companionAppControl = strictStub(),
             devConnection = strictStub(), screenshot = strictStub(), language = language, health = strictStub(),
         ),
-        firmwareUpdateState = FirmwareUpdater.FirmwareUpdateStatus.NotInProgress.Idle(),
+        firmwareUpdateState = firmwareUpdateState,
         firmwareUpdateAvailable = FirmwareUpdateCheckState(false, null),
         batteryLevel = null,
         languagePackInstallState = installState,
@@ -73,18 +83,23 @@ internal inline fun <reified T : Any> strictStub(noinline answer: ((String, Arra
 
 internal fun unexpected(type: String?, method: String): Nothing = throw UnsupportedOperationException("$type.$method")
 
-private fun version(tag: String, recovery: Boolean) = FirmwareVersion.from(
-    tag, isRecovery = recovery, gitHash = "", timestamp = Instant.DISTANT_PAST, isDualSlot = false, isSlot0 = false,
+/** The serial every fake watch reports (its [KnownPebbleDevice] and its [WatchInfo] alike). */
+internal const val FAKE_SERIAL = "XXXXXXXXXXXX"
+
+private fun version(tag: String, recovery: Boolean, dualSlot: Boolean) = FirmwareVersion.from(
+    tag, isRecovery = recovery, gitHash = "", timestamp = Instant.DISTANT_PAST, isDualSlot = dualSlot, isSlot0 = false,
 )!!
 
-private fun watchInfo(platform: WatchHardwarePlatform, firmware: String, capabilities: Set<ProtocolCapsFlag>, address: String) =
+private fun watchInfo(
+    platform: WatchHardwarePlatform, firmware: String, capabilities: Set<ProtocolCapsFlag>, address: String, dualSlot: Boolean,
+) =
     WatchInfo(
-        runningFwVersion = version(firmware, recovery = false),
-        recoveryFwVersion = version(firmware, recovery = true),
+        runningFwVersion = version(firmware, recovery = false, dualSlot),
+        recoveryFwVersion = version(firmware, recovery = true, dualSlot),
         platform = platform,
         bootloaderTimestamp = Instant.DISTANT_PAST,
         board = platform.revision,
-        serial = "XXXXXXXXXXXX",
+        serial = FAKE_SERIAL,
         btAddress = address,
         resourceCrc = 0,
         resourceTimestamp = Instant.DISTANT_PAST,

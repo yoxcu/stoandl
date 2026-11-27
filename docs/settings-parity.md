@@ -211,6 +211,8 @@ check.
 | Updates and downloads | `firmware.github` | toggle | live | — (opt-in egress) | `false` |
 | Updates and downloads | `firmware.cohorts` | toggle | live | — (opt-in egress) | `false` |
 | Updates and downloads | `firmware.notify` | toggle | live | — (requires a source on) | `true` |
+| Updates and downloads | `firmware.auto_update` | toggle | live | — (requires a source on) | `false` |
+| Updates and downloads | `firmware.auto_update_window` | text | live | `HH:MM-HH:MM` or empty (requires `firmware.auto_update`) | *(empty)* |
 | Updates and downloads | `firmware.github_prereleases` | toggle | live | — | `false` |
 | Updates and downloads | `language.download` | toggle | live | — (opt-in egress) | `false` |
 | Advanced firmware & language | `firmware.github_repo` | text | live | `owner/repo` | `coredevices/PebbleOS` |
@@ -270,6 +272,7 @@ skips everything after), then `notification.forward`, then the global mute (`not
 | Extension notification | watch | yes | same |
 | Test notification (`SendTestNotification`) | watch | **yes, deliberately** — the test is only useful if the policy applies to it | same, except `notification.only_when_locked` (like the official app's test, it would never arrive while you're at the screen sending it) |
 | Firmware update available | watch **and** desktop | no (own path, so the Update button works) | `firmware.notify` + a source enabled; on the watch, its app name ("stoandl") follows `notification.app_name` |
+| PebbleOS updated (after an automatic install) | watch **and** desktop | no (own path, like the update alert) | `firmware.auto_update` + a source enabled; once, when the watch reconnects on the version it installed |
 | "Pebble won't stay connected" (broken bond) | desktop, with Re-pair | n/a | `alerts.enabled` + `alerts.pairing` |
 | "Pebble pairing removed" (host bond lost) | desktop, with Pair | n/a | `alerts.enabled` + `alerts.pairing` |
 | "Blocked by a Bluetooth scan" | desktop | n/a | `alerts.enabled` + `alerts.bluetooth` |

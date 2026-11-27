@@ -10,10 +10,14 @@ import de.yoxcu.stoandl.util.connectedDevice
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.rebble.libpebblecommon.SystemAppIDs
 import io.rebble.libpebblecommon.connection.CommonConnectedDevice
+import io.rebble.libpebblecommon.connection.ConnectedPebbleDevice
 import io.rebble.libpebblecommon.connection.LibPebble
 import io.rebble.libpebblecommon.connection.endpointmanager.FirmwareUpdateTrigger
 import io.rebble.libpebblecommon.connection.endpointmanager.FirmwareUpdater.FirmwareUpdateStatus
+import io.rebble.libpebblecommon.connection.endpointmanager.bootsAfterDirectInstall
+import io.rebble.libpebblecommon.connection.endpointmanager.isRelease
 import io.rebble.libpebblecommon.connection.endpointmanager.timeline.CustomTimelineActionHandler
+import io.rebble.libpebblecommon.database.entity.QuietTimeSchedule
 import io.rebble.libpebblecommon.database.entity.buildTimelineNotification
 import io.rebble.libpebblecommon.packets.blobdb.TimelineActionType
 import io.rebble.libpebblecommon.packets.blobdb.TimelineIcon
@@ -34,11 +38,16 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.datetime.toKotlinLocalTime
 import kotlinx.io.files.Path
 import java.io.File
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Clock
+import kotlin.time.Instant
 
 private val log = KotlinLogging.logger {}
 
@@ -50,8 +59,9 @@ private val log = KotlinLogging.logger {}
  *    and flash it. The source is chosen by the watch's generation ([isCoreDevice]): Core devices pull
  *    from the PebbleOS GitHub releases ([GithubFirmwareSource], gated by `firmware.github`), classic /
  *    Rebble devices from cohorts.rebble.io ([CohortsFirmwareSource], gated by `firmware.cohorts`).
- *    Both are opt-in egress. [maybeNotify] alerts when newer firmware appears — a watch notification AND
- *    a (non-bridged) host desktop notification, each with an "Update" button.
+ *    Both are opt-in egress. [autoUpdateOrNotify] alerts when newer firmware appears — a watch notification
+ *    AND a (non-bridged) host desktop notification, each with an "Update" button — or, with
+ *    `firmware.auto_update`, installs a release by itself and says so once the watch runs it.
  *
  * libpebble3's [CommonConnectedDevice] (normal *or* recovery) does the real work — PutBytes transfer,
  * the FIRMWARE_START/COMPLETE handshake, and safety checks (board match, CRC, slot). The flash runs
@@ -75,17 +85,17 @@ class FirmwareControl(
      */
     private val configOf: () -> StoandlConfig,
     /**
-     * Hook to post the "firmware available" alert as a host *desktop* notification (with an Update
-     * button), in addition to the direct watch notification. It's tagged with the `stoandl-desktop` app
-     * name so the passive monitor doesn't bridge it to the watch — so the alert shows once on each
-     * surface, each with its own working button. Args: summary, body, the action-button label, and the
-     * callback to run when tapped. Null when no session bus is wired (truly headless) — then only the
-     * watch notification is sent.
+     * Hook to post the "firmware available" alert (and the "updated" notice of an automatic install) as a
+     * host *desktop* notification, in addition to the direct watch notification. It's tagged with the
+     * `stoandl-desktop` app name so the passive monitor doesn't bridge it to the watch — so the alert shows
+     * once on each surface, each with its own working button. Args: summary, body, and the action button
+     * (its label and the callback to run when tapped), null for none. Null when no session bus is wired
+     * (truly headless) — then only the watch notification is sent.
      */
-    private val notifyDesktop: ((summary: String, body: String, actionLabel: String, onAction: () -> Unit) -> Unit)? = null,
+    private val notifyDesktop: ((summary: String, body: String, action: Pair<String, () -> Unit>?) -> Unit)? = null,
     /** Test seam: the source for a Core (`true`) or classic watch instead of the configured ones. */
     private val sourceOverride: ((core: Boolean) -> FirmwareSource)? = null,
-    /** Test seam: the clock behind [CHECK_TTL_MS]. */
+    /** Test seam: the clock behind [CHECK_TTL_MS], the daily throttle and `firmware.auto_update_window`. */
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
     private val config: StoandlConfig get() = configOf()
@@ -100,7 +110,7 @@ class FirmwareControl(
     /**
      * The check cache: what a source last answered for a board, per running firmware. A check downloads
      * the GitHub release list (megabytes before gzip) and the GUI asks on every Watch page, so
-     * [check]/[update]/[maybeNotify] share one answer for [CHECK_TTL_MS] ([ERROR_TTL_MS] for a failure)
+     * [check]/[update]/[autoUpdateOrNotify] share one answer for [CHECK_TTL_MS] ([ERROR_TTL_MS] for a failure)
      * and one in-flight lookup per key. The running version is part of the key, so a flash re-checks.
      */
     private data class CheckKey(val source: String, val board: String, val firmware: String)
@@ -119,16 +129,24 @@ class FirmwareControl(
     // [status] reports this while the device is still Idle; cleared once a flash starts.
     private val prep = MutableStateFlow<Prep?>(null)
 
-    // [maybeNotify] throttling: when we last hit the network, and the version we last notified about
+    // [autoUpdateOrNotify] throttling: when we last hit the network, and the version we last notified about
     // (so a reconnect on the same day, or a second day with no new release, doesn't re-notify).
     @Volatile private var lastCheckMs = 0L
     @Volatile private var lastNotifiedVersion: String? = null
 
-    // Guards [maybeNotify] so overlapping connect callbacks can't both pass the throttle and run two
+    // Guards [autoUpdateOrNotify] so overlapping connect callbacks can't both pass the throttle and run two
     // concurrent network checks (the throttle's read-then-write is otherwise racy).
     private val notifying = AtomicBoolean(false)
 
-    /** Outcome of an online firmware check, shared by [check]/[update]/[maybeNotify]. */
+    /**
+     * Per watch (serial), the version an automatic install last handed to libpebble3. It is the "once per
+     * version and watch" rule — a watch that keeps booting its old build (libpebble3's DidNotBoot) is not
+     * flashed again with the same version — and, once the watch reconnects running it, the "updated"
+     * notice, which removes the entry. In memory: a daemon restart allows one more try.
+     */
+    private val autoTargets = ConcurrentHashMap<String, String>()
+
+    /** Outcome of an online firmware check, shared by [check]/[update]/[autoUpdateOrNotify]. */
     private sealed class CheckResult {
         /** The source for this watch is off; [hint] names the config key to enable it. */
         data class Disabled(val hint: String) : CheckResult()
@@ -304,29 +322,49 @@ class FirmwareControl(
         is CheckResult.Error -> "error:${r.message}"
         is CheckResult.NoAsset -> "noasset:No firmware available for board '${r.board}' from ${r.source}"
         is CheckResult.UpToDate -> "uptodate:${r.current} is current (latest ${r.latest} from ${r.source})"
-        is CheckResult.Update -> startFlash(r)
+        is CheckResult.Update -> startFlash(r, FirmwareUpdateTrigger.Ui)
     }
 
     /**
-     * Check the matching source (at most once per [minIntervalMs]) and, if newer firmware is available
-     * than we last told the user about, post a watch notification AND a (non-bridged) desktop
-     * notification, each with an "Update" action button. Safe to call on every connect; the throttle
-     * keeps it to roughly once a day.
+     * The one proactive entry, on each fresh connect and from the daily (or window) loop. First the "updated"
+     * notice, when the watch now runs the version an automatic install gave it. Then it checks the matching
+     * source and, with newer firmware there:
+     *  - installs it (`firmware.auto_update`, inside `firmware.auto_update_window` if one is set) when
+     *    [autoInstallRefusal] has nothing against it, through libpebble3's [FirmwareUpdateTrigger.AutoUpdate];
+     *  - else, with `firmware.notify`, posts a watch notification AND a (non-bridged) desktop notification,
+     *    each with an "Update" action button, once per version.
+     * Safe to call on every connect: outside an install window it checks at most once per [minIntervalMs]
+     * and asks the source afresh; inside one a reconnect must not wait a day, so the check cache
+     * ([CHECK_TTL_MS]) bounds the lookups instead.
      */
-    suspend fun maybeNotify(minIntervalMs: Long) {
-        if (!config.firmwareNotify) return
+    suspend fun autoUpdateOrNotify(minIntervalMs: Long) {
+        device()?.let { announceAutoUpdate(it) }
         if (!config.firmwareGithub && !config.firmwareCohorts) return
+        val install = config.firmwareAutoUpdate && autoUpdateWindowOpen()
+        if (!install && !config.firmwareNotify) return
         // Offering the latest release now would invite undoing the downgrade (or any flash) in flight.
         if (device()?.let(::busyReason) != null) return
         if (!notifying.compareAndSet(false, true)) return
         try {
-            val now = System.currentTimeMillis()
-            if (lastCheckMs != 0L && now - lastCheckMs < minIntervalMs) return
+            val now = nowMs()
+            if (!install && lastCheckMs != 0L && now - lastCheckMs < minIntervalMs) return
             lastCheckMs = now
-            // Forced: the cache may hold an answer the GUI fetched up to CHECK_TTL_MS ago, from before
-            // a release, and this runs once a day. A lookup already in flight is still joined.
-            val res = doCheck(force = true)
-            if (res is CheckResult.Update && res.latest != lastNotifiedVersion) {
+            // Forced outside the window: the cache may hold an answer the GUI fetched up to CHECK_TTL_MS ago,
+            // from before a release, and this runs once a day. A lookup already in flight is still joined.
+            val res = doCheck(force = !install)
+            if (res !is CheckResult.Update) return
+            if (install) {
+                val dev = device() ?: return
+                val refusal = autoInstallRefusal(dev, res)
+                if (refusal == null) {
+                    log.info { "Installing firmware ${res.latest} automatically on ${dev.displayName()} (running ${res.current})" }
+                    val started = startFlash(res, FirmwareUpdateTrigger.AutoUpdate)
+                    if (!started.startsWith("ok:")) log.info { "Automatic firmware install: $started" }
+                    return
+                }
+                log.info { "Not installing firmware ${res.latest} automatically: $refusal" }
+            }
+            if (config.firmwareNotify && res.latest != lastNotifiedVersion) {
                 sendUpdateNotification(res)
                 lastNotifiedVersion = res.latest
             }
@@ -335,7 +373,55 @@ class FirmwareControl(
         }
     }
 
-    private fun startFlash(update: CheckResult.Update): String {
+    /**
+     * Why [update] mustn't be installed on [dev] without asking, or null. Only a release over a release that
+     * the watch boots directly (a newer release over a release always does; a dual-slot watch would go
+     * through recovery for anything else), never from recovery (that flash is the user's), and each version
+     * once per watch ([autoTargets]).
+     */
+    private fun autoInstallRefusal(dev: CommonConnectedDevice, update: CheckResult.Update): String? {
+        val running = dev.watchInfo.runningFwVersion
+        val target = FirmwareVersion.from(
+            update.latest, isRecovery = false, gitHash = "", timestamp = Instant.DISTANT_PAST,
+            isDualSlot = running.isDualSlot, isSlot0 = false,
+        )
+        return when {
+            dev !is ConnectedPebbleDevice || running.isRecovery -> "the watch is in recovery"
+            !running.isRelease -> "the watch runs ${running.stringVersion}, not a release"
+            target == null || !target.isRelease -> "${update.latest} is not a release"
+            running.isDualSlot && !bootsAfterDirectInstall(running, target) ->
+                "the watch wouldn't boot ${update.latest} after a direct install"
+            autoTargets[dev.serial] == update.latest -> "it was installed automatically once already"
+            else -> null
+        }
+    }
+
+    /** Whether `firmware.auto_update_window` holds the local time now: always when it is empty, never when it
+     *  doesn't parse (the GUI and SetConfig refuse such a value; only a hand edit gets one in). */
+    private fun autoUpdateWindowOpen(): Boolean {
+        val raw = config.firmwareAutoUpdateWindow
+        if (raw.isEmpty()) return true
+        val window = QuietTimeSchedule.parse(raw) ?: run {
+            log.warn { "firmware.auto_update_window '$raw' is not from-to in 24-hour time; nothing is installed automatically" }
+            return false
+        }
+        val now = LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(nowMs()), ZoneId.systemDefault())
+        return window.contains(now.toLocalTime().toKotlinLocalTime())
+    }
+
+    /** The "updated" notice, once, when [dev] reconnects running the version an automatic install gave it. */
+    private suspend fun announceAutoUpdate(dev: CommonConnectedDevice) {
+        val target = autoTargets[dev.serial] ?: return
+        val running = dev.watchInfo.runningFwVersion
+        if (running.isRecovery || FirmwareTag.parse(target)?.compareNumbers(FirmwareTag.of(running)) != 0) return
+        if (!autoTargets.remove(dev.serial, target)) return
+        val body = "${dev.displayName()} was updated to ${running.stringVersion}."
+        sendWatchNotice("PebbleOS updated", body, updateButton = false)
+        log.info { "Sent firmware-updated notification: $body" }
+        notifyDesktop?.invoke("PebbleOS updated", body, null)
+    }
+
+    private fun startFlash(update: CheckResult.Update, trigger: FirmwareUpdateTrigger): String {
         if (prep.value is Prep.Downloading) return "busy:A firmware update is already being prepared"
         prep.value = Prep.Downloading(update.bundle.name)
         scope.launch {
@@ -351,7 +437,8 @@ class FirmwareControl(
                 } else if (busy != null) {
                     prep.value = Prep.Failed("$busy; update again once it has finished")
                 } else {
-                    flash(dev, file.absolutePath, FirmwareUpdateTrigger.Ui)
+                    if (trigger == FirmwareUpdateTrigger.AutoUpdate) autoTargets[dev.serial] = update.latest
+                    flash(dev, file.absolutePath, trigger)
                 }
             } catch (e: CancellationException) {
                 prep.value = null
@@ -449,16 +536,41 @@ class FirmwareControl(
      *    stoandl's passive monitor does NOT bridge it to the watch (the watch already has the direct one).
      */
     private suspend fun sendUpdateNotification(info: CheckResult.Update) {
-        val lp = libPebbleRef.get() ?: return
         val languageNote = if (dropsBuiltInLanguages(info.board, info.current, info.latest)) {
             " It removes the built-in translations: a watch not in English needs a language pack afterwards."
         } else ""
+        val sent = sendWatchNotice(
+            "Firmware update",
+            "${info.latest} is available (you're on ${info.current}). Choose Update to install it.$languageNote",
+            updateButton = true,
+        )
+        if (sent) log.info { "Sent firmware-update notification to watch: ${info.current} → ${info.latest}" }
+
+        // Also a host desktop notification with the same Update button — tagged so it is NOT bridged to
+        // the watch (the watch already has the direct notification above), so it shows once on each.
+        notifyDesktop?.invoke(
+            "Firmware update available",
+            "${info.latest} is available — you're on ${info.current}. " +
+                "Click Update to install, or run: stoandl firmware update.$languageNote",
+            "Update" to {
+                scope.launch {
+                    val result = update()
+                    log.info { "Desktop-triggered firmware update: $result" }
+                }
+            },
+        )
+    }
+
+    /** A direct watch notification from stoandl, with an Update button (it flashes the latest firmware) or
+     *  only Dismiss. False when libpebble3 isn't there. */
+    private suspend fun sendWatchNotice(title: String, body: String, updateButton: Boolean): Boolean {
+        val lp = libPebbleRef.get() ?: return false
         // Laid out like every forwarded notification, with stoandl as the app (notification.app_name).
         val fields = watchFields(
             appName = "stoandl",
-            title = "Firmware update",
+            title = title,
             subtitle = null,
-            body = "${info.latest} is available (you're on ${info.current}). Choose Update to install it.$languageNote",
+            body = body,
             placement = config.notificationAppName,
         )
         val notif = buildTimelineNotification(
@@ -471,12 +583,12 @@ class FirmwareControl(
                 tinyIcon { TimelineIcon.NotificationFlag }
             }
             actions {
-                action(TimelineActionType.Generic) { attributes { title { "Update" } } }   // actionId 0
-                action(TimelineActionType.Dismiss) { attributes { title { "Dismiss" } } }  // actionId 1
+                if (updateButton) action(TimelineActionType.Generic) { attributes { title { "Update" } } }   // actionId 0
+                action(TimelineActionType.Dismiss) { attributes { title { "Dismiss" } } }
             }
         }
         // Per-item action override (no global handler needed): the Update button kicks off the flash.
-        val handlers = mapOf<UByte, CustomTimelineActionHandler>(
+        val handlers = if (!updateButton) null else mapOf<UByte, CustomTimelineActionHandler>(
             0.toUByte() to {
                 scope.launch {
                     val result = update()
@@ -486,29 +598,15 @@ class FirmwareControl(
             }
         )
         lp.sendNotification(notif, handlers)
-        log.info { "Sent firmware-update notification to watch: ${info.current} → ${info.latest}" }
-
-        // Also a host desktop notification with the same Update button — tagged so it is NOT bridged to
-        // the watch (the watch already has the direct notification above), so it shows once on each.
-        notifyDesktop?.invoke(
-            "Firmware update available",
-            "${info.latest} is available — you're on ${info.current}. " +
-                "Click Update to install, or run: stoandl firmware update.$languageNote",
-            "Update",
-        ) {
-            scope.launch {
-                val result = update()
-                log.info { "Desktop-triggered firmware update: $result" }
-            }
-        }
+        return true
     }
 
     companion object {
         /**
          * How long a firmware check answer is reused. PebbleOS releases a few times a month, so three
          * hours costs little freshness while the GUI asks on every Watch page. The daily connect-time
-         * notification ([maybeNotify]) and [update] skip the cache and ask the source afresh (and
-         * refresh it).
+         * notification ([autoUpdateOrNotify] outside an install window) and [update] skip the cache and
+         * ask the source afresh (and refresh it).
          */
         const val CHECK_TTL_MS = 3 * 60 * 60 * 1000L
 

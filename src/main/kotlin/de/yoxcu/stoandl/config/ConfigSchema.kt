@@ -4,6 +4,7 @@ import de.yoxcu.stoandl.notification.AppNamePlacement
 import de.yoxcu.stoandl.util.ConfFile
 import de.yoxcu.stoandl.voice.ModelKind
 import de.yoxcu.stoandl.voice.VoiceModels
+import io.rebble.libpebblecommon.database.entity.QuietTimeSchedule
 import io.rebble.libpebblecommon.notification.DefaultVibePattern
 import java.io.File
 
@@ -263,6 +264,10 @@ private fun githubRepoValid(v: String): String? {
     return if (parts.size == 2 && parts.all { it.isNotBlank() && !it.contains(' ') }) null
     else "expected owner/repo (e.g. coredevices/PebbleOS)"
 }
+
+/** Empty (any time) or a daily `HH:MM-HH:MM` window, read with the parser of the watch's Quiet Time schedule. */
+private fun timeWindowValid(v: String): String? =
+    if (v.isEmpty() || QuietTimeSchedule.parse(v) != null) null else "expected from-to in 24-hour time (e.g. 02:00-05:00), or empty"
 
 /** A `Long` minutes/days setting rendered into the schema's Int-valued `int` widget. A hand-edited value
  *  beyond Int range is reported at the boundary rather than wrapping — the GUI then clamps it into the
@@ -892,6 +897,21 @@ val GUI_CONFIG_FIELDS: List<ConfigField> = listOf(
         help = "Checks when a watch connects, at most once a day, with an Update button. Off: updates are only " +
             "found when you check yourself.",
         requires = "firmware.github=true|firmware.cohorts=true") { it.firmwareNotify },
+    toggle("firmware.auto_update", S_UPDATES, "Install updates automatically",
+        "Install a newer release on its own, without asking",
+        help = "Checks like the message above, then installs: only a release over a release that the watch boots " +
+            "directly, never from recovery, and each version once per watch. The watch restarts, and stoandl says " +
+            "when it runs the new version. With Disconnect during Quiet Time on, the watch is offline during its " +
+            "Quiet Time, so a time window inside it never finds the watch.",
+        requires = "firmware.github=true|firmware.cohorts=true") { it.firmwareAutoUpdate },
+    text("firmware.auto_update_window", S_UPDATES, "Only between",
+        "Local times for automatic installs, empty for any time",
+        help = "From-to in 24-hour time, for example 02:00-05:00; a window may run past midnight (23:00-02:00). " +
+            "stoandl checks when the window opens and whenever the watch connects inside it. A phone asleep at " +
+            "the start checks on its first wake in the window.",
+        requires = "firmware.auto_update=true", placeholder = "02:00-05:00", validate = ::timeWindowValid) {
+        it.firmwareAutoUpdateWindow
+    },
     toggle("firmware.github_prereleases", S_UPDATES, "Include pre-releases",
         "Also offer beta firmware from GitHub",
         help = "Earlier fixes and features, possibly new bugs. The newest version with a build for your watch is " +

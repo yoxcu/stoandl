@@ -69,7 +69,10 @@ import de.yoxcu.stoandl.dnd.HostDndReader
 import de.yoxcu.stoandl.dnd.detectHostDnd
 import de.yoxcu.stoandl.ext.ExtensionManager
 import io.rebble.libpebblecommon.database.entity.BoolWatchPref
+import io.rebble.libpebblecommon.database.entity.QuietTimeSchedule
 import de.yoxcu.stoandl.firmware.FirmwareControl
+import de.yoxcu.stoandl.firmware.nextOpening
+import de.yoxcu.stoandl.firmware.openedAt
 import de.yoxcu.stoandl.language.LanguageControl
 import de.yoxcu.stoandl.notification.NotificationAppsControl
 import de.yoxcu.stoandl.icons.AppIconExtractor
@@ -160,6 +163,7 @@ import io.rebble.libpebblecommon.connection.color
 import io.rebble.libpebblecommon.services.WatchInfo
 import io.rebble.libpebblecommon.services.FirmwareVersion
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -180,6 +184,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
@@ -732,9 +738,10 @@ class PebbleIntegration(
         libPebble = StoandlLibPebble(jvm.libPebble)
         libPebbleRef.set(libPebble)
         healthSettingsDao = jvm.healthSettings
-        firmwareControl = FirmwareControl(libPebbleRef, scope, { config }, notifyDesktop = { summary, body, label, onAction ->
+        firmwareControl = FirmwareControl(libPebbleRef, scope, { config }, notifyDesktop = { summary, body, action ->
             // Desktop-only (not bridged to the watch): the watch gets a direct notif too.
-            sendActionableNotification(summary, body, label, onInvoke = onAction)
+            if (action == null) sendDesktopNotification(summary, body, STOANDL_DESKTOP_ONLY_APP)
+            else sendActionableNotification(summary, body, action.first, onInvoke = action.second)
         })
         languageControl = LanguageControl(libPebbleRef, scope) { config }
         screenshotControl = ScreenshotControl(libPebbleRef)
@@ -2043,28 +2050,53 @@ class PebbleIntegration(
     }
 
     /** Proactively check for newer firmware on each watch connect (throttled to once a day) and, when
-     *  found, push a watch notification with an "Update" button. The source is picked per watch (GitHub
-     *  for Core devices, cohorts.rebble.io for classic), so this runs when *either* firmware.github or
-     *  firmware.cohorts is on, plus firmware.notify (opt-in egress). The local `firmware <file.pbz>`
+     *  found, push a watch notification with an "Update" button, or with firmware.auto_update install it
+     *  ([FirmwareControl.autoUpdateOrNotify]). The source is picked per watch (GitHub for Core devices,
+     *  cohorts.rebble.io for classic), so this runs when *either* firmware.github or firmware.cohorts is
+     *  on, plus firmware.notify or firmware.auto_update (opt-in egress). The local `firmware <file.pbz>`
      *  sideload and the `firmware check`/`update` CLI commands work regardless of this. */
     private fun startFirmwareNotifier() {
         val dailyMs = 1.days.inWholeMilliseconds
-        // Always armed; whether it actually checks is gated live on (a source enabled) && firmware.notify,
-        // so toggling firmware.notify takes effect without a restart. maybeNotify() self-throttles to once/day.
-        fun shouldNotify() = (config.firmwareGithub || config.firmwareCohorts) && config.firmwareNotify
+        // Always armed; whether it actually checks is gated live on (a source enabled) && (firmware.notify ||
+        // firmware.auto_update), so toggling either takes effect without a restart. autoUpdateOrNotify()
+        // self-throttles to once a day outside an install window.
+        fun shouldRun() = (config.firmwareGithub || config.firmwareCohorts) && (config.firmwareNotify || config.firmwareAutoUpdate)
         log.info {
-            if (shouldNotify()) "Firmware update notifications on (check on connect, at most once/day)"
-            else "Firmware update notifications off (needs firmware.github or firmware.cohorts, plus firmware.notify=true)"
+            when {
+                !shouldRun() -> "Firmware update checks off (needs firmware.github or firmware.cohorts, plus firmware.notify or firmware.auto_update)"
+                config.firmwareAutoUpdate -> "Firmware updates install automatically " +
+                    if (config.firmwareAutoUpdateWindow.isEmpty()) "(check on connect)" else "between ${config.firmwareAutoUpdateWindow}"
+                else -> "Firmware update notifications on (check on connect, at most once/day)"
+            }
         }
         // Check on each fresh connect…
-        onFreshConnect { if (shouldNotify()) scope.launch { firmwareControl.maybeNotify(dailyMs) } }
+        onFreshConnect { if (shouldRun()) scope.launch { firmwareControl.autoUpdateOrNotify(dailyMs) } }
         // …and re-check daily while a watch stays connected (wall-clock: on a phone suspended most of the
-        // day a monotonic delay would stretch "daily" to about a week).
+        // day a monotonic delay would stretch "daily" to about a week). With an install window it runs
+        // once each time the window opens instead (the check cache still bounds the lookups); a change of
+        // either auto-update key re-plans the wait.
         scope.launch {
+            var ranIn: LocalDateTime? = null  // the opening of the window it last ran in
             while (true) {
-                delayWallClock(1.days, wakeups())
-                if (shouldNotify() && libPebble.watchesNow().any { it is ConnectedPebbleDevice }) {
-                    firmwareControl.maybeNotify(dailyMs)
+                val cfg = config
+                val settings = cfg.firmwareAutoUpdate to cfg.firmwareAutoUpdateWindow
+                val window = QuietTimeSchedule.parse(cfg.firmwareAutoUpdateWindow)?.takeIf { cfg.firmwareAutoUpdate }
+                val now = LocalDateTime.now()
+                val opened = window?.openedAt(now)
+                if (opened != null && opened != ranIn) {
+                    ranIn = opened
+                } else {
+                    val deadline = window?.nextOpening(now)?.atZone(ZoneId.systemDefault())?.toInstant()?.toEpochMilli()
+                        ?: (System.currentTimeMillis() + dailyMs)
+                    val elapsed = merge(
+                        flow { delayUntilWallClock(deadline, wakeups()); emit(true) },
+                        configStore.updates.filter { (it.firmwareAutoUpdate to it.firmwareAutoUpdateWindow) != settings }.map { false },
+                    ).first()
+                    // A window's next pass finds it open and runs there.
+                    if (!elapsed || window != null) continue
+                }
+                if (shouldRun() && libPebble.watchesNow().any { it is ConnectedPebbleDevice }) {
+                    firmwareControl.autoUpdateOrNotify(dailyMs)
                 }
             }
         }
@@ -4653,7 +4685,8 @@ private class StoandlControlImpl(
 
 /** Map a GUI config key to the sync subsystem `reconcile` must re-apply for it to take effect live, or
  *  null when the value is read live by its consumer with nothing to restart (notification.per_app →
- *  the push gate; geolocation.enabled → LiveGeolocation; firmware.notify → the notifier loop; tts.* →
+ *  the push gate; geolocation.enabled → LiveGeolocation; firmware.notify, firmware.auto_update(_window) → the
+ *  notifier loop; tts.* →
  *  each synthesis; calendar.todos → the to-do writer; call.* → each call). `libpebble` only re-projects the
  *  config libpebble3 reads live: the catch-up window, notification.respect_dnd, notification.window_state
  *  (offered to the watch at its next connect), and the calendar knobs, on which PhoneCalendarSyncer

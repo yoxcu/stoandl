@@ -157,6 +157,13 @@ class ConfigSchemaTest {
         assertEquals("http://192.168.1.2:8080", ok(url, "http://192.168.1.2:8080"))
         assertContains(err(url, "cohorts.rebble.io"), "http")
         assertContains(err(url, ""), "empty")
+
+        val window = field("firmware.auto_update_window")
+        assertEquals("", ok(window, ""), "empty is any time")
+        assertEquals("02:00-05:00", ok(window, "02:00-05:00"))
+        assertEquals("23:00-02:00", ok(window, "23:00-02:00"))
+        assertContains(err(window, "2am-5am"), "24-hour")
+        assertContains(err(window, "02:00-25:00"), "24-hour")
     }
 
     // --- wire format --------------------------------------------------------------------------
@@ -373,6 +380,7 @@ class ConfigSchemaTest {
             "voice.language" -> "de"
             "firmware.github_repo" -> "example/fork"
             "firmware.cohorts_url" -> "https://example.invalid"
+            "firmware.auto_update_window" -> "02:00-05:00"
             else -> if (current == "zz-test") null else "zz-test"
         }
     }

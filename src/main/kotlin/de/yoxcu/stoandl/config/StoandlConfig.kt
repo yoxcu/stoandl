@@ -279,6 +279,13 @@ data class StoandlConfig(
      *  with an "Update" action button that flashes it. On by default once a source is enabled; set
      *  false for check-on-demand only. */
     val firmwareNotify: Boolean,
+    /** Install a newer firmware release on its own, without the Update button ([firmwareAutoUpdateWindow]
+     *  limits when): only a release over a release that boots directly, never in recovery, once per version
+     *  and watch. Uses the same sources as [firmwareNotify], so it adds no egress of its own. Off by default. */
+    val firmwareAutoUpdate: Boolean,
+    /** `HH:MM-HH:MM` (local time, past midnight allowed) during which [firmwareAutoUpdate] may install, or
+     *  empty for any time. A value that doesn't parse installs nothing. */
+    val firmwareAutoUpdateWindow: String,
     /** Allow `stoandl language install` to download a `.pbl` language pack from the catalog's source
      *  (Rebble's CDN or a community GitHub repo) and install it. Opt-in egress, so off by default.
      *  (Local `stoandl language sideload <file.pbl>` and `stoandl language list` never touch the
@@ -566,6 +573,8 @@ data class StoandlConfig(
                 firmwareCohortsUrl = map["firmware.cohorts_url"]?.trim()?.trimEnd('/')
                     ?.takeIf { it.isNotEmpty() } ?: DEFAULT_FIRMWARE_COHORTS_URL,
                 firmwareNotify = map["firmware.notify"]?.let { parseBool(it) } ?: true,
+                firmwareAutoUpdate = parseBool(map["firmware.auto_update"]),
+                firmwareAutoUpdateWindow = map["firmware.auto_update_window"]?.trim().orEmpty(),
                 languageDownload = parseBool(map["language.download"]),
                 developerAutostart = parseBool(map["developer.autostart"]),
                 healthSync = map["health.sync"]?.let { parseBool(it) } ?: true,
@@ -612,7 +621,8 @@ data class StoandlConfig(
                     (if (cfg.firmwareGithub) " (repo=${cfg.firmwareGithubRepo}, prereleases=${cfg.firmwareGithubPrereleases})" else "") +
                     ", firmwareCohorts=${cfg.firmwareCohorts}" +
                     (if (cfg.firmwareCohorts) " (url=${cfg.firmwareCohortsUrl})" else "") +
-                    (if (cfg.firmwareGithub || cfg.firmwareCohorts) ", firmwareNotify=${cfg.firmwareNotify}" else "") +
+                    (if (cfg.firmwareGithub || cfg.firmwareCohorts) ", firmwareNotify=${cfg.firmwareNotify}, firmwareAutoUpdate=${cfg.firmwareAutoUpdate}" +
+                        (if (cfg.firmwareAutoUpdate && cfg.firmwareAutoUpdateWindow.isNotEmpty()) " (${cfg.firmwareAutoUpdateWindow})" else "") else "") +
                     ", languageDownload=${cfg.languageDownload}" +
                     ", healthSync=${cfg.healthSync}, healthExport=${cfg.healthExport}" +
                     (if (cfg.healthExport) " (samples=${cfg.healthExportSamples}, days=${cfg.healthExportDays})" else "") +

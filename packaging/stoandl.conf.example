@@ -340,6 +340,16 @@ firmware.cohorts_url = https://cohorts.rebble.io
 # for check-on-demand only.
 firmware.notify = true
 
+# Install a newer release on its own instead of asking (uses the sources above, no egress of its own).
+# Only a release over a release that the watch boots directly, never from recovery, and each version once
+# per watch; the watch restarts, and stoandl says so once it runs the new version. Off by default.
+firmware.auto_update = false
+
+# Only install automatically between these local times (HH:MM-HH:MM, may run past midnight, e.g.
+# 02:00-05:00); empty = any time. With power.quiet_time_link_off the watch is offline during its Quiet
+# Time, so a window inside Quiet Time never finds it.
+firmware.auto_update_window =
+
 # ── Language packs ───────────────────────────────────────────────────────────────────────────────
 # `stoandl language list|sideload <file.pbl>` always work offline. This key only enables
 # `stoandl language install <locale|name|id>`, which DOWNLOADS a pack from Rebble's CDN / GitHub, and
