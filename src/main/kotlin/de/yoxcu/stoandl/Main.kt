@@ -198,8 +198,9 @@ private fun printUsage() {
     row("", "installed use remove")
     row("screenshot", "[path]")
     row("voice", "status · models · download · use · test · say · stop")
-    row("plugins", "list · read · invoke")
+    row("plugins", "list · read · invoke · log")
     row("perms", "pending · list · allow · deny · reset · later")
+    row("", "usage")
     row("logs", "[path]")
     row("support", "[out.tar.gz]")
     row("reset", "recovery · factory")
@@ -3113,7 +3114,34 @@ private fun printStatusOrExit(resp: String) {
     else { System.err.println("${kind.replaceFirstChar { it.uppercase() }}: $body"); System.exit(1) }
 }
 
-/** `stoandl plugins [list]`, `plugins read <category>/<item> [plugin]`, `plugins invoke <plugin> <action> [json]`. */
+/** `perms usage`: per app its total, mobile share and request count, then each domain (or permission) under it. */
+private fun printDataUsage(rows: List<List<String>>, days: Int) {
+    val period = if (days == 1) "today" else "the last $days days"
+    if (rows.isEmpty()) { println("No app traffic in $period"); return }
+    println("App traffic in $period (sent + received; mobile = over a cellular connection):")
+    fun long(r: List<String>, i: Int) = r.getOrNull(i)?.toLongOrNull() ?: 0L
+    fun total(r: List<String>) = long(r, 5) + long(r, 6)
+    fun mobile(bytes: Long, mobile: Long) = if (mobile > 0 && bytes > 0) ", ${mobile * 100 / bytes}% mobile" else ""
+    // Records come heaviest app first, each app's permissions together.
+    rows.groupBy { it.getOrElse(0) { "" } }.values.forEach { app ->
+        val bytes = app.sumOf(::total)
+        println("%-28s %10s  %d requests%s".format(app[0].getOrElse(1) { "?" }, humanSize(bytes), app.sumOf { long(it, 4) },
+            mobile(bytes, app.sumOf { long(it, 7) })))
+        app.forEach { r ->
+            val key = r.getOrElse(2) { "" }
+            val target = when {
+                key.startsWith("Internet/") -> key.substringAfter('/')
+                key == "LocalNetwork" -> "local network"
+                key == "GlobalInternet" -> "any host (legacy app)"
+                else -> key
+            } + if (r.getOrNull(3) == "false") " (not declared)" else ""
+            println("  %-26s %10s  %d requests%s".format(target, humanSize(total(r)), long(r, 4), mobile(total(r), long(r, 7))))
+        }
+    }
+}
+
+/** `stoandl plugins [list]`, `plugins read <category>/<item> [plugin]`, `plugins invoke <plugin> <action> [json]`,
+ *  `plugins log [app]`. */
 private fun ctlPlugins(rest: List<String>) {
     when (rest.firstOrNull() ?: "list") {
         "list" -> withControl { control ->
@@ -3137,13 +3165,27 @@ private fun ctlPlugins(rest: List<String>) {
             if (rest.size < 3) { System.err.println("Usage: stoandl plugins invoke <plugin> <action> [json-args]"); System.exit(EXIT_USAGE); return }
             withControl(CTL_SLOW_REPLY_TIMEOUT_MS) { control -> printStatusOrExit(control.PluginInvoke(rest[1], rest[2], rest.getOrElse(3) { "" })) }
         }
-        else -> { System.err.println("Usage: stoandl plugins [list | read <category>/<item> [plugin] | invoke <plugin> <action> [json]]"); System.exit(EXIT_USAGE) }
+        "log" -> withControl { control ->
+            val app = rest.getOrElse(1) { "" }
+            val rows = control.PluginActionLog(app).map { it.split('\t') }
+            if (rows.isEmpty()) { println(if (app.isEmpty()) "No plugin actions logged" else "No plugin actions logged for '$app' (or no such app)"); return@withControl }
+            val fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault())
+            rows.forEach { r ->
+                val at = r.getOrNull(0)?.toLongOrNull()?.let { fmt.format(java.time.Instant.ofEpochMilli(it)) } ?: "?"
+                val error = r.getOrElse(7) { "" }
+                println("$at  ${r.getOrElse(2) { "?" }} → ${r.getOrElse(4) { "?" }}.${r.getOrElse(5) { "?" }}" +
+                    if (error.isEmpty()) "" else "  failed: $error")
+                r.getOrElse(6) { "" }.takeIf { it.isNotEmpty() }?.let { println("    $it") }
+            }
+        }
+        else -> { System.err.println("Usage: stoandl plugins [list | read <category>/<item> [plugin] | invoke <plugin> <action> [json] | log [app]]"); System.exit(EXIT_USAGE) }
     }
 }
 
-/** `stoandl perms [pending]`, `perms list <app>`, `perms allow|deny|reset <app> <permission>`, `perms later <app> [permission]`. */
+/** `stoandl perms [pending]`, `perms list <app>`, `perms allow|deny|reset <app> <permission>`, `perms later <app> [permission]`,
+ *  `perms usage [days]`. */
 private fun ctlPerms(rest: List<String>) {
-    val usage = "Usage: stoandl perms [pending | list <app> | allow|deny|reset <app> <permission> | later <app> [permission]]"
+    val usage = "Usage: stoandl perms [pending | list <app> | allow|deny|reset <app> <permission> | later <app> [permission] | usage [days]]"
     when (val sub = rest.firstOrNull() ?: "pending") {
         "pending" -> withControl { control ->
             val rows = control.PermPending().map { it.split('\t') }
@@ -3176,6 +3218,11 @@ private fun ctlPerms(rest: List<String>) {
         "later" -> {
             if (rest.size < 2) { System.err.println("Usage: stoandl perms later <app> [permission]"); System.exit(EXIT_USAGE); return }
             withControl { control -> printStatusOrExit(control.PermSet(rest[1], rest.getOrElse(2) { "" }, sub)) }
+        }
+        "usage" -> {
+            val days = rest.getOrNull(1)?.let { it.toIntOrNull()?.takeIf { d -> d in 1..30 }
+                ?: run { System.err.println("Usage: stoandl perms usage [days]   (1-30, default 30)"); System.exit(EXIT_USAGE); return } } ?: 30
+            withControl { control -> printDataUsage(control.AppDataUsage(days).map { it.split('\t') }, days) }
         }
         else -> { System.err.println(usage); System.exit(EXIT_USAGE) }
     }

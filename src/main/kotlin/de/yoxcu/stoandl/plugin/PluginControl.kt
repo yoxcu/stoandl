@@ -3,10 +3,14 @@
 package de.yoxcu.stoandl.plugin
 
 import io.github.oshai.kotlinlogging.KotlinLogging
+import io.rebble.libpebblecommon.DATA_USAGE_KEPT_DAYS
 import io.rebble.libpebblecommon.connection.LibPebble
 import io.rebble.libpebblecommon.database.dao.LockerAppPermissionDao
 import io.rebble.libpebblecommon.database.entity.LockerAppPermission
+import io.rebble.libpebblecommon.database.entity.PluginActionLogEntity
+import io.rebble.libpebblecommon.permissions.AppDataUsageSummary
 import io.rebble.libpebblecommon.permissions.AppPermissionStatus
+import io.rebble.libpebblecommon.permissions.byApp
 import io.rebble.libpebblecommon.permissions.PermissionKind
 import io.rebble.libpebblecommon.permissions.PluginDefinedPermission
 import io.rebble.libpebblecommon.permissions.permissionKind
@@ -179,6 +183,23 @@ internal class PluginControl(
         }
     }
 
+    /** What each app sent and received over the last [days] days (today included; clamped to the 30 libpebble3
+     *  keeps), one record per app and permission, the heaviest app first:
+     *  `appUuid\tappName\tpermission\tdeclared\trequests\tsentBytes\treceivedBytes\tmobileBytes`. Recorded
+     *  whether plugins are on or off. */
+    fun dataUsage(days: Int): List<String> = runBlocking {
+        val lp = libPebble() ?: return@runBlocking emptyList()
+        usageRecords(lp.appDataUsage(usageDays(days)).first().byApp(), appName)
+    }
+
+    /** What apps had plugins do, newest first, only [app]'s if set:
+     *  `atMs\tappUuid\tappName\tpluginUuid\tpluginName\taction\targs\terror`. Kept while plugins are off. */
+    fun actionLog(app: Uuid?): List<String> = runBlocking {
+        val lp = libPebble() ?: return@runBlocking emptyList()
+        val names = plugins().associate { it.pluginUuid to it.name }
+        actionLogRecords(lp.pluginActionLog(callerUuid = app).first(), appName) { names[it] }
+    }
+
     /** What answers a read of [category]/[item]: [preferred] (a uuid) if it serves it, else libpebble3's
      *  choice (the user's preferred plugin for the source, else built-ins first, then by name). */
     private fun sourcePlugin(lp: LibPebble, category: String, item: String, preferred: String?): PluginMetadata? =
@@ -195,6 +216,34 @@ internal class PluginControl(
 
 /** One line of a tab-separated record: app-supplied text (names, reasons) may hold tabs and line breaks. */
 private fun String.clean() = replace('\t', ' ').replace('\r', ' ').replace('\n', ' ')
+
+/** The days a data-usage read covers: at least today, at most what libpebble3 keeps. */
+internal fun usageDays(days: Int): Int = days.coerceIn(1, DATA_USAGE_KEPT_DAYS)
+
+/**
+ * [apps] (libpebble3's `byApp()`, heaviest first) as `DataUsage` records. The permission is the key the traffic
+ * fell under, with the real domain: upstream hashes an undeclared one (`reportableKey`) only for its analytics.
+ * mobileBytes is what went over a cellular connection (`Connections.CELLULAR`); nothing else counts as mobile.
+ */
+internal fun usageRecords(apps: List<AppDataUsageSummary>, appName: (Uuid) -> String?): List<String> =
+    apps.flatMap { app ->
+        val name = (appName(app.appUuid) ?: app.appUuid.toString()).clean()
+        app.byPermission.map { p ->
+            listOf(app.appUuid.toString(), name, p.permission.clean(), p.declared.toString(), p.requests.toString(),
+                p.sentBytes.toString(), p.receivedBytes.toString(), p.mobileBytes.toString()).joinToString("\t")
+        }
+    }
+
+/** [rows] (newest first) as `PluginActionLog` records; an app or plugin with no name shows its uuid. */
+internal fun actionLogRecords(
+    rows: List<PluginActionLogEntity>,
+    appName: (Uuid) -> String?,
+    pluginName: (Uuid) -> String?,
+): List<String> = rows.map { r ->
+    listOf(r.atMs.toString(), r.appUuid.toString(), appName(r.appUuid) ?: r.appUuid.toString(), r.pluginUuid.toString(),
+        pluginName(r.pluginUuid) ?: r.pluginUuid.toString(), r.action, r.args, r.error.orEmpty())
+        .joinToString("\t") { it.clean() }
+}
 
 /**
  * The `reason\trequired` columns both permission records end in, from the app's manifest as libpebble3 recorded

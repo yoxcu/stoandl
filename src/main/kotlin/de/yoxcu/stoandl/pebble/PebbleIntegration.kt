@@ -3955,6 +3955,17 @@ private class StoandlControlImpl(
         return pluginControl.permissions(hit.properties.id)
     }
 
+    override fun AppDataUsage(days: Int): List<String> = pluginControl.dataUsage(days)
+
+    override fun PluginActionLog(app: String): List<String> {
+        if (app.isBlank()) return pluginControl.actionLog(null)
+        val lp = libPebbleRef.get() ?: return emptyList()
+        // A uuid needn't be installed: its log outlives the app.
+        val uuid = resolve(lp, app).singleOrNull()?.properties?.id ?: runCatching { Uuid.parse(app) }.getOrNull()
+            ?: return emptyList()
+        return pluginControl.actionLog(uuid)
+    }
+
     override fun PermSet(app: String, key: String, decision: String): String {
         val lp = libPebbleRef.get() ?: return "notready:no watch daemon state yet"
         val hits = resolve(lp, app)

@@ -2913,3 +2913,22 @@ Flash on charger.
 | 5.89e | GUI rows | GUI → Settings → Firmware & language → Updates and downloads, with a source on | *Install updates automatically* below *Tell me about updates*, and *Only between* (placeholder `02:00-05:00`) greyed out until it is on. `2am-5am` is refused with the 24-hour hint; `23:00-02:00` and empty are accepted. |
 | 5.89f | Quiet Time pause | `power.quiet_time_link_off` on, the watch's Quiet Time 22:00–07:00, window `02:00-05:00` | Nothing installs overnight (the link is paused, documented); the reconnect after Quiet Time is outside the window and only notifies. |
 | 5.89g | Not a release | A dev build on the watch (e.g. a local `-dirty` build) with auto on and no window; reconnect | No install, `Not installing firmware … automatically: the watch runs …, not a release`, the Update notification instead. |
+
+## 5.90 App data usage and the plugin action log  ⚠️ UNVERIFIED (needs a watch, a PKJS app that makes XHRs to two hosts, a phone with Wi-Fi and mobile data under NetworkManager)
+
+`PluginControl.dataUsage`/`actionLog` read libpebble3's `AppDataUsage` and `PluginActionLog` (kept 30 days) for
+D-Bus `AppDataUsage(i)` and `PluginActionLog(s)`, `stoandl perms usage [days]`, `stoandl plugins log [app]`, the
+GUI's Apps & Faces → *Data usage* page and the Permissions dialog's *Network (30 days)* and *Recent plugin
+actions*. Off-device: `PluginsTest` (record layout through `byApp`, mobile only from Cellular, days clamped, the
+log's layout and cleaning); GUI smoke (`stoandl-smoke: data usage …`, `perms network …`).
+
+| # | Test | Steps | Expected |
+|---|------|-------|----------|
+| 5.90a | Two hosts on Wi-Fi | On Wi-Fi, open a PKJS app that fetches from two hosts (e.g. a weather app with a separate icon or geocoding host), let it load, then `stoandl perms usage` | The app with its total and request count, and under it both domains with their own totals; no "mobile" share. A domain the manifest doesn't list says `(not declared)`. |
+| 5.90b | Mobile share | Wi-Fi off, mobile data on (`nmcli` shows the modem connection active); open the app again; `stoandl perms usage` | The same app, now with `N% mobile` on the app line and on the domain(s) it reached over mobile; the Wi-Fi share from 5.90a stays. `stoandl perms usage 1` shows today only. |
+| 5.90c | GUI page | GUI → Apps & Faces → *Data usage* | The app with its total, `· N% mobile ·` and requests; tapping it lists both domains. *Period* → *Last 7 days* re-reads; an app with no traffic shows "No app traffic in the last 7 days". |
+| 5.90d | Dialog | The app's *Permissions* button | Below the permissions, *Network (30 days)* lists the same domains and totals as the page; an app that made no request says it hasn't used the network. |
+| 5.90e | Plugin action | Plugins on; a watchapp or plugin page that invokes a plugin action (or the watch's Watch Settings plugin changing a setting), then `stoandl plugins log` and `stoandl plugins log <app>` | A line `<time>  <app> → <plugin>.<action>`, the Watch Settings arguments under it; a failed one ends `failed: <code>: <message>`. The app filter shows only that app's; an unknown name prints "No plugin actions logged for …". |
+| 5.90f | Dialog actions | The same app's *Permissions* dialog | *Recent plugin actions* with the newest first (at most 10), a failed one's line in red. An app that never ran one has no such section. |
+| 5.90g | Plugins off | `plugins.enabled` off, open the PKJS app of 5.90a again | `perms usage` still counts its traffic; the dialog still shows the network section. |
+| 5.90h | No NetworkManager | On a machine without NetworkManager (or with it stopped), open the app | Its traffic is counted, none of it as mobile. |

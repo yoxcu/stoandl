@@ -726,6 +726,21 @@ interface StoandlControl : DBusInterface {
      *  `ambiguous:` or `error:`. */
     fun PermSet(app: String, key: String, decision: String): String
 
+    /** What each app sent and received over the last [days] days (today included; 1..30, clamped), one record per
+     *  app and permission, the heaviest app first:
+     *  `appUuid\tappName\tpermission\tdeclared\trequests\tsentBytes\treceivedBytes\tmobileBytes`. permission is
+     *  the key the traffic fell under (`Internet/<domain>` with the real domain, `LocalNetwork`, or
+     *  `GlobalInternet` for a legacy app); declared ∈ {true, false} (the app's manifest names it); mobileBytes is
+     *  the part sent or received over a cellular connection. Counts app traffic only (PKJS, plugins, stoandl's PKJS
+     *  weather intercepts), recorded with plugins on or off. */
+    fun AppDataUsage(days: Int): List<String>
+
+    /** What apps had plugins do, newest first, only [app]'s (name or uuid; empty = every app's):
+     *  `atMs\tappUuid\tappName\tpluginUuid\tpluginName\taction\targs\terror`. args is the JSON arguments
+     *  (Watch Settings' only, cut at 1000 characters; empty for others); error is empty when it succeeded. An app
+     *  that matches nothing or several gives no records. */
+    fun PluginActionLog(app: String): List<String>
+
     /** Per-feature sync/bridge status for the GUI Settings pages: one tab-separated
      *  `service\tenabled\tavailable\tlastSync\tkey` for {notifications, weather, calendar, music, health,
      *  dnd}, reflecting live runtime state. `available` is false for weather/calendar when no source is

@@ -62,7 +62,14 @@ stoandl perms list Stocks           # what an app asked for, with its effective 
 stoandl perms allow Stocks Internet/query1.finance.yahoo.com
 stoandl perms reset Stocks Location # back to undecided (and asked again)
 stoandl perms later Stocks          # stop asking about Stocks' waiting requests for now
+stoandl perms usage 7               # what each app sent and received in 7 days, per domain, the mobile share
 ```
+
+**Data usage** is recorded for every app whether plugins are on or off: its PKJS XHRs and WebSockets, its
+plugins' XHRs and the weather stoandl answers for it, per domain (the real one) and per day, kept 30 days.
+Extensions and stoandl's own syncs aren't counted. The mobile share is what went over a cellular connection,
+which needs NetworkManager to tell. The GUI shows it under Apps & Faces → *Data usage* and in each app's
+Permissions dialog.
 
 An app's **settings page** is held to the same permission. It loads only from a host the app may reach
 (every redirect too; otherwise the tab shows the `perms allow` line to run and the request is asked like any
@@ -82,6 +89,7 @@ out of backups, and is deleted with the app.
 stoandl plugins                     # what is installed
 stoandl plugins read weather/location
 stoandl plugins invoke Music set_playing '{"playing":false}'
+stoandl plugins log Stocks           # what Stocks had plugins do (newest first, failures with their error)
 stoandl config Stocks               # an app's own settings page (it can talk to its plugin while open)
 ```
 

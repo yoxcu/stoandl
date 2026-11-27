@@ -6,11 +6,14 @@ import de.yoxcu.stoandl.ext.ExtensionPlugin
 import de.yoxcu.stoandl.ext.ExtensionPluginManifest
 import de.yoxcu.stoandl.ext.extensionPluginUuid
 import de.yoxcu.stoandl.secret.FileSecretStore
+import io.rebble.libpebblecommon.database.entity.AppDataUsageEntity
 import io.rebble.libpebblecommon.database.entity.LockerAppPermission
+import io.rebble.libpebblecommon.database.entity.PluginActionLogEntity
 import io.rebble.libpebblecommon.permissions.AppPermissionStatus
 import io.rebble.libpebblecommon.permissions.PermissionKind
 import io.rebble.libpebblecommon.permissions.PluginDefinedPermission
 import io.rebble.libpebblecommon.permissions.PermissionStatus
+import io.rebble.libpebblecommon.permissions.byApp
 import io.rebble.libpebblecommon.plugin.CellGenerations
 import io.rebble.libpebblecommon.plugin.Connections
 import io.rebble.libpebblecommon.plugin.IconPixelSize
@@ -179,6 +182,50 @@ class PluginsTest {
         assertEquals("read", kindLabel("Location"))
         assertEquals("exfiltrating", kindLabel("abc:SendIt", mapOf("abc:SendIt" to PluginDefinedPermission(
             "abc:SendIt", appA, "Sender", "Send it", PermissionKind.Exfiltrating))), "a plugin's own kind")
+    }
+
+    // libpebble3 builds these rows itself (internal constructor); a test has to go round it.
+    private fun usage(app: Uuid, key: String, connection: String, requests: Long, sent: Long, received: Long,
+                      declared: Boolean = true, day: Int = 20_000): AppDataUsageEntity =
+        AppDataUsageEntity::class.java.constructors.single { it.parameterCount == 8 }
+            .newInstance(app, key, day, connection, declared, requests, sent, received) as AppDataUsageEntity
+
+    @Test
+    fun `data usage is one record per app and domain, the real domain, mobile only from cellular`() {
+        val rows = listOf(
+            usage(appA, "Internet/query1.finance.yahoo.com", Connections.WIFI, 10, 100, 1000),
+            usage(appA, "Internet/query1.finance.yahoo.com", Connections.CELLULAR, 2, 20, 200, day = 20_001),
+            usage(appA, "Internet/home.example", "Unknown", 1, 5, 5, declared = false),
+            usage(appB, "LocalNetwork", Connections.WIFI, 40, 4000, 40000),
+        )
+        val names = mapOf(appA to "Sto\tcks")
+        assertEquals(
+            listOf(
+                "$appB\t$appB\tLocalNetwork\ttrue\t40\t4000\t40000\t0",
+                "$appA\tSto cks\tInternet/query1.finance.yahoo.com\ttrue\t12\t120\t1200\t220",
+                // Undeclared: the domain itself, not upstream's hashed analytics key; Unknown isn't mobile.
+                "$appA\tSto cks\tInternet/home.example\tfalse\t1\t5\t5\t0",
+            ),
+            usageRecords(rows.byApp()) { names[it] },
+        )
+        assertEquals(listOf(1, 7, 30, 30), listOf(0, 7, 30, 365).map(::usageDays), "today at least, at most what is kept")
+    }
+
+    @Test
+    fun `the plugin action log keeps its order, names what it can and flattens its text`() {
+        val weather = Uuid.parse("00000000-0000-0000-0001-000000000002")
+        val rows = listOf(
+            PluginActionLogEntity(atMs = 2000, appUuid = appA, pluginUuid = weather, action = "refresh", args = "",
+                error = "TIMEOUT: no\nanswer"),
+            PluginActionLogEntity(atMs = 1000, appUuid = appB, pluginUuid = appA, action = "set", args = "{\"a\":\"x\ty\"}", error = null),
+        )
+        assertEquals(
+            listOf(
+                "2000\t$appA\tStocks\t$weather\tWeather\trefresh\t\tTIMEOUT: no answer",
+                "1000\t$appB\t$appB\t$appA\t$appA\tset\t{\"a\":\"x y\"}\t",
+            ),
+            actionLogRecords(rows, { if (it == appA) "Stocks" else null }) { if (it == weather) "Weather" else null },
+        )
     }
 
     @Test

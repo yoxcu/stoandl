@@ -1360,6 +1360,23 @@ grants per app from the AppDB permissions word (capability bit 27; the health bi
 released firmware). No new settings. Off-device: `PluginsTest`, `PermissionPrompterTest`; GUI smoke
 (`stoandl-smoke: perms`). _Implemented — to be tested ([TESTING.md §5.85](../TESTING.md))._
 
+### App data usage and the plugin action log
+
+What each watchapp sent and received over the network in the last 7 or 30 days (`stoandl perms usage [days]`,
+D-Bus `AppDataUsage`): per app its total, how much of it went over mobile data and its requests, and under it
+each domain (`Internet/<domain>`, the real one: upstream hashes an undeclared domain only for its analytics), the
+local network, or "any host" for a legacy app, a domain the manifest doesn't name marked as such. And what apps
+had plugins do (`stoandl plugins log [app]`, `PluginActionLog`): when, which plugin and action, and the error
+when it failed (arguments only for Watch Settings, as libpebble3 records them). libpebble3 records both and
+keeps 30 days; stoandl only reads them. Counted is app traffic only: PKJS XHRs and WebSockets, plugin XHRs and
+the weather stoandl answers for an app's intercepted requests, with plugins on or off. Extensions and stoandl's
+own syncs (weather, calendar, firmware, …) aren't. Mobile is what went while NetworkManager named a cellular
+connection; without NetworkManager every row is "Unknown" and nothing counts as mobile. In the GUI: Apps &
+Faces → **Data usage** (each app opens into its domains, a 7/30-day period), and in an app's Permissions dialog
+its **Network (30 days)** and **Recent plugin actions** (the last 10, failures in red). No new settings.
+Off-device: `PluginsTest`; GUI smoke (`stoandl-smoke: data usage`, `perms network`). _Implemented — to be
+tested ([TESTING.md §5.90](../TESTING.md))._
+
 ### Ask Claude (assistant extension)
 
 Ask Claude a question from the wrist with your own Anthropic API key: reply to an "Ask Claude"
