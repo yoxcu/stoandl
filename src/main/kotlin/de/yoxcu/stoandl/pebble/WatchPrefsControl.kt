@@ -14,15 +14,19 @@ import io.rebble.libpebblecommon.database.entity.QuickLaunchActionSupport
 import io.rebble.libpebblecommon.database.entity.QuickLaunchSetting
 import io.rebble.libpebblecommon.database.entity.QuicklaunchWatchPref
 import io.rebble.libpebblecommon.database.entity.QuietTimeSchedule
+import io.rebble.libpebblecommon.database.entity.QuietTimeSlot
+import io.rebble.libpebblecommon.database.entity.QuietTimeSlotWatchPref
 import io.rebble.libpebblecommon.database.entity.RgbColorWatchPref
 import io.rebble.libpebblecommon.database.entity.ScheduleWatchPref
 import io.rebble.libpebblecommon.database.entity.UnknownWatchPrefEnum
 import io.rebble.libpebblecommon.database.entity.WatchPref
 import io.rebble.libpebblecommon.database.entity.WatchPrefEnum
 import io.rebble.libpebblecommon.database.entity.isReadBy
+import io.rebble.libpebblecommon.database.entity.isTakenBy
 import io.rebble.libpebblecommon.database.entity.minFirmware
 import io.rebble.libpebblecommon.database.entity.optionMinFirmware
 import io.rebble.libpebblecommon.database.entity.retiredBy
+import io.rebble.libpebblecommon.database.entity.retiredFrom
 import io.rebble.libpebblecommon.metadata.WatchType
 import io.rebble.libpebblecommon.packets.ProtocolCapsFlag
 import io.rebble.libpebblecommon.services.FirmwareVersion
@@ -54,7 +58,10 @@ private val log = KotlinLogging.logger {}
  * isn't offered to such a watch. Upstream's retry of a key the watch answered DataStale (3c417558) covers the keys
  * without a gate, so the two never act on the same record. The fork's second gate, `retiredBy`, is a
  * capability whose firmware reads the key as something else (`language` on multi-pack firmware);
- * [retiredOn] reads it, and such a pref is neither listed, set nor applied for that watch.
+ * [retiredOn] reads it, and such a pref is neither listed, set nor applied for that watch. The third,
+ * `retiredFrom`, is a release from which the watch no longer takes the key from a phone (the weekday and weekend
+ * Quiet Time keys from 4.42, where the five `qtSchedule` slots replace them); [retiredFor] reads it, with the same
+ * effect for a watch on that release or later.
  */
 class WatchPrefsControl(
     private val libPebble: LibPebble,
@@ -99,6 +106,11 @@ class WatchPrefsControl(
                 log.warn { "Unknown watch pref '$id' in config — ignoring (try 'stoandl settings')" }
                 return@forEach
             }
+            retiredFor(pref, firmware)?.let { why ->
+                val message = "Not applying watch pref $id: $why"
+                if (tooNewReported.add("$id@${firmware?.stringVersion}")) log.warn { message } else log.debug { message }
+                return@forEach
+            }
             val notTaken = tooOldFor(pref, firmware) ?: retiredOn(pref, capabilities)
             if (notTaken != null) {
                 val message = "Not applying watch pref $id: $notTaken"
@@ -125,6 +137,7 @@ class WatchPrefsControl(
     fun setOne(id: String, raw: String): String {
         val pref = WatchPref.from(id) ?: return "error:Unknown watch pref '$id' (see 'stoandl settings')"
         retiredOn(pref, lastKnownCapabilities())?.let { return "error:Not setting $id: $it" }
+        retiredFor(pref, lastKnownFirmware())?.let { return "error:Not setting $id: $it" }
         return try {
             val wp = parse(pref, raw)
             cannotRun(wp)?.let { return "error:$it" }
@@ -164,7 +177,8 @@ class WatchPrefsControl(
      * watch's firmware ([lastKnownFirmware]) is too old for is left out: that firmware ignores it, so it gates
      * nothing. So is one naming a pref only some firmware has while no firmware is known, rather than lock
      * rows that may be the user's to set. A pref the watch ([lastKnownCapabilities]) reads as something else
-     * ([retiredOn]) is left out.
+     * ([retiredOn]) is left out, and so is one its firmware ([lastKnownFirmware]) no longer takes ([retiredFor]):
+     * on PebbleOS 4.42 and later the five Quiet Time schedules replace the four weekday and weekend rows.
      */
     fun list(): List<String> {
         val current = loadPrefs()?.let(::readByLastKnownWatch) ?: return emptyList()
@@ -195,10 +209,14 @@ class WatchPrefsControl(
 
     private fun <T> defaultOf(pref: WatchPref<T>): WatchPreference<T> = WatchPreference(pref, pref.defaultValue)
 
-    /** [prefs] without those the last known watch reads as something else; all of them when no watch is known. */
+    /** [prefs] without those the last known watch reads as something else or no longer takes ([retiredFor]); all
+     *  of them when no watch is known. */
     private fun readByLastKnownWatch(prefs: List<WatchPreference<*>>): List<WatchPreference<*>> {
-        val capabilities = lastKnownCapabilities() ?: return prefs
-        return prefs.filter { it.pref.isReadBy(capabilities) }
+        val capabilities = lastKnownCapabilities()
+        val firmware = lastKnownFirmware()
+        return prefs.filter { wp ->
+            (capabilities == null || wp.pref.isReadBy(capabilities)) && (firmware == null || wp.pref.isTakenBy(firmware))
+        }
     }
 
     private fun loadPrefs(): List<WatchPreference<*>>? =
@@ -237,6 +255,13 @@ class WatchPrefsControl(
                     "the watch keeps several language packs; switch with 'stoandl language use english' (or a pack)"
                 else -> "the watch's firmware ($capability) reads the key as something else"
             }
+        }
+
+        /** Why [firmware] no longer takes [pref] from a phone (libpebble3's `retiredFrom`), or null when it does or
+         *  no firmware is known. */
+        fun retiredFor(pref: WatchPref<*>, firmware: FirmwareVersion?): String? {
+            if (firmware == null || pref.isTakenBy(firmware)) return null
+            return "this watch has Quiet Time schedules (PebbleOS ${pref.retiredFrom} or later); use qtSchedule0 to qtSchedule4"
         }
 
         /** [WatchPrefText.description], the firmware it needs (from libpebble3's `minFirmware`, unless the
@@ -298,6 +323,7 @@ class WatchPrefsControl(
         is RgbColorWatchPref -> WatchPreference(pref, parseColor(pref, raw))
         is ColorWatchPref -> WatchPreference(pref, parseColorChoice(pref, raw))
         is ScheduleWatchPref -> WatchPreference(pref, parseSchedule(pref, raw))
+        is QuietTimeSlotWatchPref -> WatchPreference(pref, parseQuietSlot(pref, raw))
     }
 
     private fun parseBool(raw: String): Boolean = when (raw.trim().lowercase()) {
@@ -385,6 +411,18 @@ class WatchPrefsControl(
         QuietTimeSchedule.parse(raw)
             ?: throw IllegalArgumentException("'$raw' is not a time window (HH:MM-HH:MM, 24 h) for ${pref.id}")
 
+    /**
+     * A Quiet Time schedule slot in libpebble3's text form (`QuietTimeSlot.text`): `none`, or `[off ]<days>
+     * HH:MM-HH:MM` with `every day`, `weekdays`, `weekends` or day names (`Mon,Wed`). A slot the watch migrated from
+     * its old weekday or weekend schedule keeps that schedule's rule while its days stay the same, as on the watch.
+     */
+    private fun parseQuietSlot(pref: QuietTimeSlotWatchPref, raw: String): QuietTimeSlot =
+        QuietTimeSlot.parse(raw, currentValue(pref) as? QuietTimeSlot)
+            ?: throw IllegalArgumentException(
+                "'$raw' is not a Quiet Time schedule for ${pref.id}; use none or [off ]<days> HH:MM-HH:MM (24 h), " +
+                    "where the days are every day, weekdays, weekends or day names such as Mon,Wed",
+            )
+
     // ---- display ---------------------------------------------------------------------------------
 
     private fun typeName(pref: WatchPref<*>): String = when (pref) {
@@ -396,6 +434,7 @@ class WatchPrefsControl(
         // A pick from a fixed list, which is what a client shows an enum as (the "color" type is free RGB).
         is ColorWatchPref -> "enum"
         is ScheduleWatchPref -> "schedule"
+        is QuietTimeSlotWatchPref -> "quietslot"
     }
 
     private fun allowed(pref: WatchPref<*>): String = when (pref) {
@@ -410,6 +449,8 @@ class WatchPrefsControl(
         is RgbColorWatchPref -> "RRGGBB|" + pref.presets.joinToString("|") { it.displayName }
         is ColorWatchPref -> choices(pref).joinToString("|") { it.displayName }
         is ScheduleWatchPref -> "HH:MM-HH:MM"
+        // The grammar [parseQuietSlot] takes, for the CLI: one value, not a list of options.
+        is QuietTimeSlotWatchPref -> "none|[off ]<every day|weekdays|weekends|Mon,Tue,…> HH:MM-HH:MM"
     }
 
     /** [value] as `stoandl.conf`'s `watch.<id>` takes it back ([parse]): unlike [format], no unit suffix and no
@@ -436,6 +477,7 @@ class WatchPrefsControl(
         is RgbColorWatchPref -> (value as? UInt)?.let { "0x" + it.toString(16).padStart(6, '0').uppercase() } ?: "?"
         is ColorWatchPref -> (value as? TimelineColor)?.displayName ?: "?"
         is ScheduleWatchPref -> (value as? QuietTimeSchedule)?.encode() ?: "?"
+        is QuietTimeSlotWatchPref -> (value as? QuietTimeSlot)?.text() ?: "?"
     }
 }
 

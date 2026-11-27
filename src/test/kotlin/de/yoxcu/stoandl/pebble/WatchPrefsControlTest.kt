@@ -9,6 +9,10 @@ import io.rebble.libpebblecommon.database.entity.EnumWatchPref
 import io.rebble.libpebblecommon.database.entity.QuickLaunchSetting
 import io.rebble.libpebblecommon.database.entity.NumberWatchPref
 import io.rebble.libpebblecommon.database.entity.QuicklaunchWatchPref
+import io.rebble.libpebblecommon.database.entity.QuietTimeSchedule
+import io.rebble.libpebblecommon.database.entity.QuietTimeSlot
+import io.rebble.libpebblecommon.database.entity.QuietTimeSlotWatchPref
+import io.rebble.libpebblecommon.database.entity.ScheduleWatchPref
 import io.rebble.libpebblecommon.database.entity.UnknownWatchPrefEnum
 import io.rebble.libpebblecommon.database.entity.WindUnits
 import io.rebble.libpebblecommon.metadata.WatchType
@@ -449,6 +453,88 @@ class WatchPrefsControlTest {
             flagsOn("v4.47.3"),
         )
         assertTrue(flagsOn("v4.48.0").filterKeys { it != "lightAmbientThreshold" }.values.all { it.isEmpty() })
+    }
+
+    // ---- Quiet Time schedule slots (PebbleOS 4.42; the fork's QuietTimeSlotWatchPref and retiredFrom) -------------
+
+    private fun quietTimeRows(): List<List<String>> {
+        listed = listOf(
+            WatchPreference(BoolWatchPref.QuietTimeWeekdayScheduleEnabled, null),
+            WatchPreference(ScheduleWatchPref.QuietTimeWeekdaySchedule, null),
+            WatchPreference(QuietTimeSlotWatchPref.QuietTimeSlot0, QuietTimeSlot.parse("weekdays 22:00-07:00", null)),
+            WatchPreference(QuietTimeSlotWatchPref.QuietTimeSlot1, null),
+        )
+        return control.list().map { it.split('\t') }
+    }
+
+    @Test
+    fun `a schedule slot reads, sets and pins in its text form`() {
+        firmware = fw("v4.42.0")
+        val rows = quietTimeRows()
+        assertEquals(listOf("qtSchedule0", "qtSchedule1"), rows.map { it[0] }, "the legacy rows are gone on slot firmware")
+        assertEquals(
+            listOf("qtSchedule0", "quietslot", "weekdays 22:00-07:00", "none",
+                "none|[off ]<every day|weekdays|weekends|Mon,Tue,…> HH:MM-HH:MM", "", "Schedule 1"),
+            rows[0].take(7),
+        )
+        assertEquals("none", rows[1][2])
+        assertEquals(
+            "ok:Set qtSchedule1 = Mon,Wed 22:00-07:00 (syncs to the watch on next connect)",
+            control.setOne("qtSchedule1", "Mon,Wed 22:00-07:00"),
+        )
+        val set = written.single().value as QuietTimeSlot
+        assertEquals(QuietTimeSlot.KIND_CUSTOM, set.kind)
+        assertEquals(0x0A, set.days, "Sunday is bit 0")
+        assertEquals("ok:Set qtSchedule1 = none (syncs to the watch on next connect)", control.setOne("qtSchedule1", "none"))
+        assertEquals(QuietTimeSlot.UNUSED, written.last().value)
+        assertEquals(listOf("qtSchedule1" to "Mon,Wed 22:00-07:00", "qtSchedule1" to "none"), pinned)
+        assertEquals(
+            "ok:Set qtSchedule1 = off weekends 09:00-10:00 (syncs to the watch on next connect)",
+            control.setOne("qtSchedule1", "OFF weekends 9:00-10:00"),
+        )
+    }
+
+    @Test
+    fun `a schedule the watch wouldn't take is refused with the grammar`() {
+        listed = listOf(WatchPreference(QuietTimeSlotWatchPref.QuietTimeSlot2, null))
+        val r = control.setOne("qtSchedule2", "Funday 22:00-07:00")
+        assertTrue(r.startsWith("error:'Funday 22:00-07:00' is not a Quiet Time schedule for qtSchedule2; use none or"), r)
+        assertTrue(control.setOne("qtSchedule2", "weekdays 22:00").startsWith("error:"))
+        assertTrue(written.isEmpty(), "nothing may reach the watch")
+    }
+
+    @Test
+    fun `a migrated slot keeps its rule while its days stay`() {
+        val migrated = QuietTimeSlot(true, true, QuietTimeSlot.KIND_WEEKDAYS, 0, QuietTimeSchedule(0, 0, 6, 0), legacy = true)
+        listed = listOf(WatchPreference(QuietTimeSlotWatchPref.QuietTimeSlot0, migrated))
+        control.setOne("qtSchedule0", "weekdays 23:00-06:00")
+        assertEquals(true, (written.last().value as QuietTimeSlot).legacy)
+        control.setOne("qtSchedule0", "Mon,Tue 23:00-06:00")
+        assertEquals(false, (written.last().value as QuietTimeSlot).legacy)
+    }
+
+    @Test
+    fun `on slot firmware the legacy schedule keys are neither listed, set nor applied`() {
+        firmware = fw("v4.42.0")
+        assertEquals(
+            "error:Not setting dndWeekdaySchedule: this watch has Quiet Time schedules (PebbleOS 4.42 or later); " +
+                "use qtSchedule0 to qtSchedule4",
+            control.setOne("dndWeekdaySchedule", "22:00-07:00"),
+        )
+        val pins = mapOf("dndWeekdayScheduleEnabled" to "true", "clock24h" to "true")
+        control.applyConfigured(pins)
+        assertEquals(listOf("clock24h"), written.map { it.pref.id })
+
+        written.clear()
+        firmware = fw("v4.41.2")
+        control.applyConfigured(pins)
+        assertEquals(listOf("dndWeekdayScheduleEnabled", "clock24h"), written.map { it.pref.id })
+        assertEquals(
+            listOf("dndWeekdayScheduleEnabled", "dndWeekdaySchedule", "qtSchedule0", "qtSchedule1"),
+            quietTimeRows().map { it[0] },
+            "older firmware keeps the legacy rows; the slots wait for 4.42",
+        )
+        assertEquals("needsfw", quietTimeRows().first { it[0] == "qtSchedule0" }[5])
     }
 
     private fun fw(tag: String) = FirmwareVersion.from(

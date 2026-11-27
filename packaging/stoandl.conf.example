@@ -149,8 +149,9 @@ weather.interval = 30
 # watch.qlUp = Music          # hold Up quick-launches Music (app name or UUID; "off" to clear)
 # watch.qlDown = Quiet Time   # or a system action: Quiet Time, Backlight, Motion Backlight, Airplane Mode, Timeline Past, Timeline Future, Toggle Touch (touch watches, fw >= 4.39)
 # watch.systemTextSize = Larger   # fw >= 4.39 (notifications: watch.notifTextSize); see docs/configuration.md
-# watch.dndWeekdayScheduleEnabled = true   # turns the Mon-Fri Quiet Time schedule on (off by default)
+# watch.dndWeekdayScheduleEnabled = true   # fw < 4.42: turns the Mon-Fri Quiet Time schedule on (off by default)
 # watch.dndWeekdaySchedule = 22:00-07:00   # its hours (HH:MM-HH:MM; end < start runs overnight)
+# watch.qtSchedule0 = weekdays 22:00-07:00   # fw >= 4.42: five schedules qtSchedule0..4 instead ("Mon,Wed 22:00-07:00", "off …", "none")
 # watch.dndNotificationBacklight = false   # fw >= 4.41: notifications don't light the screen in Quiet Time
 
 # Optional: add a "current location" entry from GeoClue2 at neighborhood level (cell tower / Wi-Fi

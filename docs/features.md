@@ -126,7 +126,7 @@ _Hardware-verified._
 
 _Implemented — to be tested ([TESTING.md §5.33j](../TESTING.md), 5.30b):_ the libpebble3 bump brings the
 newer prefs: the Quiet Time weekday/weekend hours (`dndWeekdaySchedule`, a `HH:MM-HH:MM` window that
-needs its `…Enabled` switch on), `dndAutoDismiss`, `lightPreset`, `lightDynamicMode`, `unitsWind` and
+needs its `…Enabled` switch on; before PebbleOS 4.42, see [Quiet Time schedules](#quiet-time-schedules-pebbleos-442)), `dndAutoDismiss`, `lightPreset`, `lightDynamicMode`, `unitsWind` and
 `language` (removed again upstream with the `de47e36f` bump); `langEnglish`, `lightDynamicIntensity` and `dynBacklightMinThreshold` are gone. The
 notification timeout can't be set below 15 s (shorter ones vanish without a vibe). Text size is
 two settings, `systemTextSize` and `notifTextSize` (upstream PR #443, cherry-picked), which the phone can
@@ -740,6 +740,26 @@ What a watch's firmware takes now comes from one table in libpebble3 (fork), and
   reads `Unknown (n)` instead of the default, is written back as it is, and `settings reset` resets it.
 - **Standby Mode:** before PebbleOS 4.43 switching it off from stoandl only takes effect once the watch toggles
   it, charges or restarts; the row's help says so.
+
+### Quiet Time schedules (PebbleOS 4.42)
+
+PebbleOS 4.42 replaced the weekday and weekend Quiet Time hours with up to five schedules, each on every day,
+weekdays, weekends or chosen days, and moved the old two into the first two when it updated. libpebble3 (fork)
+now reads and writes them (`qtSchedule0` to `qtSchedule4`; upstream doesn't have them yet), and stoandl shows them
+([TESTING §5.81](../TESTING.md)):
+
+- **Watch settings:** on a watch with 4.42 or later, `stoandl settings` and the GUI's Watch preferences list
+  *Schedule 1* to *Schedule 5* under Quiet Time instead of the four weekday and weekend rows, which that firmware
+  only mirrors from the first two schedules. `stoandl settings set qtSchedule2 Mon,Wed 22:00-07:00` adds one
+  (`weekdays`, `weekends`, `every day` or day names; `off …` keeps it but turns it off; `none` deletes it), and
+  stoandl no longer sends the old keys to such a watch. In the GUI a schedule's switch turns it on or off and a
+  tap opens it (days, hours, Delete); the unused ones are one *Add schedule* row. Older firmware and the Time
+  Steel keep the weekday and weekend rows.
+- **The rule:** a period past midnight belongs to the day it starts (a Wednesday 22:00–07:00 schedule covers
+  Thursday 02:00), except in a schedule carried over from the old weekday or weekend hours, which keeps the old
+  rule until its days change.
+- **Quiet Time pause:** `power.quiet_time_link_off` follows the schedules once the watch has synced one: the
+  link pauses while any schedule that is on is active ([deep-sleep.md](deep-sleep.md#quiet-time-pause)).
 
 ### Find my phone
 

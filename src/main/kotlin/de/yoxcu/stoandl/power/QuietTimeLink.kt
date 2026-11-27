@@ -11,6 +11,8 @@ import io.rebble.libpebblecommon.database.entity.AlertMask
 import io.rebble.libpebblecommon.database.entity.BoolWatchPref
 import io.rebble.libpebblecommon.database.entity.EnumWatchPref
 import io.rebble.libpebblecommon.database.entity.QuietTimeSchedule
+import io.rebble.libpebblecommon.database.entity.QuietTimeSlot
+import io.rebble.libpebblecommon.database.entity.QuietTimeSlotWatchPref
 import io.rebble.libpebblecommon.database.entity.ScheduleWatchPref
 import io.rebble.libpebblecommon.database.entity.WatchPref
 import kotlinx.coroutines.CoroutineScope
@@ -26,6 +28,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.datetime.toKotlinLocalDateTime
 import java.time.DayOfWeek
 import java.time.LocalDateTime
 import kotlin.time.Duration.Companion.minutes
@@ -197,12 +200,28 @@ private fun <T> List<WatchPreference<*>>.valueOf(pref: WatchPref<T>): T {
 
 /**
  * The watch's active *scheduled* Quiet Time at [now] (watch-local time = host time, the watch's clock
- * is synced from the host), or null. The PebbleOS rule (`do_not_disturb.c` `prv_is_in_schedule_period`):
- * today's schedule decides — Saturday and Sunday the weekend one, other days the weekday one — and only if
- * it is enabled; a window whose end is before its start runs overnight; start = end is never. So at 01:00
- * on a Saturday the weekend schedule applies, even if Friday's weekday window started at 22:00.
+ * is synced from the host), or null.
+ *
+ * PebbleOS 4.42 has five schedule slots (`qtSchedule0` to `qtSchedule4`); once any of them is stored (the
+ * watch writes slots 0 and 1 when it migrates, so a stored one means slot firmware), Quiet Time is on while
+ * any used, enabled slot is in its period (`prv_update_schedule_mode`, the rule is the fork's
+ * `QuietTimeSlot.isActiveAt`): a period past midnight belongs to the day it starts, except in a slot migrated
+ * from an old weekday or weekend schedule. The schedules are one table for every watch, so a second, older
+ * watch is judged by the slots too once one has been stored.
+ *
+ * Otherwise the older rule (`do_not_disturb.c` `prv_is_in_schedule_period` before 4.42): today's schedule
+ * decides — Saturday and Sunday the weekend one, other days the weekday one — and only if it is enabled; a
+ * window whose end is before its start runs overnight; start = end is never. So at 01:00 on a Saturday the
+ * weekend schedule applies, even if Friday's weekday window started at 22:00.
  */
 internal fun scheduledQuietTime(prefs: List<WatchPreference<*>>, now: LocalDateTime): QuietTimeSchedule? {
+    val slots = prefs.filter { it.pref is QuietTimeSlotWatchPref && it.value != null }
+    if (slots.isNotEmpty()) {
+        val watchNow = now.toKotlinLocalDateTime()
+        return slots.firstNotNullOfOrNull { stored ->
+            (stored.value as QuietTimeSlot).takeIf { it.isActiveAt(watchNow) }?.schedule
+        }
+    }
     val weekend = now.dayOfWeek == DayOfWeek.SATURDAY || now.dayOfWeek == DayOfWeek.SUNDAY
     val enabled = prefs.valueOf(
         if (weekend) BoolWatchPref.QuietTimeWeekendScheduleEnabled else BoolWatchPref.QuietTimeWeekdayScheduleEnabled,

@@ -136,10 +136,14 @@ kernel since r9, `r9-0018`).
 ### Quiet Time pause
 
 `power.quiet_time_link_off = true` (GUI: Connection & power → *Disconnect during Quiet Time*) keeps
-the watch disconnected during the watch's own **scheduled** Quiet Time: the weekday and weekend windows
-you set on the watch or with `stoandl settings`. stoandl reads them from the synced watch settings and
-applies the watch's rule: the day's own schedule decides (Saturday and Sunday the weekend one), a window
-whose end is before its start runs overnight. Manual and calendar Quiet Time don't pause the link.
+the watch disconnected during the watch's own **scheduled** Quiet Time: the schedules you set on the watch or
+with `stoandl settings`. stoandl reads them from the synced watch settings and applies the watch's rule. On
+PebbleOS 4.42 and later (once the watch has synced one of its five schedules, `qtSchedule0` to `qtSchedule4`)
+any schedule that is on counts, and a period past midnight belongs to the day it starts: a Wednesday
+22:00–07:00 schedule pauses the link from Wednesday 22:00 to Thursday 07:00. A schedule the watch carried over
+from its old weekday or weekend hours keeps the older rule until its days change. Before 4.42 there are only
+the weekday and weekend windows, and the day's own schedule decides (Saturday and Sunday the weekend one); a
+window whose end is before its start runs overnight. Manual and calendar Quiet Time don't pause the link.
 
 The link is paused while all of these hold, and comes back as soon as one doesn't:
 

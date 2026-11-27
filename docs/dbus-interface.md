@@ -248,11 +248,16 @@ a `.pbw`, `synced` = present on the watch — system apps are always synced).
 description \t section \t help \t requires`. Columns 9–11 (0-based 8–10) were appended, so a client that
 reads eight is unaffected. `name` and `description` are libpebble3's, which match the watch's own menu,
 except where two prefs would share a name: `systemTextSize` reads **Menu Text Size** and `notifTextSize`
-**Notification Text Size**. `section` is the GUI section title, in this order: *Quick launch*, *Backlight &
+**Notification Text Size**; the Quiet Time schedules `qtSchedule0` to `qtSchedule4` read **Schedule 1** to
+**Schedule 5**. `section` is the GUI section title, in this order: *Quick launch*, *Backlight &
 display*, *Theme*, *Notifications & timeline*, *Quiet Time*, *Vibration*, *Speaker*, *Music*, *Time, units &
 language*, *Health*, *Motion & menus*, *Advanced* (diagnostic prefs), and *Other* for a pref stoandl doesn't know
 yet. A pref the watch's firmware reads as something else is left out (`language` on multi-pack firmware, 4.42 and
-later; judged by the connected, else the last connected watch). `help` is
+later; judged by the connected, else the last connected watch), and so is one it no longer takes from a phone:
+from PebbleOS 4.42 the four weekday and weekend Quiet Time rows (`dndWeekdayScheduleEnabled`, `dndWeekdaySchedule`,
+`dndWeekendScheduleEnabled`, `dndWeekendSchedule`), which that firmware only mirrors from its first two schedules.
+`SetWatchPref` refuses them there (`error:Not setting <id>: this watch has Quiet Time schedules (PebbleOS 4.42 or
+later); use qtSchedule0 to qtSchedule4`), and a `watch.<id>` pin of one is skipped on connect with one WARN. `help` is
 stoandl's longer text behind the row's help button (may be empty; never repeats `description`). `requires`
 is `id=value` alternatives joined by `|`, in the `current` spelling, when the pref only matters while
 another one has that value (empty: always) — e.g. the light timeout/intensity/dynamic/ambient prefs carry
@@ -283,11 +288,22 @@ and `SetWatchPref` refuses it then; with no watch connected it is listed, `descr
 **`schedule`** (the Quiet Time weekday/weekend hours: `current`/`default` are a 24 h `HH:MM-HH:MM`
 window in the watch's local time, where an end before the start runs overnight; `allowed` is the
 literal `HH:MM-HH:MM`. The hours alone do nothing: the matching `bool` pref
-`dndWeekdayScheduleEnabled`/`dndWeekendScheduleEnabled`, off by default, turns the schedule on). **The `allowed` option list is pipe-(`|`)-separated** for
+`dndWeekdayScheduleEnabled`/`dndWeekendScheduleEnabled`, off by default, turns the schedule on; firmware before 4.42
+only), **`quietslot`** (one of the five Quiet Time schedules of PebbleOS 4.42, `qtSchedule0` to `qtSchedule4`:
+`current` is `none` for an unused one, else `[off ]<days> HH:MM-HH:MM`, where `off` marks one that is turned off and
+`<days>` is `every day`, `weekdays`, `weekends` or day names Monday first, e.g. `weekdays 22:00-07:00`,
+`off Sat,Sun 09:00-10:00` or `Mon,Wed 22:00-07:00` (days stay as set: Sat,Sun isn't rewritten to weekends); `default` is
+`none`; `allowed` is the grammar `none|[off ]<every day|weekdays|weekends|Mon,Tue,…> HH:MM-HH:MM`, one value, not a
+list. A period past midnight belongs to the day it starts. Below 4.42 the five are flagged `needsfw`). **The `allowed` option list is pipe-(`|`)-separated** for
 `enum`/`quicklaunch`/`color` (a display name can contain a comma), so split on `|`, not `,`.
 `SetWatchPref` parses the value per type and accepts an enum display-name-or-constant, a color
 preset-name-or-hex, a quick-launch system-action-or-app-name-or-uuid-or-`off` (an action name ignores case, spaces, `-`
-and `_`, and wins over a locker app of the same title), and a schedule `HH:MM-HH:MM`.
+and `_`, and wins over a locker app of the same title), a schedule `HH:MM-HH:MM`, and a Quiet Time schedule in its
+`current` form (case and extra spaces ignored, day names also in full: `off wednesday, mon 22:00 - 7:00`) or `none`
+to delete it; one the watch wouldn't take (custom days with no day, an unknown day name, hours out of range) is
+refused with `error:'<value>' is not a Quiet Time schedule for <id>; use none or [off ]<days> HH:MM-HH:MM (24 h), …`.
+A schedule the watch carried over from its old weekday or weekend hours keeps that rule while its days stay the
+same, as on the watch.
 
 ### Notifications (per-app + filters) (`stoandl notif`)
 

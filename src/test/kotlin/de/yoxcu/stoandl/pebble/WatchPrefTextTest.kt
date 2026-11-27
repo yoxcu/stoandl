@@ -8,6 +8,7 @@ import io.rebble.libpebblecommon.database.entity.EnumWatchPref
 import io.rebble.libpebblecommon.database.entity.NumberWatchPref
 import io.rebble.libpebblecommon.database.entity.QuickLaunchSetting
 import io.rebble.libpebblecommon.database.entity.QuicklaunchWatchPref
+import io.rebble.libpebblecommon.database.entity.QuietTimeSlotWatchPref
 import io.rebble.libpebblecommon.database.entity.ScheduleWatchPref
 import io.rebble.libpebblecommon.database.entity.WatchPref
 import io.rebble.libpebblecommon.services.FirmwareVersion
@@ -80,6 +81,25 @@ class WatchPrefTextTest {
         assertEquals(BoolWatchPref.Clock24h.displayName, WatchPrefText.name(BoolWatchPref.Clock24h))
         val names = all.map { WatchPrefText.name(it) }
         assertEquals(names.distinct(), names, "two prefs share a name")
+    }
+
+    /** PebbleOS 4.42's five Quiet Time schedules: in the Quiet Time section, numbered, with the start-day rule as help. */
+    @Test
+    fun `the quiet time schedules are numbered rows with the start-day rule`() {
+        assertEquals(
+            listOf("Schedule 1", "Schedule 2", "Schedule 3", "Schedule 4", "Schedule 5"),
+            QuietTimeSlotWatchPref.entries.map { WatchPrefText.name(it) },
+        )
+        QuietTimeSlotWatchPref.entries.forEach { slot ->
+            assertEquals("Quiet Time", WatchPrefText.section(slot))
+            assertEquals("Quiet Time on these days and hours", WatchPrefText.description(slot))
+            assertTrue(WatchPrefText.help(slot).startsWith("A period past midnight belongs to the day it starts"))
+            assertEquals("", WatchPrefText.requires(slot))
+        }
+        assertEquals(
+            "Quiet Time on these days and hours. Needs PebbleOS 4.42 or later.",
+            WatchPrefsControl.describe(QuietTimeSlotWatchPref.QuietTimeSlot0),
+        )
     }
 
     @Test

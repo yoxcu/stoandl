@@ -8,10 +8,11 @@ import io.rebble.libpebblecommon.database.entity.WatchPref
  * another has some value.
  *
  * libpebble3's names stay as they are: they match the watch's own Settings menu. Only two are overridden,
- * where two prefs would read the same in one list. The descriptions are stoandl's since libpebble3 dropped
+ * where two prefs would read the same in one list, and the fork's Quiet Time schedules read "Schedule 1" to
+ * "Schedule 5" in their section. The descriptions are stoandl's since libpebble3 dropped
  * `WatchPref.description` (upstream 76fc8f4a moved them into its app's string resources): upstream's
  * English `watch_pref_*_desc` texts, upstream's former `language` text, plus three of the fork's own that
- * upstream never had. A pref this table doesn't know yet (a newer libpebble3) lands in [OTHER]; a diagnostic
+ * upstream never had and one for the schedules. A pref this table doesn't know yet (a newer libpebble3) lands in [OTHER]; a diagnostic
  * one in [ADVANCED], which the GUI collapses.
  */
 internal object WatchPrefText {
@@ -23,6 +24,10 @@ internal object WatchPrefText {
         "Quick launch", "Backlight & display", "Theme", "Notifications & timeline", "Quiet Time", "Vibration",
         "Speaker", "Music", "Time, units & language", "Health", "Motion & menus", ADVANCED, OTHER,
     )
+
+    /** PebbleOS 4.42's five Quiet Time schedules (libpebble3's `QuietTimeSlotWatchPref`), before the
+     *  tables that name them. */
+    private val QUIET_TIME_SLOTS = Array(5) { "qtSchedule$it" }
 
     private val sectionOf: Map<String, String> = buildMap {
         fun section(title: String, vararg ids: String) = ids.forEach { put(it, title) }
@@ -39,7 +44,7 @@ internal object WatchPrefText {
             "notifGroupingRange", "notifStatusBarStyle", "timelineQuickViewEnabled",
             "timelineQuickViewBeforeTimeMin", "timelineQuickViewWatchfaceFit")
         section("Quiet Time", "dndManuallyEnabled", "dndSmartEnabled", "dndWeekdayScheduleEnabled",
-            "dndWeekdaySchedule", "dndWeekendScheduleEnabled", "dndWeekendSchedule", "dndInterruptionsMask",
+            "dndWeekdaySchedule", "dndWeekendScheduleEnabled", "dndWeekendSchedule", *QUIET_TIME_SLOTS, "dndInterruptionsMask",
             "dndShowNotifications", "dndMotionBacklight", "dndTouchBacklight", "dndNotificationBacklight",
             "dndAutoDismiss", "dndMuteSpeaker")
         section("Vibration", "vibeIntensity", "vibeScoreNotifications", "vibeScoreIncomingCalls", "vibeScoreAlarms",
@@ -56,6 +61,9 @@ internal object WatchPrefText {
         "or Off. Actions the connected watch can't run are left out."
     private const val DIAGNOSTIC_HELP = "Diagnostic setting."
     private const val MINUTE_OF_DAY_HELP = "Minutes after midnight: 360 is 06:00, 1080 is 18:00."
+    private const val QUIET_TIME_SLOT_HELP = "A period past midnight belongs to the day it starts: a Wednesday " +
+        "22:00-07:00 schedule covers Thursday 02:00. Schedules carried over from older firmware keep the old rule " +
+        "until their days change."
 
     private val helpOf: Map<String, String> = buildMap {
         sectionOf.filterValues { it == "Quick launch" }.keys.forEach { put(it, QUICK_LAUNCH_HELP) }
@@ -67,6 +75,7 @@ internal object WatchPrefText {
         put("dndManuallyEnabled", "Mirror Do Not Disturb (Notifications) can switch this with your desktop.")
         put("dndWeekdaySchedule", "An end before the start runs overnight (22:00-07:00).")
         put("dndWeekendSchedule", "An end before the start runs overnight (22:00-07:00).")
+        QUIET_TIME_SLOTS.forEach { put(it, QUIET_TIME_SLOT_HELP) }
         put("dndInterruptionsMask", "Disconnect during Quiet Time (Connection & power) only works when nothing " +
             "is let through.")
         put("vibeScoreNotifications", "Single apps can have their own pattern on the Alerts tab.")
@@ -115,6 +124,8 @@ internal object WatchPrefText {
         "dndSmartEnabled" to "Automatically enable Quiet Time during calendar events",
         "dndWeekdayScheduleEnabled" to "Automatically enable Quiet Time during the scheduled hours, Monday to Friday",
         "dndWeekendScheduleEnabled" to "Automatically enable Quiet Time during the scheduled hours, Saturday and Sunday",
+        // stoandl's own: upstream has no schedule slots.
+        *QUIET_TIME_SLOTS.map { it to "Quiet Time on these days and hours" }.toTypedArray(),
         "notifVibeDelay" to "Delay notification vibration until the notification is visible (after animations)",
         "notifBacklight" to "Turn on the backlight when a notification arrives",
         // Upstream's second sentence is about Android's call filter; stoandl lets every call through.
@@ -151,7 +162,7 @@ internal object WatchPrefText {
     private val nameOf = mapOf(
         "systemTextSize" to "Menu Text Size",
         "notifTextSize" to "Notification Text Size",
-    )
+    ) + QUIET_TIME_SLOTS.mapIndexed { i, id -> id to "Schedule ${i + 1}" } // in the Quiet Time section
 
     fun name(pref: WatchPref<*>): String = nameOf[pref.id] ?: pref.displayName
 

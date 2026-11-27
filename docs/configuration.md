@@ -694,9 +694,17 @@ held back the same way on older firmware: `lightPreset` and `lightDynamicMode` (
 `musicShowAlbumArt` (4.34), `dndAutoDismiss` and `unitsWind` (4.37), and the split text sizes (4.39).
 `stoandl settings` shows the firmware a setting needs in its description.
 
+Quiet Time schedules: PebbleOS 4.42 and later have five, `qtSchedule0` to `qtSchedule4` (*Schedule 1* to *5*),
+in place of the weekday and weekend hours, which the watch moves into the first two when it updates. A schedule is
+`none` (unused) or `[off ]<days> HH:MM-HH:MM`: the days are `every day`, `weekdays`, `weekends` or day names
+(`Mon,Wed`), `off` keeps it but turns it off, and a period past midnight belongs to the day it starts
+(`watch.qtSchedule2 = Wed 22:00-07:00` covers Thursday 02:00). On such a watch the four `dndWeekday…`/`dndWeekend…`
+settings aren't listed and `settings set` refuses them (the watch would undo the change), and a `watch.` pin of
+one is skipped with a warning; older firmware and the Time Steel keep them.
+
 Values are parsed per the setting's type: booleans (`true`/`false`), numbers (validated against the
 setting's range), enums (by name — `stoandl settings` shows the choices), quick-launch (an app name/UUID, or
-`off`), and colors (hex `RRGGBB` or a preset name). **Configured settings are authoritative**: stoandl
+`off`), colors (hex `RRGGBB` or a preset name), schedules (`HH:MM-HH:MM`) and Quiet Time schedules (above). **Configured settings are authoritative**: stoandl
 re-applies them on every connect, so a `watch.*` value wins over a change made on the watch. Settings you
 don't list are left untouched. `*` in `stoandl settings` marks debug/advanced settings (e.g. the ambient-light
 threshold) — they work the same, they're just hidden in the official app.

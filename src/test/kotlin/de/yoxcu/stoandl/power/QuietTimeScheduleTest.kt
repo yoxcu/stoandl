@@ -5,6 +5,8 @@ import io.rebble.libpebblecommon.database.entity.AlertMask
 import io.rebble.libpebblecommon.database.entity.BoolWatchPref
 import io.rebble.libpebblecommon.database.entity.EnumWatchPref
 import io.rebble.libpebblecommon.database.entity.QuietTimeSchedule
+import io.rebble.libpebblecommon.database.entity.QuietTimeSlot
+import io.rebble.libpebblecommon.database.entity.QuietTimeSlotWatchPref
 import io.rebble.libpebblecommon.database.entity.ScheduleWatchPref
 import java.time.LocalDateTime
 import kotlin.test.Test
@@ -74,6 +76,55 @@ class QuietTimeScheduleTest {
         val enabledDefault = listOf<WatchPreference<*>>(WatchPreference(BoolWatchPref.QuietTimeWeekdayScheduleEnabled, true))
         // libpebble3's default weekday schedule is 00:00–06:00.
         assertEquals(ScheduleWatchPref.QuietTimeWeekdaySchedule.defaultValue, scheduledQuietTime(enabledDefault, at(monday, 3)))
+    }
+
+    // ---- PebbleOS 4.42: five schedule slots, used once any is stored ------------------------------------
+
+    private fun slot(kind: Int, window: QuietTimeSchedule, days: Int = 0, enabled: Boolean = true, legacy: Boolean = false) =
+        QuietTimeSlot(true, enabled, kind, days, window, legacy)
+
+    private fun slots(vararg stored: Pair<QuietTimeSlotWatchPref, QuietTimeSlot>, weekday: QuietTimeSchedule? = null) =
+        prefs(weekday = weekday) + QuietTimeSlotWatchPref.entries.map { pref ->
+            WatchPreference(pref, stored.firstOrNull { it.first == pref }?.second)
+        }
+
+    @Test
+    fun `once a slot is stored the slots decide, not the legacy keys`() {
+        // The legacy weekday key says Monday 23:00 is quiet; slot firmware no longer reads it.
+        val p = slots(QuietTimeSlotWatchPref.QuietTimeSlot0 to QuietTimeSlot.UNUSED, weekday = night)
+        assertNull(scheduledQuietTime(p, at(monday, 23)))
+        // Without any stored slot the legacy path is unchanged.
+        assertEquals(night, scheduledQuietTime(slots(weekday = night), at(monday, 23)))
+    }
+
+    @Test
+    fun `any of the five slots puts the watch in Quiet Time`() {
+        val wednesday = 0x08
+        val p = slots(
+            QuietTimeSlotWatchPref.QuietTimeSlot0 to slot(QuietTimeSlot.KIND_WEEKENDS, lateMorning),
+            QuietTimeSlotWatchPref.QuietTimeSlot3 to slot(QuietTimeSlot.KIND_CUSTOM, night, days = wednesday),
+        )
+        // Wednesday 2026-10-07 22:00 to Thursday 07:00, by the slot in the fourth place.
+        assertEquals(night, scheduledQuietTime(p, at(monday + 3, 2)))
+        assertNull(scheduledQuietTime(p, at(monday + 2, 2)), "Wednesday 02:00 belongs to Tuesday")
+        assertEquals(lateMorning, scheduledQuietTime(p, at(saturday, 9)))
+        assertNull(scheduledQuietTime(p, at(monday, 9)))
+    }
+
+    @Test
+    fun `unused and disabled slots are ignored`() {
+        val p = slots(
+            QuietTimeSlotWatchPref.QuietTimeSlot1 to slot(QuietTimeSlot.KIND_EVERY_DAY, night, enabled = false),
+            QuietTimeSlotWatchPref.QuietTimeSlot2 to QuietTimeSlot.UNUSED.copy(schedule = night),
+        )
+        assertNull(scheduledQuietTime(p, at(monday, 23)))
+    }
+
+    @Test
+    fun `a migrated weekday slot keeps the old rule`() {
+        val p = slots(QuietTimeSlotWatchPref.QuietTimeSlot0 to slot(QuietTimeSlot.KIND_WEEKDAYS, night, legacy = true))
+        assertEquals(night, scheduledQuietTime(p, at(monday, 2)), "Monday 02:00, as the weekday schedule had it")
+        assertNull(scheduledQuietTime(p, at(saturday, 1)))
     }
 
     @Test

@@ -267,6 +267,12 @@ a `Flow`. Rather than re-publicise upstream declarations on every bump, stoandl 
   upstream's packet and keep `DictationServiceRetry` as the daemon's door to it. Next to it, `VoiceService`
   refuses a session type it can't serve (0x03 NLP) instead of throwing, and `WebSocketManager` dials on a
   no-redirect copy of the shared client.
+- **Fork-only prefs.** PebbleOS 4.42's five Quiet Time schedule slots (`qtSchedule0` to `qtSchedule4`) are the
+  fork's alone: `QuietTimeSlot`, `QuietTimeSlotWatchPref` and `WatchPrefType.TypeQuietTimeSlot` in
+  `WatchPrefEntity.kt`, with `retiredFrom` keeping the weekday and weekend keys from slot firmware. `WatchPref` is a
+  sealed interface, so the internal enum needs a branch in every exhaustive `when` (`WatchSettingsPlugin`, the
+  daemon's `WatchPrefsControl`; upstream's app module, which stoandl never builds, would need one too). If upstream
+  adds its own slots, take its type and keep the daemon's `quietslot` text on top.
 - **No longer refreshed by a bump.** The language-pack catalog. Upstream deleted the in-tree list (`7cf80230`),
   and the daemon's `src/main/resources/language-packs.json` is a frozen copy whose `_origin` key names the
   commit. Fetching upstream's server manifest instead would be new egress, so it would need an opt-in key.
