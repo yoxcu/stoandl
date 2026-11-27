@@ -15,7 +15,7 @@ private val log = KotlinLogging.logger {}
  * release has, never hardcoded per field. A firmware that adds or removes a metric is one table line
  * plus one layout row, not an offset hunt.
  *
- * Derived from `analytics.def` at every PebbleOS release tag through v4.41.1 by
+ * Derived from `analytics.def` at every PebbleOS release tag through v4.47.3 by
  * `tools/hb_layouts_from_source.py`, which prints these lines. See `docs/heartbeat-metrics.md` for
  * the full map and `docs/battery-insights.md` for how it is used.
  *
@@ -106,7 +106,7 @@ internal object HeartbeatLayouts {
     const val HEADER_SIZE = 1 + 8 + BUILD_ID_LEN
 
     /**
-     * Declaration order from `analytics.def`: every metric any release has emitted (102), each
+     * Declaration order from `analytics.def`: every metric any release has emitted (105), each
      * tagged with the release range that emits it. A layout is the subset one release emits, in
      * this order — never a second table.
      */
@@ -148,7 +148,7 @@ internal object HeartbeatLayouts {
         M("cpu_sleep0_pct", SCALED_U32),
         M("cpu_sleep1_pct", SCALED_U32),
         M("cpu_sleep2_pct", SCALED_U32),
-        M("sifli_ipc_not_idle_count", U32),
+        M("sifli_ipc_not_idle_count", U32, until = "4.45.0"),
         M("task_cpu_kernel_main_pct", SCALED_U32),
         M("task_cpu_kernel_background_pct", SCALED_U32),
         M("task_cpu_worker_pct", SCALED_U32),
@@ -157,7 +157,7 @@ internal object HeartbeatLayouts {
         M("task_cpu_bt_controller_pct", SCALED_U32),
         M("task_cpu_bt_hci_pct", SCALED_U32),
         M("task_cpu_new_timers_pct", SCALED_U32),
-        M("task_cpu_pulse_pct", SCALED_U32),
+        M("task_cpu_pulse_pct", SCALED_U32, until = "4.46.0"),
         M("task_cpu_idle_pct", SCALED_U32),
         M("accel_sample_count", U32),
         M("accel_shake_count", U32),
@@ -230,8 +230,11 @@ internal object HeartbeatLayouts {
      *  - `523 B / v2` (4.32.0) removed `settings_power_mode` and bumped the version: back to 523 B
      *    with a different tail than `523 B / v1`, which is why the key is the pair and not the size.
      *  - `567 B / v3` (4.33.0, unchanged through 4.38.4) appended ten metrics.
-     *  - `579 B / v3` (4.39.0, unchanged through 4.41.1) appended three without touching the version
+     *  - `579 B / v3` (4.39.0, unchanged through 4.44.4) appended three without touching the version
      *    byte again.
+     *  - `575 B / v3` (4.45.0) dropped a mid-record u32 (`sifli_ipc_not_idle_count`), and `569 B / v3`
+     *    (4.46.0, unchanged through 4.47.3) a mid-record scaled metric (`task_cpu_pulse_pct`). Neither
+     *    bumped the version byte, and each shifts every offset behind it (the battery block @102 stays).
      *
      * Untagged development builds between releases can emit layouts that are not here; they are
      * rejected, not decoded.
@@ -244,6 +247,8 @@ internal object HeartbeatLayouts {
         Layout(size = 523, version = 2, fw = "4.32.0"),
         Layout(size = 567, version = 3, fw = "4.33.0"),
         Layout(size = 579, version = 3, fw = "4.39.0"),
+        Layout(size = 575, version = 3, fw = "4.45.0"),
+        Layout(size = 569, version = 3, fw = "4.46.0"),
     )
 
     private val byKey: Map<Pair<Int, Int>, Layout> = LAYOUTS.associateBy { it.size to it.version }

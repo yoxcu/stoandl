@@ -11,6 +11,13 @@ from the source, instead of an offset hunt:
     python3 tools/hb_layouts_from_source.py ~/src/PebbleOS             # layouts + metric table
     python3 tools/hb_layouts_from_source.py ~/src/PebbleOS --kotlin    # the same, as Kotlin lines
     python3 tools/hb_layouts_from_source.py ~/src/PebbleOS --offsets v4.33.0   # one release's map
+    python3 tools/hb_layouts_from_source.py ~/src/PebbleOS --ref origin/main   # + an untagged revision
+
+`--ref <rev>` adds one revision that no release tag names (e.g. `origin/main`) as a pseudo-release
+after every tag, so a layout change is seen before it ships: it prints `UNRELEASED <size> B / v<ver>
+at <rev>` and, with `--kotlin`, the lines to add, marked UNRELEASED. Add them only once the first
+release tag contains the change, with that tag as `since`/`fw`; the revision itself gets no row.
+`--offsets <rev>` works for it too.
 
 It reads only git objects (`git show <tag>:<path>`), so the checkout's working tree does not matter.
 Releases are the `vX.Y.Z[.W]` tags that carry an `analytics.def`. The record is
@@ -75,6 +82,13 @@ def main():
         return 2
     repo = sys.argv[1]
     tags = sorted((t for t in git(repo, "tag").split() if re.fullmatch(r"v\d+(\.\d+)+", t)), key=semver)
+    ref = sys.argv[sys.argv.index("--ref") + 1] if "--ref" in sys.argv else None
+    if ref is not None:
+        git(repo, "rev-parse", "--verify", f"{ref}^{{commit}}")  # fails loudly on a typo
+        tags.append(ref)  # the pseudo-release sorts after every tag
+
+    def order_key(t):
+        return (float("inf"),) if t == ref else semver(t)
     releases = []  # (tag, version, metrics, size)
     unpacked = []
     for t in tags:
@@ -125,9 +139,10 @@ def main():
                 at = order.index(names[i - 1]) + 1 if i > 0 else 0
                 order.insert(at, name)
         for name in order:
-            if name not in names and name not in until and semver(t) > semver(since[name]):
+            if name not in names and name not in until and order_key(t) > order_key(since[name]):
                 until[name] = t
     base = releases[0][0]
+    mark = "  // UNRELEASED: no row until a release tag has it"
 
     if "--kotlin" in sys.argv:
         for name in order:
@@ -137,10 +152,12 @@ def main():
                 args.append(f'since = "{since[name].lstrip("v")}"')
             if name in until:
                 args.append(f'until = "{until[name].lstrip("v")}"')
-            print(f"        M({', '.join(args)}),")
+            unreleased = ref in (since[name], until.get(name))
+            print(f"        M({', '.join(args)}),{mark if unreleased else ''}")
         print()
         for (size, version), (t, names) in layouts.items():
-            print(f'        Layout(size = {size}, version = {version}, fw = "{t.lstrip("v")}"),  // {len(names)} metrics')
+            print(f'        Layout(size = {size}, version = {version}, fw = "{t.lstrip("v")}"),  // {len(names)} metrics'
+                  + (mark.replace("  //", ",") if t == ref else ""))
     else:
         print("size     ver  first release  metrics")
         for (size, version), (t, names) in layouts.items():
@@ -150,6 +167,19 @@ def main():
             kind, n = kinds[name]
             span = f"{since[name]}" + (f" .. {until[name]}" if name in until else "")
             print(f"{i:3d}  {name:<48} {kind + (f'[{n + 1}]' if kind == 'STR' else ''):<12} {span}")
+    if ref is not None:
+        got = next(((v, m, size) for t, v, m, size in releases if t == ref), None)
+        if got is None:
+            print(f"{ref}: no packed heartbeat record", file=sys.stderr)
+        else:
+            version, metrics, size = got
+            first, names = layouts[(size, version)]
+            if first == ref:
+                print(f"\nUNRELEASED {size} B / v{version} at {ref} ({len(metrics)} metrics): "
+                      f"add its row only from the first tag that has it")
+            elif names == [m[0] for m in metrics]:
+                print(f"\n{ref}: same {size} B / v{version} layout as {first}, nothing to add")
+            # else: a COLLISION with a release, reported below
     for c in collisions:
         print(f"COLLISION: {c}", file=sys.stderr)
     return 1 if collisions else 0

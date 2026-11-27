@@ -3,6 +3,7 @@ package de.yoxcu.stoandl.battery
 import de.yoxcu.stoandl.battery.HeartbeatLayoutTest.Companion.putU16
 import de.yoxcu.stoandl.battery.HeartbeatLayoutTest.Companion.putU32
 import de.yoxcu.stoandl.battery.HeartbeatLayoutTest.Companion.synthetic567
+import de.yoxcu.stoandl.battery.HeartbeatLayoutTest.Companion.synthetic569
 import java.io.File
 import java.nio.file.Files
 import kotlin.math.abs
@@ -72,6 +73,26 @@ class HeartbeatStoreTest {
         assertEquals(567 to 3, dump.size to dump.version)
         assertEquals(101, dump.metrics.size)
         assertEquals((0 until 20).joinToString("") { "%02x".format(0xA0 + it) }, dump.buildId)
+    }
+
+    @Test
+    fun fw446RecordFeedsEveryView() {
+        // 569 B / v3 (fw 4.46.0 on): two mid-record metrics gone, so the counters sit 10 B earlier.
+        store.record(synthetic569(overrides = hour), "T2", "v4.47.3")
+
+        assertEquals(73.42, store.history("T2", 0).single().level)
+        val a = store.activity("T2", 0).single()
+        assertEquals(1.5, a.socDropPct)
+        assertEquals(900_000L, a.hrmMs)
+        assertEquals(7L, a.notifCount, "notification_received_count @292")
+        assertEquals(2L, a.notifDndCount)
+        assertEquals(3_500_000L, a.btConnectedMs, "connectivity_connected_time_ms @505")
+        assertTrue(store.power("T2", 0).isNotEmpty())
+
+        val dump = assertNotNull(store.latestDump("T2"))
+        assertTrue(dump.known)
+        assertEquals(569 to 3, dump.size to dump.version)
+        assertEquals(102, dump.metrics.size)
     }
 
     @Test

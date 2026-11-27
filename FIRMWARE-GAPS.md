@@ -83,6 +83,14 @@ source, a synthetic 567 B record end to end, and that unknown layouts are reject
 stored raw blobs. Bonus fields (`battery_temp_c`, `battery_soc_pct_min`, …) are in the full dump (`watch
 battery heartbeat --all`, `HeartbeatMetrics`); `docs/heartbeat-metrics.md` lists them.
 
+**Again on fw 4.45.0 and 4.46.0: done, to be tested (TESTING 5.29M).** 4.45.0 removed
+`sifli_ipc_not_idle_count` (575 B / v3) and 4.46.0 `task_cpu_pulse_pct` (569 B / v3, unchanged through 4.47.3),
+both from the middle of the record and neither with a version bump, so every activity field behind them moved and
+the views went dark again. They are two `until`s and two layout rows, with landmark rows and a synthetic 569 B
+record in the tests. PebbleOS main after 4.47.3 inserts `ram_used_ms` after `flash_spi_erase_bytes` (573 B / v3,
+in no tag yet). That row waits for the first tag that has it; `hb_layouts_from_source.py --ref origin/main`
+shows it (§3 step 14).
+
 ### 1.2 Health minute record v14 (fw 4.38.0/4.38.1), plus overlay bugs
 
 - **Minute records.** Fork `HealthDataParser.kt:47-61,248-254` skips any version outside {5,6,7,8,13}. The DLS
@@ -331,7 +339,13 @@ Verified offline for `de47e36f`:
     the old jar. Compare the CLI read commands and the WARN/ERROR line sets of both. Check
     `prefs.xml`/`libpebble.settings` for the pinned values. Watch both buses with `dbus-monitor` for a few
     minutes: an idle daemon makes no periodic calls.
-14. **Hardware.** Run the bump's TESTING section, the backup row first. Push the fork branch and the gui
+14. **Heartbeat layouts.** Not libpebble3's, but due at every bump and every firmware review: run
+    `python3 tools/hb_layouts_from_source.py <PebbleOS>`, and again with `--ref origin/main`. A new release
+    layout is the `M(...)` and `Layout(...)` lines `--kotlin` prints, plus its landmark row in
+    `HeartbeatLayoutTest` (`--offsets <tag>`) and the docs/heartbeat-metrics.md columns. An `UNRELEASED`
+    layout at main gets no row: add it only from the first tag that has it, with that tag as `since`/`fw`, and
+    keep its size in `unknownLayoutsAreRejectedNotMisdecoded` until then.
+15. **Hardware.** Run the bump's TESTING section, the backup row first. Push the fork branch and the gui
     branch **before** the stoandl commit that records them. Promote the fork branch to `stoandl` (a fast-forward
     for a merge) once the rows pass. Tag the old tip as the next bisect baseline.
 
@@ -453,6 +467,10 @@ not 4.36 (`a0f41c0eb`). The notes below are the original plan.
     second time). `prf:` now comes from `WaitingForReboot.viaPrf`; `UpdateFirmware` and `SideloadFirmware`
     answer `busy:` for as long as the watch's own update state is active. The back-on-normal `failed:` text is
     libpebble3's. Fork `FirmwareInstallViaPrfTest` covers both paths. To be tested again: TESTING 5.11e, 5.77h.
+- **Avoid sideloading v4.44.0.** Its Service Changed indication (PebbleOS `9b582517f`, reverted in 4.44.1)
+  can drop the subscriptions to the connectivity and battery characteristics, so notifications or the battery
+  level can stop until the next reconnect. The online update never offers it (it takes the newest release);
+  only a manual `firmware sideload` of that `.pbz` lands on it.
 - **Optional anywhere: digest check.** The GitHub API returns `digest: sha256:…` per asset; verify downloads
   with it. This needs no bump.
 - **eng-dash (`dash.repebble.com/api/ota/latest`).** An optional opt-in source that gives release notes and

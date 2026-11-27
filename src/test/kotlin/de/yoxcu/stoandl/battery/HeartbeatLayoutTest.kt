@@ -31,7 +31,7 @@ class HeartbeatLayoutTest {
         HeartbeatLayouts.LAYOUTS.zipWithNext { a, b ->
             assertTrue(compareReleases(a.fw, b.fw) < 0, "${a.fw} is listed before ${b.fw}")
         }
-        assertEquals(579 to 3, HeartbeatLayouts.NEWEST.size to HeartbeatLayouts.NEWEST.version)
+        assertEquals(569 to 3, HeartbeatLayouts.NEWEST.size to HeartbeatLayouts.NEWEST.version)
     }
 
     @Test
@@ -69,6 +69,8 @@ class HeartbeatLayoutTest {
             (523 to 2) to listOf(102, 174, 198, 244, 302, 363, 475, 515),
             (567 to 3) to listOf(102, 174, 198, 244, 302, 363, 475, 515),
             (579 to 3) to listOf(102, 174, 198, 244, 302, 363, 475, 515),
+            (575 to 3) to listOf(102, 174, 198, 240, 298, 359, 471, 511),
+            (569 to 3) to listOf(102, 174, 198, 240, 292, 353, 465, 505),
         )
         assertEquals(golden.keys, HeartbeatLayouts.LAYOUTS.map { it.size to it.version }.toSet())
         for (l in HeartbeatLayouts.LAYOUTS) {
@@ -109,8 +111,7 @@ class HeartbeatLayoutTest {
     @Test
     fun fw439RecordAppendsThreeMetricsBehindV3() {
         // fw 4.39.0 appended three u32s to the 567 B record and kept version 3.
-        val p = synthetic567().copyOf(579)
-        p.putU32(567, 7001); p.putU32(571, 7002); p.putU32(575, 7003)
+        val p = synthetic579()
         val l = assertNotNull(HeartbeatLayouts.of(p))
         assertEquals("4.39.0", l.fw)
         val metrics = HeartbeatLayouts.decodeAll(p)
@@ -122,13 +123,40 @@ class HeartbeatLayoutTest {
     }
 
     @Test
+    fun fw446RecordDropsTwoMidRecordMetrics() {
+        // fw 4.45.0 dropped sifli_ipc_not_idle_count (u32) and fw 4.46.0 task_cpu_pulse_pct (scaled)
+        // from the middle of the 579 B record, both under version 3: everything behind them moves.
+        val dropped = setOf("sifli_ipc_not_idle_count", "task_cpu_pulse_pct")
+        val p = synthetic569()
+        val l = assertNotNull(HeartbeatLayouts.of(p))
+        assertEquals("4.46.0", l.fw)
+        val metrics = HeartbeatLayouts.decodeAll(p)
+        assertEquals(102, metrics.size)
+        assertEquals(V3.map { it.name }.filterNot { it in dropped } +
+            listOf("display_update_count", "display_flush_time_ms", "touch_driver_awake_time_ms"), metrics.map { it.name })
+        val byName = metrics.associateBy { it.name }
+        for ((i, f) in V3.withIndex()) {
+            if (f.kind == "U32" && f.name !in dropped) assertEquals(1000L + i, byName.getValue(f.name).raw, f.name)
+        }
+        assertEquals(listOf(7001L, 7002L, 7003L), metrics.takeLast(3).map { it.raw })
+        assertEquals(292, l.off("notification_received_count"))
+        assertEquals(1000L + V3.indexOfFirst { it.name == "notification_received_count" },
+            l.u32(p, "notification_received_count"))
+        // fw 4.45.0 cut only the first one.
+        val fw445 = synthetic579().cut("sifli_ipc_not_idle_count", 4)
+        assertEquals("4.45.0", assertNotNull(HeartbeatLayouts.of(fw445)).fw)
+        assertEquals(103, HeartbeatLayouts.decodeAll(fw445).size)
+    }
+
+    @Test
     fun unknownLayoutsAreRejectedNotMisdecoded() {
         val cases = listOf(
             567 to 2, 567 to 4, // right size, wrong version
             // fw 4.9.158 … 4.9.184: the struct's packed attribute was ignored, so these records are
             // naturally aligned (PebbleOS fac6968e) and match no packed layout.
             336 to 1, 472 to 1, 480 to 1, 504 to 1, 512 to 1, 520 to 1, 544 to 1, 552 to 1, 560 to 1,
-            531 to 3, 563 to 3, 571 to 3, 575 to 3, // v3 development builds between two releases
+            531 to 3, 563 to 3, 571 to 3, // v3 development builds between two releases
+            573 to 3, // PebbleOS main after 4.47.3 (ram_used_ms inserted), in no release yet
             523 to 3, 568 to 3, 0 to 0,
         )
         for ((size, version) in cases) {
@@ -284,6 +312,22 @@ class HeartbeatLayoutTest {
             }
             for ((name, v) in overrides) p.putU32(V3.first { it.name == name }.off, v)
             return p
+        }
+
+        /** [synthetic567] plus the three u32s fw 4.39.0 appended (7001, 7002, 7003): 579 B / v3. */
+        fun synthetic579(watchTs: Long = 1_790_000_000L, overrides: Map<String, Long> = emptyMap()): ByteArray =
+            synthetic567(watchTs, overrides).copyOf(579).also {
+                it.putU32(567, 7001); it.putU32(571, 7002); it.putU32(575, 7003)
+            }
+
+        /** [synthetic579] without the two metrics fw 4.45.0 and 4.46.0 dropped: 569 B / v3. */
+        fun synthetic569(watchTs: Long = 1_790_000_000L, overrides: Map<String, Long> = emptyMap()): ByteArray =
+            synthetic579(watchTs, overrides).cut("task_cpu_pulse_pct", 6).cut("sifli_ipc_not_idle_count", 4)
+
+        /** Remove metric [name] ([width] bytes at its [V3] offset); cut the later of two metrics first. */
+        fun ByteArray.cut(name: String, width: Int): ByteArray {
+            val o = V3.first { it.name == name }.off
+            return copyOfRange(0, o) + copyOfRange(o + width, size)
         }
 
         fun ByteArray.putU32(o: Int, v: Long) { for (i in 0..3) this[o + i] = (v ushr (8 * i)).toByte() }

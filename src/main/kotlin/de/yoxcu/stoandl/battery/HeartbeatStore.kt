@@ -31,7 +31,7 @@ private val log = KotlinLogging.logger {}
  * the metrics of PebbleOS `analytics.def` in declaration order. Which metrics, and so every offset,
  * depends on the firmware release: [HeartbeatLayouts] holds the table and derives the offsets for
  * each released `(size, version)`, and everything here reads fields **by name** through it. On
- * current firmware (≥ 4.39.0) the record is 579 B / version 3 with 104 metrics.
+ * current firmware (≥ 4.46.0) the record is 569 B / version 3 with 102 metrics.
  *
  * [decode] reads the battery block (state of charge, voltage, time-to-empty, charge/discharge time).
  * [decodeActivity] reads the per-subsystem on-times, CPU residency and event counters behind the

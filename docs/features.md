@@ -478,9 +478,9 @@ stoandl watch battery heartbeat  # the raw decoded heartbeat record
 
 Decoding is strictly gated on the record's `(size, version)` — every released layout from fw 4.10.0
 (the first that really packs the record), derived from PebbleOS `analytics.def`, up to the current
-567 B / version 3 of fw ≥ 4.33 — and captures the raw blob
+569 B / version 3 of fw ≥ 4.46 — and captures the raw blob
 on any mismatch, so a firmware layout change degrades to the BLE battery-level fallback rather than
-emitting garbage. The record carries 101 metrics on current firmware (the battery block is 7;
+emitting garbage. The record carries 102 metrics on current firmware (the battery block is 7;
 `stoandl watch battery heartbeat --all` prints them all); the rest — per-subsystem on-times
 (backlight, vibration, speaker, HRM), CPU run/stop + per-task residency, and event counters
 (notifications received) — are decoded on demand from the stored raw blob (so they **backfill across
@@ -492,8 +492,10 @@ the charge graph. Also surfaced in the GUI's **Battery** page and via the `batte
 Because the heartbeat rides the datalog service rather than GATT, it also works over **Bluetooth
 Classic** and backfills across disconnects.
 
-_**Hardware-verified.** [TESTING.md §5.29](../TESTING.md)._ The fw ≥ 4.33 layout (567 B / v3), without
-which the three views were empty on current firmware, is _to be tested_ (§5.29M). See
+_**Hardware-verified.** [TESTING.md §5.29](../TESTING.md)._ The fw ≥ 4.33 layouts (567 B / v3, and 579, 575
+and 569 B / v3 of fw 4.39, 4.45 and 4.46), without which the three views were empty on that firmware, are
+_implemented — to be tested_ (§5.29M). Whether stoandl's link workarounds still pay off on fw 4.42–4.46, and
+what MTU 247 brings, is measured in §5.78 (nothing changed for it). See
 [battery-insights.md](battery-insights.md).
 
 ### Developer connection
