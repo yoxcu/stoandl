@@ -15,6 +15,7 @@ import io.rebble.libpebblecommon.database.entity.QuietTimeSlot
 import io.rebble.libpebblecommon.database.entity.QuietTimeSlotWatchPref
 import io.rebble.libpebblecommon.database.entity.ScheduleWatchPref
 import io.rebble.libpebblecommon.database.entity.WatchPref
+import io.rebble.libpebblecommon.services.FirmwareVersion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.coroutineScope
@@ -78,6 +79,9 @@ internal class QuietTimeLink(
      *  waits until it is null. */
     private val pendingWork: () -> String?,
     private val wakeups: Flow<Unit>,
+    /** The connected watch's firmware, else the most recently connected one's (null when none is known):
+     *  whose Quiet Time rule [scheduledQuietTime] applies. */
+    private val firmware: () -> FirmwareVersion? = { null },
 ) {
     @Volatile private var hold: AutoCloseable? = null
     @Volatile private var releasedAtMs: Long? = null
@@ -148,7 +152,7 @@ internal class QuietTimeLink(
     @Synchronized
     private fun evaluate() {
         val nowMs = System.currentTimeMillis()
-        val window = scheduledQuietTime(prefs, LocalDateTime.now())
+        val window = scheduledQuietTime(prefs, LocalDateTime.now(), firmware())
         if (window == null) callsNoted = false
 
         val stayReason: String? = when {
@@ -202,21 +206,28 @@ private fun <T> List<WatchPreference<*>>.valueOf(pref: WatchPref<T>): T {
  * The watch's active *scheduled* Quiet Time at [now] (watch-local time = host time, the watch's clock
  * is synced from the host), or null.
  *
- * PebbleOS 4.42 has five schedule slots (`qtSchedule0` to `qtSchedule4`); once any of them is stored (the
- * watch writes slots 0 and 1 when it migrates, so a stored one means slot firmware), Quiet Time is on while
- * any used, enabled slot is in its period (`prv_update_schedule_mode`, the rule is the fork's
- * `QuietTimeSlot.isActiveAt`): a period past midnight belongs to the day it starts, except in a slot migrated
- * from an old weekday or weekend schedule. The schedules are one table for every watch, so a second, older
- * watch is judged by the slots too once one has been stored.
+ * PebbleOS 4.42 has five schedule slots (`qtSchedule0` to `qtSchedule4`). On a watch with them ([firmware], the
+ * connected or last connected watch's, is 4.42 or later; with no watch known, once any slot is stored: the watch
+ * writes slots 0 and 1 when it migrates) and a slot stored, Quiet Time is on while any used, enabled slot is in
+ * its period (`prv_update_schedule_mode`, the rule is the fork's `QuietTimeSlot.isActiveAt`): a period past
+ * midnight belongs to the day it starts, except in a slot migrated from an old weekday or weekend schedule. The
+ * prefs are one table for every watch, so an older watch keeps the older rule even with slots stored (by a newer
+ * watch, or set for after its update), and a slot watch with none stored yet is judged by the legacy keys it
+ * mirrors from slots 0 and 1.
  *
  * Otherwise the older rule (`do_not_disturb.c` `prv_is_in_schedule_period` before 4.42): today's schedule
  * decides — Saturday and Sunday the weekend one, other days the weekday one — and only if it is enabled; a
  * window whose end is before its start runs overnight; start = end is never. So at 01:00 on a Saturday the
  * weekend schedule applies, even if Friday's weekday window started at 22:00.
  */
-internal fun scheduledQuietTime(prefs: List<WatchPreference<*>>, now: LocalDateTime): QuietTimeSchedule? {
+internal fun scheduledQuietTime(
+    prefs: List<WatchPreference<*>>,
+    now: LocalDateTime,
+    firmware: FirmwareVersion? = null,
+): QuietTimeSchedule? {
     val slots = prefs.filter { it.pref is QuietTimeSlotWatchPref && it.value != null }
-    if (slots.isNotEmpty()) {
+    val slotFirmware = firmware?.let { QuietTimeSlotWatchPref.QuietTimeSlot0.minFirmware.isMetBy(it) } ?: true
+    if (slotFirmware && slots.isNotEmpty()) {
         val watchNow = now.toKotlinLocalDateTime()
         return slots.firstNotNullOfOrNull { stored ->
             (stored.value as QuietTimeSlot).takeIf { it.isActiveAt(watchNow) }?.schedule

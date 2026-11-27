@@ -847,12 +847,16 @@ now reads and writes them (`qtSchedule0` to `qtSchedule4`; upstream doesn't have
   (`weekdays`, `weekends`, `every day` or day names; `off …` keeps it but turns it off; `none` deletes it), and
   stoandl no longer sends the old keys to such a watch. In the GUI a schedule's switch turns it on or off and a
   tap opens it (days, hours, Delete); the unused ones are one *Add schedule* row. Older firmware and the Time
-  Steel keep the weekday and weekend rows.
+  Steel keep the weekday and weekend rows. A watch paired before the fork knew the schedules is asked for all
+  its settings once on its next connect, so the ones it already has show up.
 - **The rule:** a period past midnight belongs to the day it starts (a Wednesday 22:00–07:00 schedule covers
   Thursday 02:00), except in a schedule carried over from the old weekday or weekend hours, which keeps the old
   rule until its days change.
-- **Quiet Time pause:** `power.quiet_time_link_off` follows the schedules once the watch has synced one: the
-  link pauses while any schedule that is on is active ([deep-sleep.md](deep-sleep.md#quiet-time-pause)).
+- **Quiet Time pause:** `power.quiet_time_link_off` follows the schedules on a 4.42 watch once it has synced one:
+  the link pauses while any schedule that is on is active; an older watch keeps the weekday and weekend rule even
+  with schedules stored ([deep-sleep.md](deep-sleep.md#quiet-time-pause)).
+- **Plugins:** the built-in Watch Settings plugin leaves the weekday and weekend keys out on such a watch and
+  refuses a write of them, naming the schedules.
 
 ### Weather: the watch's temperature unit, the full forecast, night backlight
 

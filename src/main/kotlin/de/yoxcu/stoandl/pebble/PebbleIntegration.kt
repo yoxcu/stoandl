@@ -774,6 +774,7 @@ class PebbleIntegration(
             mustStayOn = ::linkNeeded,
             pendingWork = ::quietTimeOwed,
             wakeups = wakeups(),
+            firmware = ::lastKnownFirmware,
         ).also { it.start() }
         libPebble.init()
         // From here every stoandl reader shares one StateFlow of the watches, holding the known watches from

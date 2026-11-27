@@ -448,9 +448,10 @@ power.sleep_guard_max_ms = 3000
 # when the screen is next on (stoandl asks for it then), and a health sync with the screen off gets
 # nothing new while paused.
 power.pause_datalog_screen_off = false
-# No watch link during the watch's scheduled Quiet Time (its weekday/weekend windows) once the display
-# has been off for 10 min; back on when the window ends or the display comes on. Notifications from the
-# pause reach the watch afterwards. Never while calls may interrupt Quiet Time.
+# No watch link during the watch's scheduled Quiet Time (its schedules qtSchedule0..4 on PebbleOS 4.42+,
+# else the weekday/weekend windows) once the display has been off for 10 min; back on when the window
+# ends or the display comes on. Notifications from the pause reach the watch afterwards. Never while
+# calls may interrupt Quiet Time. See docs/deep-sleep.md#quiet-time-pause.
 power.quiet_time_link_off = false
 
 # ── Do Not Disturb ↔ Quiet Time ──────────────────────────────────────────────────────────────────

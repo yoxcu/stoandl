@@ -8,7 +8,9 @@ import io.rebble.libpebblecommon.database.entity.QuietTimeSchedule
 import io.rebble.libpebblecommon.database.entity.QuietTimeSlot
 import io.rebble.libpebblecommon.database.entity.QuietTimeSlotWatchPref
 import io.rebble.libpebblecommon.database.entity.ScheduleWatchPref
+import io.rebble.libpebblecommon.services.FirmwareVersion
 import java.time.LocalDateTime
+import kotlin.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -78,7 +80,7 @@ class QuietTimeScheduleTest {
         assertEquals(ScheduleWatchPref.QuietTimeWeekdaySchedule.defaultValue, scheduledQuietTime(enabledDefault, at(monday, 3)))
     }
 
-    // ---- PebbleOS 4.42: five schedule slots, used once any is stored ------------------------------------
+    // ---- PebbleOS 4.42: five schedule slots, used once one is stored on slot firmware---------------------------------
 
     private fun slot(kind: Int, window: QuietTimeSchedule, days: Int = 0, enabled: Boolean = true, legacy: Boolean = false) =
         QuietTimeSlot(true, enabled, kind, days, window, legacy)
@@ -95,6 +97,31 @@ class QuietTimeScheduleTest {
         assertNull(scheduledQuietTime(p, at(monday, 23)))
         // Without any stored slot the legacy path is unchanged.
         assertEquals(night, scheduledQuietTime(slots(weekday = night), at(monday, 23)))
+    }
+
+    private fun firmware(minor: Int) = FirmwareVersion(
+        stringVersion = "v4.$minor.0", timestamp = Instant.DISTANT_PAST, major = 4, minor = minor, patch = 0,
+        suffix = null, gitHash = "", isRecovery = false, isDualSlot = false, isSlot0 = false,
+    )
+
+    @Test
+    fun `a watch below 4_42 keeps the legacy rule with slots stored`() {
+        // Wednesday 00:00-09:30 in slot 2 (set ahead of an update, or synced from a newer watch); the weekday
+        // schedule is what the 4.41 watch follows.
+        val p = slots(
+            QuietTimeSlotWatchPref.QuietTimeSlot2 to slot(QuietTimeSlot.KIND_CUSTOM, lateMorning, days = 0x08),
+            weekday = night,
+        )
+        assertEquals(night, scheduledQuietTime(p, at(monday, 23), firmware(41)))
+        assertNull(scheduledQuietTime(p, at(monday + 2, 9), firmware(41)))
+        // On 4.42 the slots decide.
+        assertNull(scheduledQuietTime(p, at(monday, 23), firmware(42)))
+        assertEquals(lateMorning, scheduledQuietTime(p, at(monday + 2, 9), firmware(42)))
+    }
+
+    @Test
+    fun `a slot watch with no slot stored yet follows the legacy keys it mirrors`() {
+        assertEquals(night, scheduledQuietTime(slots(weekday = night), at(monday, 23), firmware(47)))
     }
 
     @Test

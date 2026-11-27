@@ -2716,7 +2716,9 @@ knots from 4.42, the vibe scores 15–20 from 4.38) and keeps a code it has no o
 libpebble3 (fork) reads and writes the five Quiet Time schedule slots of PebbleOS 4.42 (`qtSchedule0` to
 `qtSchedule4`, `QuietTimeSlotWatchPref`) and sends no weekday or weekend key to such a watch (`retiredFrom`). The
 daemon lists the slots as type `quietslot` and drops the four legacy rows on that firmware, and the Quiet Time pause
-follows the slots once one is stored. Off-device: fork `QuietTimeSlotTest`, `WatchSettingsPluginTest`; daemon
+follows the slots once one is stored on a 4.42 watch. A watch synced before the fork knew the slots is asked for all
+its prefs once (`WatchPrefsSchema`). Off-device: fork `QuietTimeSlotTest`, `WatchSettingsPluginTest`,
+`WatchPrefsSchemaTest`; daemon
 `QuietTimeScheduleTest`, `WatchPrefsControlTest`, `WatchPrefTextTest`. GUI: the smoke against the mock (default
 `MOCK_FW`, and `MOCK_FW=v4.41.2` for the legacy rows). Keep `STOANDL_LOG=DEBUG`.
 
@@ -2729,6 +2731,10 @@ follows the slots once one is stored. Off-device: fork `QuietTimeSlotTest`, `Wat
 | 5.81e | Legacy keys aren't written | Time 2 on fw ≥ 4.42: `stoandl settings set dndWeekdaySchedule 22:00-07:00`; with `watch.dndWeekdayScheduleEnabled = true` pinned in `stoandl.conf`, reconnect | `set` answers `error:Not setting dndWeekdaySchedule: this watch has Quiet Time schedules (PebbleOS 4.42 or later); use qtSchedule0 to qtSchedule4`. The pin logs one WARN `Not applying watch pref dndWeekdayScheduleEnabled: …` (DEBUG on later reconnects); no `insert: … dndWeekday` in the log. |
 | 5.81f | A migrated schedule keeps its rule | Slot 0 migrated from a weekday window 22:00–07:00 (5.81a): Monday 02:00 with `power.quiet_time_link_off` on | Paused at Monday 02:00 (the old rule), as the watch is in Quiet Time then. After `settings set qtSchedule0 Mon,Tue 22:00-07:00` (days changed) Monday 02:00 is no longer quiet on the watch nor paused. |
 | 5.81g | The Time Steel keeps the old rows | Time Steel (fw 4.4): `stoandl settings`; the GUI | The four weekday and weekend rows as before; *Schedule 1* to *5* sit in *Needs newer watch firmware* (one *Add schedule* row there, read-only). |
+| 5.81h | A watch paired before the slots | The Time 2 on fw ≥ 4.42, paired and synced with a stoandl from before this fork version (5.81a showed every schedule as `none`); install this one, reconnect | One DEBUG `BlobDB - Asking for all watch prefs again: last synced with schema 0, now 1`; `stoandl settings qtSchedule` then reads its real schedules, one added on the wrist earlier too, and *Add schedule* sits on the first free one. The next reconnect logs no such line. |
+| 5.81i | An older watch keeps its rule | `power.quiet_time_link_off = true`, a schedule stored from 5.81d; connect the Time Steel (fw 4.4) with a weekday window 22:00–07:00 on, the display off | The pause follows the Time Steel's weekday window (paused Monday 23:00, not on Wednesday 22:00 by the stored schedule alone). Switching back to the Time 2 follows its schedules again. |
+| 5.81j | The plugin leaves the old keys out | `plugins.enabled = true`, the Time 2 on fw ≥ 4.42: `stoandl plugins read watch/text_setting`; an extension calls `SET_VALUE` on `dndWeekdaySchedule` | No `dndWeekday*`/`dndWeekend*` instance (the `qtSchedule` ones are there); the action answers `INVALID_ARGS` with `… set qtSchedule0 to qtSchedule4 instead`, and nothing is sent. |
+| 5.81k | Search finds an unused schedule | Only *Schedule 1* used: in the GUI's Settings search `schedule`, tap *Schedule 4* | Watch preferences opens on the *Add schedule* row and flashes it (on the Time Steel the *Needs newer watch firmware* group opens). |
 
 ## 5.82 Weather: temperature unit, full forecast, night backlight  ⚠️ UNVERIFIED (needs the Time 2 on fw ≥ 4.45 and the Time Steel)
 
