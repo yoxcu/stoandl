@@ -1960,9 +1960,11 @@ class PebbleIntegration(
     }
 
     /** The connected watch's firmware, else the one the most recently connected watch ran; null when no watch has
-     *  been seen. What the watch-pref gates and the weather unit rule judge by while the watch is away. */
+     *  been seen. What the watch-pref gates and the weather unit rule judge by while the watch is away. Null too
+     *  before the watches are loaded: the Quiet Time link pause decides once before `libPebble.init()`, and with
+     *  no firmware known it reads the stored Quiet Time slots, as a watch that wrote them runs firmware with them. */
     private fun lastKnownFirmware(): FirmwareVersion? {
-        val watches = libPebble.watchesNow()
+        val watches = libPebble.watchesIfLoaded() ?: return null
         return watches.filterIsInstance<ConnectedPebbleDevice>().firstOrNull()?.watchInfo?.runningFwVersion
             ?: watches.filterIsInstance<KnownPebbleDevice>().maxByOrNull { it.lastConnected }
                 ?.let { WatchPrefsControl.firmwareOf(it.runningFwVersion) }
