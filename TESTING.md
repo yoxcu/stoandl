@@ -2775,6 +2775,7 @@ throughout, so Quiet Time doesn't hide what is tested.
 | # | Test | Steps | Expected |
 |---|------|-------|----------|
 | 5.83a | Quiet during DND | Time 2 on fw ≥ 4.44: `stoandl settings set notifRespectPhoneSilence true`. GNOME: Do Not Disturb on in the quick settings (Plasma: the notification applet's Do not disturb). `notify-send Test "during DND"` | DEBUG `Notification from notify-send marked silent: this device is in Do Not Disturb`. No popup, vibration or backlight on the watch; the notification is in the watch's Notifications app. |
+| 5.83a2 | Plasma's own toggle | Plasma Mobile: DND from the quick settings (it sets `plasmanotifyrc` `[DoNotDisturb] Until`, which Plasma's `Inhibited` property doesn't report); `notify-send Test plasma`; then DND off and again; with `dnd.sync = on` toggle it once more | Silent while on, buzzing once off. With `dnd.sync` the watch's Quiet Time follows each toggle within a second (the file watch), and a DND for one hour ends Quiet Time when the hour is up. |
 | 5.83b | Urgent and DND off alert | Still in DND: `notify-send -u critical Test urgent`; then DND off and `notify-send Test after` | Both buzz and pop up; neither has the DEBUG line. |
 | 5.83c | The pref decides | DND on, `settings set notifRespectPhoneSilence false`, `notify-send Test pref-off` | The DEBUG line is there, but the watch buzzes as usual (the firmware ignores the flag with the pref off). |
 | 5.83d | Extensions too | DND on, pref on: a message through the Matrix extension (or `stoandl ext` test extension) | Lands silently like 5.83a. |

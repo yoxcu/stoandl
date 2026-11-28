@@ -1,5 +1,6 @@
 package de.yoxcu.stoandl.dnd
 
+import de.yoxcu.stoandl.config.fileEdits
 import de.yoxcu.stoandl.util.runCommand
 import de.yoxcu.stoandl.util.unwrapVariant
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -7,7 +8,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.freedesktop.dbus.annotations.DBusInterfaceName
@@ -19,6 +24,9 @@ import org.freedesktop.dbus.matchrules.DBusMatchRuleBuilder
 import org.freedesktop.dbus.messages.DBusSignal
 import org.freedesktop.dbus.types.UInt32
 import org.freedesktop.dbus.types.Variant
+import java.io.File
+import java.time.Duration as JDuration
+import java.time.LocalDateTime
 
 private val log = KotlinLogging.logger {}
 
@@ -30,9 +38,11 @@ private val log = KotlinLogging.logger {}
  *    `org.gnome.desktop.notifications show-banners` (`false` = DND on; the key is inverted). It carries
  *    no D-Bus property, so we read/write via `gsettings` and watch live changes with `gsettings
  *    monitor` (a long-running subprocess that prints a line per change). [GnomeDndBackend]
- *  - **KDE / Plasma (incl. Plasma Mobile)** expose the freedesktop `Inhibited` boolean property on
+ *  - **KDE / Plasma (incl. Plasma Mobile)** expose the `Inhibited` boolean property on
  *    `org.freedesktop.Notifications`, settable via `Inhibit()`/`UnInhibit()`. gnome-shell does **not**
- *    implement this property — that absence is exactly how we tell the two DEs apart. [KdeDndBackend]
+ *    implement this property — that absence is exactly how we tell the two DEs apart. It covers only apps'
+ *    `Inhibit()` calls, though: the applet's and the quick settings' own Do Not Disturb is
+ *    `plasmanotifyrc`'s `[DoNotDisturb] Until` ([plasmaDndOn]), which no D-Bus property reports. [KdeDndBackend]
  *
  * [DndSync] mirrors this to/from the watch's Quiet Time ([io.rebble.libpebblecommon.database.entity.BoolWatchPref.QuietTimeManuallyEnabled]);
  * [HostDndReader] only reads it, for the notifications and calls it silences.
@@ -64,7 +74,7 @@ interface HostDndBackend {
  * GSettings schema may exist even where it isn't honoured, so it's the fallback).
  */
 fun detectHostDnd(scope: CoroutineScope): HostDndBackend? {
-    KdeDndBackend().let { kde ->
+    KdeDndBackend(scope).let { kde ->
         if (kde.current() != null) return kde
         kde.close()
     }
@@ -213,8 +223,45 @@ private interface KdeNotificationsInhibit : DBusInterface {
     fun UnInhibit(cookie: UInt32)
 }
 
-/** DND via the freedesktop `Inhibited` property + `Inhibit()`/`UnInhibit()` on KDE's notification server. */
-class KdeDndBackend : HostDndBackend {
+/** Plasma's notification settings, where the applet keeps its Do Not Disturb (`$XDG_CONFIG_HOME/plasmanotifyrc`). */
+internal fun plasmaNotifyRc(): File =
+    File(System.getenv("XDG_CONFIG_HOME")?.takeIf { it.isNotBlank() } ?: "${System.getProperty("user.home")}/.config", "plasmanotifyrc")
+
+/**
+ * The end of Plasma's own Do Not Disturb in [rc] (the text of `plasmanotifyrc`): `[DoNotDisturb] Until`, a local
+ * time in KConfig's `yyyy,M,d,h,m,s[.zzz]` (a date a year ahead for "until turned off"). Null when the group or
+ * the key is missing (Plasma removes it when DND ends) or it doesn't parse.
+ */
+internal fun plasmaDndUntil(rc: String?): LocalDateTime? {
+    if (rc == null) return null
+    var inGroup = false
+    for (raw in rc.lineSequence()) {
+        val line = raw.trim()
+        if (line.startsWith("[")) { inGroup = line == "[DoNotDisturb]"; continue }
+        if (!inGroup || !line.startsWith("Until=")) continue
+        val parts = line.removePrefix("Until=").split(",").map { it.trim() }
+        if (parts.size != 3 && parts.size != 6) return null
+        val sec = parts.getOrNull(5)?.toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO
+        val n = parts.take(5).map { it.toIntOrNull() ?: return null }
+        return runCatching {
+            LocalDateTime.of(n[0], n[1], n[2], n.getOrElse(3) { 0 }, n.getOrElse(4) { 0 }, sec.toInt(),
+                sec.remainder(java.math.BigDecimal.ONE).movePointRight(9).toInt())
+        }.getOrNull()
+    }
+    return null
+}
+
+/** Plasma's own Do Not Disturb is on at [now]: [plasmaDndUntil] is later. */
+internal fun plasmaDndOn(rc: String?, now: LocalDateTime): Boolean = plasmaDndUntil(rc)?.isAfter(now) == true
+
+/**
+ * DND on KDE's notification server: its `Inhibited` property (apps' `Inhibit()` calls, ours from [set] too) or
+ * the applet's own toggle ([plasmaDndOn], from [rc]). [set] inhibits, as the applet's state is Plasma's file.
+ */
+class KdeDndBackend(
+    private val scope: CoroutineScope,
+    private val rc: File = plasmaNotifyRc(),
+) : HostDndBackend {
     override val name = "KDE/Plasma"
     // Held for the backend lifetime: dropping it tears down the signal handler AND (per the spec)
     // auto-releases any inhibition cookie we hold.
@@ -234,18 +281,42 @@ class KdeDndBackend : HostDndBackend {
 
     override fun current(): Boolean? {
         val c = connection() ?: return null
-        return try {
+        val inhibited = try {
             val props = c.getRemoteObject(NOTIF_NAME, NOTIF_PATH, Properties::class.java)
             unwrapVariant(props.Get<Any>(NOTIF_IFACE, "Inhibited")) as? Boolean
         } catch (e: Exception) {
             // gnome-shell (and anything that isn't KDE's server) has no Inhibited property → not KDE.
             log.debug { "Inhibited property unavailable (not a KDE notification server): ${e.message}" }
             null
-        }
+        } ?: return null
+        return inhibited || plasmaDndOn(readRc(), LocalDateTime.now())
+    }
+
+    private fun readRc(): String? = try { rc.takeIf { it.isFile }?.readText() } catch (_: Exception) { null }
+
+    // The last state [observe] reported: a property change and a file edit can name the same state.
+    @Volatile private var reported: Boolean? = null
+    @Volatile private var rcWatch: Job? = null
+
+    private fun report(onChange: (Boolean) -> Unit) {
+        val v = current() ?: return
+        if (v != reported) { reported = v; onChange(v) }
     }
 
     override fun observe(onChange: (Boolean) -> Unit) {
         val c = connection() ?: return
+        reported = current()
+        // The applet's toggle, and its end: an edit of plasmanotifyrc, or the Until time passing (Plasma doesn't
+        // rewrite the file then). The wait is monotonic, so on a suspended phone it lands at the first wake
+        // after; the reader asks afresh each time and is never late.
+        rcWatch?.cancel()
+        rcWatch = scope.launch(Dispatchers.IO) {
+            fileEdits(rc).onStart { emit(Unit) }.collectLatest {
+                report(onChange)
+                val left = plasmaDndUntil(readRc())?.let { JDuration.between(LocalDateTime.now(), it).toMillis() }
+                if (left != null && left > 0) { delay(left + 1_000); report(onChange) }
+            }
+        }
         try {
             val rule = DBusMatchRuleBuilder.create()
                 .withType("signal")
@@ -260,16 +331,11 @@ class KdeDndBackend : HostDndBackend {
                     if (ifaceName != null && ifaceName != NOTIF_IFACE) return@addGenericSigHandler
                     @Suppress("UNCHECKED_CAST")
                     val changed = params.getOrNull(1) as? Map<String, *>
-                    val raw = changed?.get("Inhibited")
-                    val v = unwrapVariant(raw) as? Boolean
-                    if (v != null) {
-                        onChange(v)
-                    } else {
-                        // Some servers invalidate rather than emit the new value — re-read it.
-                        @Suppress("UNCHECKED_CAST")
-                        val invalidated = params.getOrNull(2) as? List<String>
-                        if (invalidated?.contains("Inhibited") == true) current()?.let(onChange)
-                    }
+                    // Some servers invalidate rather than emit the new value; either way the state is the
+                    // property and the applet's toggle together, so re-read both.
+                    @Suppress("UNCHECKED_CAST")
+                    val invalidated = params.getOrNull(2) as? List<String>
+                    if (changed?.containsKey("Inhibited") == true || invalidated?.contains("Inhibited") == true) report(onChange)
                 } catch (e: Exception) {
                     log.debug { "Notifications PropertiesChanged parse error: ${e.message}" }
                 }
@@ -301,6 +367,8 @@ class KdeDndBackend : HostDndBackend {
         } catch (_: Exception) {
         }
         cookie = null
+        rcWatch?.cancel()
+        rcWatch = null
         conn?.disconnect()
         conn = null
     }
