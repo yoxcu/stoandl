@@ -19,8 +19,8 @@ document is the contract between the daemon and any out-of-process front-end.
 > gdbus introspect --session --dest de.yoxcu.stoandl --object-path /de/yoxcu/stoandl
 > ```
 >
-> A live introspection should show the 125 methods below **plus 11 signals** (see
-> [Eleven signals](#eleven-signals-augment-polling-no-properties)) and no properties.
+> A live introspection should show the 125 methods below **plus 12 signals** (see
+> [Twelve signals](#twelve-signals-augment-polling-no-properties)) and no properties.
 
 ## Service summary
 
@@ -31,7 +31,7 @@ document is the contract between the daemon and any out-of-process front-end.
 | **Object path** | `/de/yoxcu/stoandl` |
 | **Interface** | `de.yoxcu.stoandl.Control` |
 | **Methods** | 125 |
-| **Signals** | **11** — `WatchesChanged`, `FirmwareProgress`, `LockerChanged`, `LanguageProgress`, `ExtensionsChanged`, `ExtensionStateChanged`, `PluginsChanged`, `PermissionRequestsChanged`, `CalendarsChanged`, `ConfigChanged`, `TaskChanged` (reactive layer on top of the poll methods) |
+| **Signals** | **12** — `WatchesChanged`, `FirmwareProgress`, `LockerChanged`, `LanguageProgress`, `ExtensionsChanged`, `ExtensionStateChanged`, `PluginsChanged`, `PermissionRequestsChanged`, `CalendarsChanged`, `WatchPrefsChanged`, `ConfigChanged`, `TaskChanged` (reactive layer on top of the poll methods) |
 | **Properties** | **0** |
 | **Activation** | **not** D-Bus-activated — a systemd **user** service ([`packaging/stoandl.service`](../packaging/stoandl.service); also OpenRC via `packaging/stoandl.openrc`). There is no `dbus-1/services/*.service` activation file — a caller that finds the name unowned must start/`enable` the service itself. |
 | **Startup** | Two names. `main()` first takes the private **`de.yoxcu.stoandl.Instance`**, the single-instance guard held for the daemon's life: a second daemon can't get it and exits before it touches any shared file (`SqliteNative`'s cache, the database). The public **`de.yoxcu.stoandl`** is requested only at the very end of `PebbleIntegration.init()`, once Control is exported and everything it answers about has started, so a client may call as soon as the name appears (on a phone that is ~20 s after the process starts). Instance is not for calling; a client that gets `ServiceUnknown` while Instance has an owner says "stoandl is starting" instead of "isn't running" (the CLI and the GUI do). `stoandl restore` checks Instance, so it refuses a daemon that is only starting too. |
@@ -51,9 +51,9 @@ by design (`CheckFirmwareForce` with a slow network, `Transcribe`, `PluginRead`)
 The watch transfers that used to block (`SideloadApp`, `TakeScreenshot`, `GatherLogs`, `GetCoreDump`)
 now start a [watch task](#watch-tasks) and answer at once.
 
-### Eleven signals augment polling; no properties
+### Twelve signals augment polling; no properties
 
-`de.yoxcu.stoandl.Control` emits **eleven D-Bus signals** as a reactive layer **on top of** the
+`de.yoxcu.stoandl.Control` emits **twelve D-Bus signals** as a reactive layer **on top of** the
 poll methods — they do not replace them:
 
 | Signal | D-Bus sig | Meaning | Client reaction |
@@ -67,6 +67,7 @@ poll methods — they do not replace them:
 | `PluginsChanged` | *(none)* | the set of plugins changed (plugins switched on/off, a plugin `.pbw` installed or removed, an extension's plugin came or went) or a source's preferred plugin did (`plugins.preferred`, `PluginList`'s `preferredFor`) | re-call `PluginList` |
 | `PermissionRequestsChanged` | *(none)* | the permission requests waiting for an answer changed (including put off, asked, a new reason or required flag, or their app started/stopped) | re-call `PermPending` |
 | `CalendarsChanged` | *(none)* | a calendar sync added/dropped calendars — after a source CRUD (the sync runs ~5 s later + CalDAV discovery) or a periodic re-read | re-call `ListCalendars` (+ `ListCalendarSources`); lets the GUI update when the data's ready, not race the async sync |
+| `WatchPrefsChanged` | *(none)* | the connected watch's prefs changed: set by a client, changed on the wrist (a Quiet Time schedule added on the watch), or synced after a connect; one poke per burst (300 ms quiet) | re-call `ListWatchPrefs` |
 | `ConfigChanged` | `s` | the `stoandl.conf` key `configKey` (a `GetConfigSchema` row, secrets included) changed: written by `SetConfig`/`SetSyncEnabled`, by the daemon itself (a finished model or voice download sets `voice.local_model`/`tts.local_voice` and maybe the backend), or by a hand edit of `stoandl.conf` (applied live, below). One signal per changed key; a write that changes nothing emits none. | re-call `GetConfig` (and `GetSyncStatus` for a master) |
 | `TaskChanged` | `ss` | the [watch task](#watch-tasks) `taskKind` started or ended; `status` is what `TaskStatus(taskKind)` now returns (`running:<what>` on start, the result on the end) | show the result; `TaskStatus` is the fallback poll |
 
@@ -727,7 +728,7 @@ or egress concerns).
 > filters (`NotifListFilters`/`NotifAddFilter`/`NotifRemoveFilter`, a global allow/block list gated in
 > `WatchNotifier.push()`). **Quiet-hours was dropped** as redundant with `dnd.sync`.
 >
-> **Reactive signals landed** (the [Eleven signals](#eleven-signals-augment-polling-no-properties) section
+> **Reactive signals landed** (the [Twelve signals](#twelve-signals-augment-polling-no-properties) section
 > above): `WatchesChanged`, `FirmwareProgress`, `LockerChanged`, `LanguageProgress`, `ExtensionsChanged`,
 > `ExtensionStateChanged`, `PluginsChanged`, `PermissionRequestsChanged`, `CalendarsChanged`, and with the
 > QoL wave `ConfigChanged` and `TaskChanged` — so the Watch, firmware/language-progress, Apps, Plugins and

@@ -142,9 +142,9 @@ The service unit sets `DBUS_SESSION_BUS_ADDRESS=unix:path=%t/bus` so it finds th
 The daemon's public control surface — for the CLI and the GUI (the `gui/` submodule, a Kirigami
 front-end) — is the single D-Bus interface `de.yoxcu.stoandl.Control` (session bus,
 name `de.yoxcu.stoandl`, path `/de/yoxcu/stoandl`), defined in `dbus/StoandlControl.kt` and implemented
-by `StoandlControlImpl` in `PebbleIntegration.kt`. The **methods are the source of truth**; eleven
+by `StoandlControlImpl` in `PebbleIntegration.kt`. The **methods are the source of truth**; twelve
 signals (`WatchesChanged`, `FirmwareProgress`, `LockerChanged`, `LanguageProgress`, `CalendarsChanged`, `PluginsChanged`, `PermissionRequestsChanged`,
-`ExtensionsChanged`, `ExtensionStateChanged`, `ConfigChanged`, `TaskChanged`) are a reactive layer on top, and there are no properties.
+`ExtensionsChanged`, `ExtensionStateChanged`, `WatchPrefsChanged`, `ConfigChanged`, `TaskChanged`) are a reactive layer on top, and there are no properties.
 The daemon isn't D-Bus-activated, so a client can miss a signal: it re-reads the method when the name
 appears and keeps a slow fallback poll. Long-running ops (pair, firmware flash, language install, the watch
 tasks: sideload, screenshot, logs, core dump) report progress via polled status strings

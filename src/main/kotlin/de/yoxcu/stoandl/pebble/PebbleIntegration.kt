@@ -175,10 +175,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.CompletableDeferred
@@ -250,6 +252,8 @@ private const val MAX_CONNECTION_ATTEMPTS = 5
 // database migration that threw, shows only as no list at all.
 private val KNOWN_WATCHES_WARN = 10.seconds
 private val KNOWN_WATCHES_GIVE_UP = 2.minutes
+// WatchPrefsChanged waits for this long without a pref change, so a connect's sync pokes once.
+private val WATCH_PREFS_CHANGED_QUIET = 300.milliseconds
 // libpebble3's HealthParams BlobDB key for the watch's metric/imperial units (the firmware's own name).
 private const val UNITS_DISTANCE_KEY = "unitsDistance"
 private const val PAIRING_WINDOW_MS = 120_000L  // 2 minutes
@@ -2512,6 +2516,7 @@ class PebbleIntegration(
             .onFailure { log.debug { "D-Bus signal emit failed: ${it.message}" } }
     }
 
+    @OptIn(FlowPreview::class)
     private fun startSignalEmitters() {
 
         // WatchesChanged: poke when the watch list's name/state/battery/transport signature changes
@@ -2565,6 +2570,15 @@ class PebbleIntegration(
         calendarSyncRef.get()?.calendarsChanged
             ?.onEach { emit(StoandlControl.CalendarsChanged(STOANDL_OBJECT_PATH)) }
             ?.launchIn(scope)
+
+        // WatchPrefsChanged: poke when the watch's prefs change, from here or from the wrist. A connect's
+        // sync writes ~35 records one by one, so it waits for a quiet 300 ms and pokes once.
+        libPebble.watchPrefs
+            .distinctUntilChanged()
+            .drop(1)
+            .debounce(WATCH_PREFS_CHANGED_QUIET)
+            .onEach { emit(StoandlControl.WatchPrefsChanged(STOANDL_OBJECT_PATH)) }
+            .launchIn(scope)
 
         // health lastSync: stamp when fresh health data lands (drives GetSyncStatus's health age).
         libPebble.healthDataUpdated

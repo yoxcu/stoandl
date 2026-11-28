@@ -834,6 +834,11 @@ interface StoandlControl : DBusInterface {
      *  GUI update exactly when the new calendars are ready instead of racing the async sync. */
     class CalendarsChanged(path: String) : DBusSignal(path)
 
+    /** Poke emitted when the connected watch's prefs change — set here, by another client or on the wrist
+     *  (a Quiet Time schedule added on the watch), and once the prefs sync after a connect. Carries no
+     *  payload — the client re-calls [ListWatchPrefs]. */
+    class WatchPrefsChanged(path: String) : DBusSignal(path)
+
     /** Language-pack install progress (the [FirmwareProgress] twin for `language install`/`sideload`).
      *  [phase] ∈ {downloading,installing,done,idle,failed,notready} (same vocabulary as [LanguageStatus]);
      *  [percent] is 0–100 while `installing`, else `-1`; [detail] is the language name / failure reason. */
