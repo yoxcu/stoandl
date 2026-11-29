@@ -24,7 +24,7 @@ class CallSpeakerTest {
         block: (CallSpeaker) -> Unit,
     ) = runBlocking {
         coroutineScope {
-            block(CallSpeaker(this, { on }, { headset }, { switched.incrementAndGet(); true }, settleMs = 0))
+            block(CallSpeaker(this, { on }, { headset }, { switched.incrementAndGet(); SpeakerSwitch("the dialer", true) }, settleMs = 0))
         }
     }
 

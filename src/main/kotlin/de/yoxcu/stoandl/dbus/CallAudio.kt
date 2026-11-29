@@ -14,6 +14,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import org.freedesktop.dbus.annotations.DBusInterfaceName
+import org.freedesktop.dbus.connections.impl.DBusConnection
 import org.freedesktop.dbus.errors.ServiceUnknown
 import org.freedesktop.dbus.interfaces.DBusInterface
 import java.io.File
@@ -30,6 +31,17 @@ const val CALL_AUDIO_OBJECT_PATH = "/org/mobian_project/CallAudio"
 interface CallAudio : DBusInterface {
     @Suppress("FunctionName")
     fun EnableSpeaker(enable: Boolean): Boolean
+}
+
+const val DIALER_UTILS_BUS_NAME = "org.kde.telephony.DialerUtils"
+const val DIALER_UTILS_OBJECT_PATH = "/org/kde/telephony/DialerUtils/tel/mm"
+
+/** Plasma Dialer's daemon (kde-telephony-daemon). It keeps the speaker state its call screen shows and never
+ *  hears of a switch made on callaudiod directly, so where it runs the switch goes through [setSpeakerMode],
+ *  which drives callaudiod itself. */
+@DBusInterfaceName("org.kde.telephony.DialerUtils")
+interface DialerUtils : DBusInterface {
+    fun setSpeakerMode(enable: Boolean)
 }
 
 /**
@@ -49,8 +61,8 @@ internal class CallSpeaker(
     private val enabled: () -> Boolean,
     /** [headsetActive]. */
     private val headset: () -> Boolean? = ::headsetActive,
-    /** Ask callaudiod for the loudspeaker: true done, false refused, null no callaudiod. */
-    private val enableSpeaker: () -> Boolean? = ::enableCallAudioSpeaker,
+    /** Ask for the loudspeaker: what answered and whether it did, null when nothing did. */
+    private val enableSpeaker: () -> SpeakerSwitch? = ::enableLoudspeaker,
     private val settleMs: Long = SETTLE_MS,
 ) {
     private val answered = ConcurrentHashMap.newKeySet<String>()
@@ -76,10 +88,11 @@ internal class CallSpeaker(
                 null -> { log.info { "[call] answered on the watch; can't tell whether a headset is in use, keeping the earpiece" }; return@launch }
                 false -> {}
             }
-            when (enableSpeaker()) {
-                true -> log.info { "[call] answered on the watch → loudspeaker" }
-                false -> log.info { "[call] callaudiod refused the loudspeaker" }
-                null -> log.info { "[call] no callaudiod ($CALL_AUDIO_BUS_NAME) on the session bus; the call stays on the earpiece" }
+            val r = enableSpeaker()
+            when {
+                r == null -> log.info { "[call] no Plasma Dialer ($DIALER_UTILS_BUS_NAME) or callaudiod ($CALL_AUDIO_BUS_NAME) on the session bus; the call stays on the earpiece" }
+                r.done -> log.info { "[call] answered on the watch → loudspeaker (${r.via})" }
+                else -> log.info { "[call] ${r.via} refused the loudspeaker" }
             }
         }
     }
@@ -89,24 +102,46 @@ internal class CallSpeaker(
     }
 }
 
-/** [CallAudio.EnableSpeaker] on a short-lived session-bus connection; null when callaudiod isn't there. */
-private fun enableCallAudioSpeaker(): Boolean? {
+/** The loudspeaker switch's outcome: [via] what switched it ("the dialer", "callaudiod"), [done] whether it did. */
+internal data class SpeakerSwitch(val via: String, val done: Boolean)
+
+/**
+ * The loudspeaker, on a short-lived session-bus connection: through Plasma Dialer's [DialerUtils] when it is on
+ * the bus (its call screen then shows the speaker on), else [CallAudio.EnableSpeaker]. Null when neither is.
+ */
+private fun enableLoudspeaker(): SpeakerSwitch? {
     val conn = try {
         openSessionBus()
     } catch (e: Exception) {
-        log.debug { "No session bus for callaudiod: ${e.message}" }
+        log.debug { "No session bus for the call audio: ${e.message}" }
         return null
     }
     return try {
-        conn.getRemoteObject(CALL_AUDIO_BUS_NAME, CALL_AUDIO_OBJECT_PATH, CallAudio::class.java).EnableSpeaker(true)
-    } catch (e: ServiceUnknown) {
-        null
-    } catch (e: Exception) {
-        log.info { "callaudiod EnableSpeaker failed: ${e.message}" }
-        false
+        dialerSpeaker(conn) ?: callAudioSpeaker(conn)
     } finally {
         try { conn.disconnect() } catch (_: Exception) {}
     }
+}
+
+/** Null when the dialer isn't on the bus (a plain call to a missing name is ServiceUnknown). */
+private fun dialerSpeaker(conn: DBusConnection): SpeakerSwitch? = try {
+    conn.getRemoteObject(DIALER_UTILS_BUS_NAME, DIALER_UTILS_OBJECT_PATH, DialerUtils::class.java).setSpeakerMode(true)
+    SpeakerSwitch("the dialer", true)
+} catch (e: ServiceUnknown) {
+    null
+} catch (e: Exception) {
+    // An older dialer without the object or method: callaudiod directly still switches the audio.
+    log.info { "Plasma Dialer's setSpeakerMode failed (${e.message}); asking callaudiod" }
+    null
+}
+
+private fun callAudioSpeaker(conn: DBusConnection): SpeakerSwitch? = try {
+    SpeakerSwitch("callaudiod", conn.getRemoteObject(CALL_AUDIO_BUS_NAME, CALL_AUDIO_OBJECT_PATH, CallAudio::class.java).EnableSpeaker(true))
+} catch (e: ServiceUnknown) {
+    null
+} catch (e: Exception) {
+    log.info { "callaudiod EnableSpeaker failed: ${e.message}" }
+    SpeakerSwitch("callaudiod", false)
 }
 
 @Volatile private var pactlMissingLogged = false
