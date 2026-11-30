@@ -181,11 +181,7 @@ class NotificationAppsControl internal constructor(
             " — type an app's exact name to pick just that one"
 
     private data class MuteSpec(val state: MuteState, val expiration: Instant?) {
-        fun applyTo(app: NotificationAppItem, now: Instant): NotificationAppItem = app.copy(
-            muteState = state,
-            muteExpiration = expiration?.asMillisecond(),
-            stateUpdated = now.asMillisecond(),
-        )
+        fun applyTo(app: NotificationAppItem, now: Instant): NotificationAppItem = app.withMute(state, expiration, now)
     }
 
     private fun parseSpec(spec: String, now: Instant): MuteSpec? = when (val s = spec.trim().lowercase()) {
@@ -234,3 +230,11 @@ class NotificationAppsControl internal constructor(
         }
     }
 }
+
+/** [this] app with mute [state] until [until] (null: no end), as set at [now]: every mute write (the CLI's
+ *  `notif mute`, the wrist's Mute action) goes through here. */
+internal fun NotificationAppItem.withMute(state: MuteState, until: Instant?, now: Instant): NotificationAppItem = copy(
+    muteState = state,
+    muteExpiration = until?.asMillisecond(),
+    stateUpdated = now.asMillisecond(),
+)

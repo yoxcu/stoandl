@@ -10,6 +10,7 @@ import de.yoxcu.stoandl.notification.NotificationFilters
 import de.yoxcu.stoandl.notification.NotificationImageStore
 import de.yoxcu.stoandl.notification.watchFields
 import de.yoxcu.stoandl.notification.watchText
+import de.yoxcu.stoandl.notification.withMute
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.rebble.libpebblecommon.SystemAppIDs
 import io.rebble.libpebblecommon.connection.DisplayedNotificationReplyResult
@@ -34,6 +35,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineScope
@@ -60,6 +63,15 @@ data class ReplySpec(val cannedReplies: List<String> = emptyList(), val label: S
 private const val MAX_CANNED_BYTES = 512
 /** Longest action title we send (bytes, UTF-8). */
 private const val MAX_ACTION_TITLE_BYTES = 64
+/** How long the wrist's "Mute <app>" action mutes the app: one press sits right above Dismiss, so it never
+ *  mutes for good (`stoandl notif mute <app>` does). */
+internal val WRIST_MUTE: Duration = 1.hours
+
+/** The wrist Mute action's title, "Mute <app> 1h": the app name is cut, never the duration. */
+internal fun wristMuteTitle(appName: String): String {
+    val suffix = " $WRIST_MUTE"
+    return "Mute " + trimUtf8(appName, MAX_ACTION_TITLE_BYTES - "Mute ".length - suffix.encodeToByteArray().size) + suffix
+}
 /** The firmware's limit for the Sender attribute (bytes, UTF-8). */
 private const val MAX_SENDER_BYTES = 64
 /** How long a notification waits for its picture to be decoded and stored. */
@@ -444,7 +456,7 @@ class WatchNotifier internal constructor(
                     }
                 }
                 if (styled != null) {
-                    action(TimelineActionType.Generic) { attributes { title { "Mute ${styled.name}" } } }
+                    action(TimelineActionType.Generic) { attributes { title { wristMuteTitle(styled.name) } } }
                 }
                 action(TimelineActionType.Dismiss) { attributes { title { "Dismiss" } } }
             }
@@ -625,10 +637,12 @@ internal class WatchActionRouter(
             aid == route.muteActionId -> {
                 val pkg = route.mutePkg
                 val dao = notifAppDao
-                if (pkg != null && dao != null) {
-                    dao.updateAppMuteState(pkg, MuteState.Always)
-                    log.info { "Muted '$pkg' from watch action" }
-                    TimelineActionResult(true, TimelineIcon.ResultMute, "Muted")
+                val app = if (pkg != null) dao?.getEntry(pkg) else null
+                if (dao != null && app != null) {
+                    val at = now()
+                    dao.insertOrReplace(app.withMute(MuteState.Always, at + WRIST_MUTE, at))
+                    log.info { "Muted '$pkg' for $WRIST_MUTE from watch action" }
+                    TimelineActionResult(true, TimelineIcon.ResultMute, "Muted for $WRIST_MUTE")
                 } else {
                     TimelineActionResult(false, TimelineIcon.ResultFailed, "Not supported")
                 }

@@ -2929,6 +2929,27 @@ private fun engineState(status: String): String {
 
 // ---- status (QOL-D17) ---------------------------------------------------------------------------------
 
+/** A mute's end in local time: `HH:mm` today, `d MMM HH:mm` on another day. */
+internal fun untilText(at: java.time.Instant, zone: ZoneId = ZoneId.systemDefault(), today: java.time.LocalDate = java.time.LocalDate.now(zone)): String {
+    val local = LocalDateTime.ofInstant(at, zone)
+    return local.format(DateTimeFormatter.ofPattern(if (local.toLocalDate() == today) "HH:mm" else "d MMM HH:mm", java.util.Locale.ROOT))
+}
+
+/** The apps [NotifList] rows show muted (by name, sorted): `NeoChat until 12:01`, `Foo` (always),
+ *  `Bar on weekdays`. An expired temporary mute is listed as `never` by the daemon and left out, as are `exempt` apps. */
+internal fun mutedApps(rows: List<String>, zone: ZoneId = ZoneId.systemDefault(), today: java.time.LocalDate = java.time.LocalDate.now(zone)): List<String> =
+    rows.map { it.split('\t') }.sortedBy { it[0].lowercase() }.mapNotNull { f ->
+        val name = f[0]
+        val label = f.getOrElse(1) { "" }
+        when {
+            label.startsWith("muted-until ") -> runCatching { java.time.Instant.parse(label.removePrefix("muted-until ")) }
+                .getOrNull()?.let { "$name until ${untilText(it, zone, today)}" } ?: name
+            label == "always" -> name
+            label == "weekdays" || label == "weekends" -> "$name on $label"
+            else -> null   // never, exempt
+        }
+    }
+
 /**
  * `stoandl status`: the daemon, the watch and every service at a glance, composed from the methods the
  * other verbs use, one line each. A method an older daemon lacks just leaves its line out. Firmware comes
@@ -2960,7 +2981,11 @@ private fun ctlStatus() = withControl { control ->
     val muted = ask { control.NotifMuteAllStatus() }?.let(::splitStatus)
         ?.takeIf { it.first == "muted" }?.second?.toLongOrNull()
     println("Notifications: " + (if (forwarding) "forwarded" else "not forwarded (notification.forward)") +
-        muted?.let { " · all muted until ${LocalDateTime.ofInstant(java.time.Instant.ofEpochSecond(it), ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm"))}" }.orEmpty())
+        muted?.let { " · all muted until ${untilText(java.time.Instant.ofEpochSecond(it))}" }.orEmpty())
+    // Apps muted on their own (`notif mute`, the wrist's Mute action): "forwarded" alone hid a muted chat app.
+    ask { control.NotifList() }?.let(::mutedApps)?.takeIf { it.isNotEmpty() }?.let {
+        println("Muted apps: ${it.joinToString(" · ")} (stoandl notif unmute <app>)")
+    }
     sync.filter { it[0] != "notifications" }.takeIf { it.isNotEmpty() }?.let { rows ->
         println("Sync: " + rows.joinToString(" · ") { f ->
             "${f[0]} " + if (f.getOrNull(1) == "enabled") f.getOrElse(3) { "on" } else f.getOrElse(3) { "off" }

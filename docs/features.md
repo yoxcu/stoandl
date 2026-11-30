@@ -566,7 +566,9 @@ case-insensitive substring, with an exact name winning outright so `whatsapp` ca
 `whatsapps`. No fork change: stoandl drives the existing `NotificationAppRealDao` from the notification
 listener. **Mute from the wrist works**: every forwarded notification carries a **"Mute *app*"
 action** in its on-watch action menu (the same Generic timeline action the official Android app
-attaches); selecting it round-trips back and mutes host-side — no BlobDB sync needed. **Per-app
+attaches); selecting it round-trips back and mutes host-side — no BlobDB sync needed. Since 2026-11-30 it
+mutes for one hour ("Mute *app* 1h"), not for good: a stray press on it, right above Dismiss, had silenced
+NeoChat for the rest of a day without a trace in `stoandl status` (_to be tested_, [TESTING.md §5.95](../TESTING.md)). **Per-app
 styling** is applied host-side at send time, so it renders on the watch with no sync. There is no
 per-app *settings menu* on current Core/PebbleOS firmware (Settings → Notifications is global-only),
 so the opt-in `notification.sync_to_watch` defaults off. _**Hardware-verified** — host-side mute,
@@ -1618,6 +1620,7 @@ voice. The text is never logged and the system stays awake while it speaks. Setu
 ### CLI: `stoandl status`, exit codes, faster start
 
 `stoandl status` shows the daemon, the watch (state, transport, battery), forwarding and the global mute,
+the apps muted on their own (`Muted apps: NeoChat until 12:01 · …`, _to be tested_, [TESTING.md §5.95](../TESTING.md)),
 the sync services, a firmware update a recent check found (no new request), running or finished watch
 tasks, extensions, waiting permission requests, speech to text and text to speech, at a glance; it exits 0
 with a watch connected, 1 without. Every command exits 0 done, 1 failed, 2 usage error, 3 daemon not
