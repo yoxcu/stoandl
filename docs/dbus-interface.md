@@ -776,7 +776,8 @@ link); the pair dialog offers to turn on Bluetooth Classic (`classic.discover`, 
 the daemon and reopens itself) for a Pebble Time / Time Steel / Round, and after a timeout says what to
 check and offers Retry. *Re-pair* sits on a disconnected or endlessly connecting watch's row and in Watch
 details. Chips on the Watch tab show the global mute ("Muted until HH:MM", from `NotifMuteAllStatus`, with
-Resume) and forwarding off. *Sync now* runs `SyncWeather`/`SyncCalendar`/`SyncHealth` for the services that
+Resume), forwarding off, and the apps muted on their own (from `NotifList`: "NeoChat muted until HH:MM" with
+Unmute for one app, the names or a count for more). *Sync now* runs `SyncWeather`/`SyncCalendar`/`SyncHealth` for the services that
 are on and have a source; *Check for updates* is separate (`CheckFirmwareForce`). Pull to refresh re-reads
 a page without a firmware check.
 

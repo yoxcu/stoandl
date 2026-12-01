@@ -719,7 +719,8 @@ what's still pending. Test plan: [TESTING.md](../TESTING.md).
 ### libpebble3 on current upstream
 
 The libpebble3 fork sits on upstream `coredevices/libpebble3` `de47e36f` (fork branch
-`stoandl-bump-de47e36f`, merged 2026-11-26 onto `ec2156cc`, which had been in daily use since 2026-10-20).
+`stoandl` since 2026-11-30; merged 2026-11-26 on `stoandl-bump-de47e36f` onto `ec2156cc`, which had been in daily
+use since 2026-10-20 and is tagged `stoandl-ec2156cc`).
 The database moves from schema 49 to 54 on the first start, one way, so take a `stoandl backup` before
 upgrading ([TESTING.md 5.77a](../TESTING.md)). Upstream dropped its JVM support and hid most of its API; the
 fork keeps the JVM target, and the daemon now builds libpebble3 through one host object instead of

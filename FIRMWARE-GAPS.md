@@ -227,7 +227,7 @@ These are commonMain, self-contained, and a safer interim than the 517-commit bu
 | --- | --- | --- | --- |
 | `e6b5138e` (`433fef18` plus the ar_SA pack; 518 commits past `e4180ffc`) | 2026-09-29 | merged once, rebuilt as a linear history on `stoandl-bump`; old tip tagged `stoandl-e4180ffc` | [TESTING §5.33](TESTING.md), signed off by daily use; tip tagged `stoandl-bump-e6b5138e` |
 | `ec2156cc` (plugins, app permissions) | 2026-10-15 | rebased; promoted to `stoandl` on 2026-10-20 | [TESTING §5.44](TESTING.md), daily use; tip `a17e32d5` (tag it `stoandl-ec2156cc` when the next bump is promoted) |
-| `de47e36f` (362 commits) | 2026-11-26 | merged as `dd37ec6a` on `stoandl-bump-de47e36f`, plus the port's fork commit; a merge, so `stoandl` fast-forwards to it | [TESTING §5.77](TESTING.md) |
+| `de47e36f` (362 commits) | 2026-11-26 | merged as `dd37ec6a` on `stoandl-bump-de47e36f`, plus the port's fork commit; a merge, so `stoandl` fast-forwarded to it (2026-11-30, with the feature run; the old tip is tagged `stoandl-ec2156cc`) | [TESTING §5.77](TESTING.md) |
 
 The runbook for `433fef18` (its file-by-file conflict table, the silent breaks, the daemon drift) is this
 section in `git show d71897b:FIRMWARE-GAPS.md`.
