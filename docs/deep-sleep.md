@@ -193,6 +193,13 @@ takes, besides the settings above:
   a UART RX wake interrupt in the device tree, `hci_qca` keeping links across suspend (opt-in module
   parameter `hci_uart.qca_keep_links_on_suspend`) and reporting IBS wake indications as wakeup events;
 - powerdevil: treat a Bluetooth wake as a dark ("Network") wake, so the display stays off;
+- BlueZ: `WakeAllowed` on the watch, which bluez allows for a bonded LE device only with the op6 build's
+  op6-0003 patch. While suspended the controller scans only for devices flagged for remote wakeup, so without it
+  a watch that drops out of range reconnects only during the phone's longer wakes (it took 10 min on
+  2026-12-05). stoandl sets it on every fresh BLE connect when `qca_keep_links_on_suspend` is on
+  (`power/WakeOnWatch.kt`; a refusal is one WARN per run) and leaves it alone in Mode A, where a flagged watch
+  advertising right after the suspend's disconnect would wake the phone every time — **implemented, to be
+  tested** ([TESTING.md §5.96](../TESTING.md));
 - no Bluetooth settings page or other discovery session left open with the screen off.
 
 ### Switching between Mode A and Mode B

@@ -3056,3 +3056,20 @@ on its own. Off-device: `WristMuteTest` (the router's write, the end, the title 
 | 5.95b | Muted apps in `status` | after 5.95a, plus `stoandl notif mute <other> weekdays` | `stoandl status` prints `Muted apps: <app> until HH:MM · <other> on weekdays (stoandl notif unmute <app>)` under the Notifications line. After `notif unmute` of both (and with no app `always`), the line is gone. |
 | 5.95c | A long app name | an app with a name over ~55 bytes, its wrist action menu | The title is cut in the app name and still ends in ` 1h`. |
 | 5.95d | GUI: muted apps on the Watch tab | after 5.95a, open the GUI's Watch tab; then Unmute on the chip; then mute two apps | A chip **"<app> muted until HH:MM [Unmute]"** next to the other notification chips; Unmute removes it and toasts "Unmuted <app>". Two muted apps read "<a> and <b> muted" (no Unmute); a tap opens the Alerts tab. An app muted from the CLI shows within 20 s (the watch tick) or at once when the window comes back to the front. |
+
+## 5.96 The watch wakes the phone to reconnect (Mode B)  ⚠️ UNVERIFIED (needs the OnePlus 6 in Mode B and a BLE watch)
+
+On 2026-12-05 the watch came back in range at about 08:20 but reconnected at 08:30, 10 s after the power key:
+in Mode B the suspended controller scans only for devices flagged for remote wakeup, and the watch had
+`WakeAllowed=false`, so it was looked for only during the phone's 1.5 s Wi-Fi wakes. stoandl now sets the flag on
+each fresh BLE connect when `hci_uart.qca_keep_links_on_suspend` is on (`power/WakeOnWatch.kt`,
+[deep-sleep.md](docs/deep-sleep.md#host-prerequisites-mode-b)); it needs a BlueZ that allows `WakeAllowed` for
+bonded LE devices (op6 bluez 5.88-r100). Off-device: `WakeOnWatchTest`.
+
+| # | Test | Steps | Expected |
+|---|------|-------|----------|
+| 5.96a | Flag set on connect | `busctl --system set-property org.bluez <dev> org.bluez.Device1 WakeAllowed b false`; restart stoandl (or let the watch reconnect) | Log `Watch <dev> may now wake the phone (BlueZ WakeAllowed)`; `busctl --system get-property org.bluez <dev> org.bluez.Device1 WakeAllowed` is `b true`. A second reconnect logs nothing new. |
+| 5.96b | Reconnect while the phone sleeps | screen off, carry the watch out of range until `link dropped, reason: Timeout`, leave the phone alone, come back after a few minutes | `connected and services resolved` within seconds of returning, with the phone still dark (journal: a wake from `serial0-0`, not the power key or Wi-Fi); no battery cost visible against a night without it (`stoandl watch battery`, phone `upower`). |
+| 5.96c | A re-pair keeps it | `stoandl watch repair <name>` and pair again | 5.96a's log line once the new pairing connects; the flag is `b true`. |
+| 5.96d | Mode A leaves it alone | boot with `qca_keep_links_on_suspend=0` (or on a laptop) | No `WakeAllowed` line; with `STOANDL_LOG=DEBUG` one `Not letting the watch wake the phone: the kernel drops Bluetooth links at suspend` line at start; the flag keeps whatever value it had. |
+| 5.96e | Stock BlueZ refuses | Mode B with a BlueZ without op6-0003 | One WARN `Can't let the watch wake the phone: BlueZ refused WakeAllowed …` per run; the connection itself is unaffected. |

@@ -36,6 +36,7 @@ import de.yoxcu.stoandl.power.QuietTimeLink
 import de.yoxcu.stoandl.power.ScreenState
 import de.yoxcu.stoandl.power.SessionLock
 import de.yoxcu.stoandl.power.SleepGuard
+import de.yoxcu.stoandl.power.WakeOnWatch
 import de.yoxcu.stoandl.power.delayUntilWallClock
 import de.yoxcu.stoandl.power.delayWallClock
 import de.yoxcu.stoandl.util.ConfFile
@@ -831,6 +832,7 @@ class PebbleIntegration(
         startWatchPrefsSync()
         startConfigReload()
         startDatalogPolicy()
+        startWakeOnWatch()
         applyDnd()
         // User extensions (companion apps): host-side child processes that drive watch notifications
         // (and reply/actions / watchapp AppMessages) over stdio JSON-RPC. They push through the same
@@ -1820,6 +1822,26 @@ class PebbleIntegration(
             .distinctUntilChanged()
             .onEach { connected -> if (connected) action() }
             .launchIn(scope)
+
+    /** Flags each BLE watch for remote wakeup as it connects, on a kernel that keeps links across suspend;
+     *  see [WakeOnWatch]. Every fresh connect, so a re-pair's new BlueZ device object gets it too. */
+    private fun startWakeOnWatch() {
+        val wake = WakeOnWatch.forThisKernel() ?: return
+        var linked = emptySet<String>()
+        libPebble.watches
+            .map { devices ->
+                devices.filterIsInstance<ConnectedPebbleDevice>()
+                    .mapNotNull { (it.identifier as? PebbleBleIdentifier)?.let { id -> bluezObjectPath(id.asString) } }
+                    .toSet()
+            }
+            .distinctUntilChanged()
+            .onEach { now ->
+                val fresh = now - linked
+                linked = now
+                fresh.forEach { path -> withContext(Dispatchers.IO) { wake.ensure(path) } }
+            }
+            .launchIn(scope)
+    }
 
     /** Resume signal for the wall-clock schedulers (weather, calendar, firmware check); see [SleepGuard]. */
     private fun wakeups(): Flow<Unit> = sleepGuard?.resumed ?: NoWakeups
