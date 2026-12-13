@@ -3043,18 +3043,16 @@ a declined action never reaches `invokePlugin`; one unanswered past 20 s "may st
 | 5.94h | GUI form | GUI → Apps & Faces → Extensions → assistant → Settings | The five new rows (*Answer from your watch's data*, *Let Claude run watch actions*, *Timers and reminders*, *Reply to the notification on screen*, *Notes folder*) with their descriptions and help; changing one restarts the extension, and the next question carries the tools to match. |
 | 5.94i | A slow Do it on a sleeping phone | Deep sleep on (op6), screen off, watch actions on as in 5.94e; "pause the music", then wait about 40 s before Do it | The phone stays awake until the answer: `systemd-inhibit --list` shows the assistant's block the whole time (renewed past 60 s), the music pauses and the answer card comes; after it the block is gone. |
 
-## 5.95 Wrist mute for an hour, muted apps in `status`  ⚠️ UNVERIFIED (needs a watch)
+## 5.95 Wrist mute for an hour  ⚠️ UNVERIFIED (needs a watch)
 
-A stray press on the wrist's "Mute *app*" action (right above Dismiss) muted NeoChat for good on 2026-11-30, and
-`stoandl status` still said "Notifications: forwarded". The wrist action now mutes for `WRIST_MUTE` (1 h,
-`pebble/WatchNotifier.kt`) through the same write as `notif mute <app> 1h`, and `status` lists every app muted
-on its own. Off-device: `WristMuteTest` (the router's write, the end, the title cut) and `MutedAppsTest`.
+A stray press on the wrist's "Mute *app*" action (right above Dismiss) muted NeoChat for good on 2026-11-30.
+The wrist action now mutes for `WRIST_MUTE` (1 h, `pebble/WatchNotifier.kt`) through the same write as
+`notif mute <app> 1h`. Off-device: `WristMuteTest` (the router's write, the end, the title cut).
 
 | # | Test | Steps | Expected |
 |---|------|-------|----------|
 | 5.95a | Wrist mute is temporary | trigger a notification (`stoandl notif test`, or a chat app); open its action menu on the watch | The entry reads **"Mute *app* 1h"**. Selecting it shows "Muted for 1h". `stoandl notif list` shows `muted-until …` an hour ahead; log `Muted '<app>' for 1h from watch action`. That app's notifications are dropped (`Muted notification from <app> (always)`) until the hour is over, then arrive again with no unmute. |
-| 5.95b | Muted apps in `status` | after 5.95a, plus `stoandl notif mute <other> weekdays` | `stoandl status` prints `Muted apps: <app> until HH:MM · <other> on weekdays (stoandl notif unmute <app>)` under the Notifications line. After `notif unmute` of both (and with no app `always`), the line is gone. |
-| 5.95c | A long app name | an app with a name over ~55 bytes, its wrist action menu | The title is cut in the app name and still ends in ` 1h`. |
+| 5.95b | A long app name | an app with a name over ~55 bytes, its wrist action menu | The title is cut in the app name and still ends in ` 1h`. |
 
 ## 5.96 The watch wakes the phone to reconnect (Mode B)  ⚠️ UNVERIFIED (needs the OnePlus 6 in Mode B and a BLE watch)
 

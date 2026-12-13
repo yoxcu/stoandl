@@ -217,7 +217,7 @@ whatever `notification.per_app` says, and allow filters still get through. `stoa
 **Muting from the wrist.** Every forwarded notification carries a **"Mute *app*" action** in its
 on-watch action menu (the same mechanism the official Android app uses), titled "Mute *app* 1h". Selecting
 it mutes that app host-side **for one hour**: it sits right above Dismiss, so a stray press never mutes for
-good (`stoandl notif mute <app>` does). It shows up in `stoandl notif list` and `stoandl status` until it
+good (`stoandl notif mute <app>` does). It shows up in `stoandl notif list` until it
 ends, and `stoandl notif unmute <app>` ends it early.
 This needs no config and no BlobDB sync. (Note: there is no per-app *settings menu* on current
 Core/PebbleOS firmware — Settings → Notifications is global only — so muting is per-notification, via the

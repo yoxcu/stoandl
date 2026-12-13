@@ -1621,7 +1621,6 @@ voice. The text is never logged and the system stays awake while it speaks. Setu
 ### CLI: `stoandl status`, exit codes, faster start
 
 `stoandl status` shows the daemon, the watch (state, transport, battery), forwarding and the global mute,
-the apps muted on their own (`Muted apps: NeoChat until 12:01 · …`, _to be tested_, [TESTING.md §5.95](../TESTING.md)),
 the sync services, a firmware update a recent check found (no new request), running or finished watch
 tasks, extensions, waiting permission requests, speech to text and text to speech, at a glance; it exits 0
 with a watch connected, 1 without. Every command exits 0 done, 1 failed, 2 usage error, 3 daemon not
