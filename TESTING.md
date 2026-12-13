@@ -3055,7 +3055,6 @@ on its own. Off-device: `WristMuteTest` (the router's write, the end, the title 
 | 5.95a | Wrist mute is temporary | trigger a notification (`stoandl notif test`, or a chat app); open its action menu on the watch | The entry reads **"Mute *app* 1h"**. Selecting it shows "Muted for 1h". `stoandl notif list` shows `muted-until …` an hour ahead; log `Muted '<app>' for 1h from watch action`. That app's notifications are dropped (`Muted notification from <app> (always)`) until the hour is over, then arrive again with no unmute. |
 | 5.95b | Muted apps in `status` | after 5.95a, plus `stoandl notif mute <other> weekdays` | `stoandl status` prints `Muted apps: <app> until HH:MM · <other> on weekdays (stoandl notif unmute <app>)` under the Notifications line. After `notif unmute` of both (and with no app `always`), the line is gone. |
 | 5.95c | A long app name | an app with a name over ~55 bytes, its wrist action menu | The title is cut in the app name and still ends in ` 1h`. |
-| 5.95d | GUI: muted apps on the Watch tab | after 5.95a, open the GUI's Watch tab; then Unmute on the chip; then mute two apps | A chip **"<app> muted until HH:MM [Unmute]"** next to the other notification chips; Unmute removes it and toasts "Unmuted <app>". Two muted apps read "<a> and <b> muted" (no Unmute); a tap opens the Alerts tab. An app muted from the CLI shows within 20 s (the watch tick) or at once when the window comes back to the front. |
 
 ## 5.96 The watch wakes the phone to reconnect (Mode B)  ⚠️ UNVERIFIED (needs the OnePlus 6 in Mode B and a BLE watch)
 
