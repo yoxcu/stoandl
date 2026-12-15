@@ -779,11 +779,13 @@ first start, one way again, so take a `stoandl backup` first ([TESTING 5.97a](..
   updates ([TESTING 5.98e](../TESTING.md)).
 - **Backlight preset on 4.48:** from PebbleOS 4.48 a preset picked in stoandl applies its brightness, timeout,
   sensor, motion and tap settings on the watch (before, it was only stored). A `watch.*` pin of one of those is
-  skipped while the preset isn't Advanced, rather than turn it back into Advanced on every connect; the motion and
-  tap rows wait for Advanced like the others ([TESTING 5.98c](../TESTING.md)).
+  skipped while the preset (pinned, else the one the watch shows) isn't Advanced, rather than turn it back into
+  Advanced on every connect; the motion and tap rows wait for Advanced like the others. A watch whose backlight keys
+  no longer match its preset shows Advanced, on the wrist and in stoandl, and the pins apply ([TESTING 5.98c](../TESTING.md)).
 - **Watch settings per board:** rows a watch's board has no use for are left out and never sent: Legacy App
-  Display and the touch rows outside the Time 2 and Round 2, Dynamic Backlight on the Pebble 2 Duo, the accent
-  colour on a black-and-white watch ([TESTING 5.98d](../TESTING.md)).
+  Display and the touch rows outside the Time 2 and Round 2, the Timeline Quick View fit for unsupported faces
+  outside the Time 2, Dynamic Backlight on the Pebble 2 Duo, the accent colour on a black-and-white watch. The
+  built-in Watch Settings plugin leaves them out and refuses them too ([TESTING 5.98d](../TESTING.md)).
 - Upstream's Chat (the watch's Send Text app) isn't offered yet: no Chat app in the locker.
 
 ### Notification cards on PebbleOS 4.48 and older firmware

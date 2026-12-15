@@ -733,10 +733,26 @@ in place of the weekday and weekend hours, which the watch moves into the first 
 settings aren't listed and `settings set` refuses them (the watch would undo the change), and a `watch.` pin of
 one is skipped with a warning; older firmware and the Time Steel keep them.
 
+Backlight presets: from PebbleOS 4.48 a `lightPreset` other than Advanced sets `lightAmbientSensorEnabled`,
+`lightDynamicMode`, `lightIntensity`, `lightTimeoutMs`, `lightMotion` and `lightTouch`, and turns the backlight on.
+A pin of one of these keys, or `lightEnabled = false`, is skipped with a warning while the preset isn't Advanced:
+the pinned `lightPreset`, else the one the watch shows. The watch shows Advanced once those keys no longer match
+its preset (a watch carrying its own brightness from 4.47 does), and then the pins apply. To pin them on a watch
+showing another preset, pin `watch.lightPreset = Advanced` too. `stoandl settings` lists the preset the watch
+shows. Before 4.48 a preset is only stored and every pin applies.
+
+Settings a watch's board has no use for aren't listed for it, `settings set` refuses them and their pins are
+skipped: Legacy App Display and the touch settings exist only on the Pebble Time 2 and Round 2, the Timeline Quick
+View fit for unsupported faces only on the Time 2, Dynamic Backlight not on the Pebble 2 Duo, and the accent colour
+not on a black-and-white display.
+
 Values are parsed per the setting's type: booleans (`true`/`false`), numbers (validated against the
 setting's range), enums (by name — `stoandl settings` shows the choices), quick-launch (an app name/UUID, or
 `off`), colors (hex `RRGGBB` or a preset name), schedules (`HH:MM-HH:MM`) and Quiet Time schedules (above). **Configured settings are authoritative**: stoandl
-re-applies them on every connect, so a `watch.*` value wins over a change made on the watch. Settings you
+re-applies them on every connect, so a `watch.*` value wins over a change made on the watch. The exceptions are
+the pins skipped above: keys too new for the watch's firmware, the legacy Quiet Time keys on 4.42, the keys a
+4.48 backlight preset sets, the keys a board has no use for, and the values stoandl sets itself (the
+night-backlight times while weather sets them, Dark Mode while it follows the desktop). Settings you
 don't list are left untouched. `*` in `stoandl settings` marks debug/advanced settings (e.g. the ambient-light
 threshold) — they work the same, they're just hidden in the official app.
 

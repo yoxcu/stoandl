@@ -3,6 +3,8 @@ package de.yoxcu.stoandl.pebble
 import io.rebble.libpebblecommon.SystemAppIDs
 import io.rebble.libpebblecommon.connection.LibPebble
 import io.rebble.libpebblecommon.database.dao.WatchPreference
+import io.rebble.libpebblecommon.database.entity.BacklightDynamicMode
+import io.rebble.libpebblecommon.database.entity.BacklightIntensityLevel
 import io.rebble.libpebblecommon.database.entity.BacklightPresetMode
 import io.rebble.libpebblecommon.database.entity.BoolWatchPref
 import io.rebble.libpebblecommon.database.entity.ColorWatchPref
@@ -705,16 +707,57 @@ class WatchPrefsControlTest {
     }
 
     @Test
-    fun `without a preset pin the watch's own preset decides`() {
-        firmware = fw("v4.48.3")
+    fun `without a preset pin the preset the watch shows decides`() {
+        connect(WatchType.EMERY, "v4.48.3")
         listed = listOf(WatchPreference(EnumWatchPref.BacklightPreset, BacklightPresetMode.Standard))
         control.applyConfigured(mapOf("lightMotion" to "false", "clock24h" to "true"))
-        assertEquals(listOf("clock24h"), written.map { it.pref.id })
+        assertEquals(listOf("clock24h"), written.map { it.pref.id }, "a watch on its defaults shows Standard")
 
         written.clear()
         listed = listOf(WatchPreference(EnumWatchPref.BacklightPreset, BacklightPresetMode.Advanced))
         control.applyConfigured(mapOf("lightMotion" to "false"))
         assertEquals(listOf("lightMotion"), written.map { it.pref.id })
+    }
+
+    @Test
+    fun `a watch whose keys left its stored preset shows Advanced, and the bundled pins apply`() {
+        // Carried over from 4.47: the stored preset is still Standard, the brightness is not Standard's.
+        connect(WatchType.EMERY, "v4.48.3")
+        listed = listOf(
+            WatchPreference(EnumWatchPref.BacklightPreset, BacklightPresetMode.Standard),
+            WatchPreference(EnumWatchPref.BacklightIntensity, BacklightIntensityLevel.Blinding),
+        )
+        control.applyConfigured(mapOf("lightIntensity" to "Blinding", "lightEnabled" to "false"))
+        assertEquals(listOf("lightIntensity", "lightEnabled"), written.map { it.pref.id })
+        assertEquals("Advanced", control.list().first { it.startsWith("lightPreset\t") }.split('\t')[2])
+    }
+
+    @Test
+    fun `the preset the watch shows follows the firmware's table`() {
+        fun shown(type: WatchType?, vararg values: WatchPreference<*>) = WatchPrefsControl.shownPreset(
+            { pref -> values.firstOrNull { it.pref == pref }?.value }, type,
+        )
+        val standard = WatchPreference(EnumWatchPref.BacklightPreset, BacklightPresetMode.Standard)
+        assertEquals(BacklightPresetMode.Standard, shown(WatchType.EMERY))
+        assertEquals(BacklightPresetMode.Standard, shown(WatchType.EMERY, standard))
+        // Standard's brightness is the board's: 25 % (Medium) on the Round 2, 50 % (High) elsewhere.
+        val medium = WatchPreference(EnumWatchPref.BacklightIntensity, BacklightIntensityLevel.Medium)
+        assertEquals(BacklightPresetMode.Standard, shown(WatchType.GABBRO, standard, medium))
+        assertEquals(BacklightPresetMode.Advanced, shown(WatchType.EMERY, standard, medium))
+        // A backlight turned off is Advanced under any preset.
+        assertEquals(BacklightPresetMode.Advanced, shown(WatchType.EMERY, standard, WatchPreference(BoolWatchPref.Backlight, false)))
+        // Max Brightness with its own settings; the Pebble 2 Duo has no Dynamic Backlight to compare.
+        val max = listOf(
+            WatchPreference(EnumWatchPref.BacklightPreset, BacklightPresetMode.MaxBrightness),
+            WatchPreference(EnumWatchPref.BacklightIntensity, BacklightIntensityLevel.Blinding),
+            WatchPreference(NumberWatchPref.BacklightTimeoutMs, 5000L),
+        ).toTypedArray()
+        assertEquals(BacklightPresetMode.Advanced, shown(WatchType.EMERY, *max), "its Dynamic Backlight is still Standard")
+        assertEquals(BacklightPresetMode.MaxBrightness, shown(WatchType.FLINT, *max))
+        assertEquals(
+            BacklightPresetMode.MaxBrightness,
+            shown(WatchType.EMERY, *max, WatchPreference(EnumWatchPref.DynamicBacklightMode, BacklightDynamicMode.Off)),
+        )
     }
 
     @Test
@@ -743,14 +786,20 @@ class WatchPrefsControlTest {
         WatchPreference(EnumWatchPref.BacklightTouch, null),
         WatchPreference(BoolWatchPref.QuietTimeTouchBacklight, null),
         WatchPreference(ColorWatchPref.ThemeHighlightColor, null),
+        WatchPreference(EnumWatchPref.TimelineQuickViewUnsupportedFaces, null),
         WatchPreference(BoolWatchPref.Clock24h, null),
     )
 
     @Test
-    fun `a Pebble 2 Duo lists no app scaling, touch or accent rows`() {
+    fun `a Pebble 2 Duo lists no app scaling, touch, accent or watchface-fit rows`() {
         listed = boardGated
         connect(WatchType.FLINT, "v4.48.0")
         assertEquals(listOf("clock24h"), control.list().map { it.substringBefore('\t') })
+
+        // The Round 2 scales apps but has no Timeline Quick View fit (TIMELINE_PEEK_WATCHFACE_FIT_SUPPORTED).
+        connect(WatchType.GABBRO, "v4.48.0")
+        assertEquals(boardGated.size - 1, control.list().size)
+        assertTrue(control.list().none { it.startsWith("timelineQuickViewWatchfaceFit\t") })
 
         connect(WatchType.EMERY, "v4.48.0")
         assertEquals(boardGated.size, control.list().size)
@@ -764,6 +813,7 @@ class WatchPrefsControlTest {
         connect(WatchType.FLINT, "v4.48.0")
         assertEquals("error:Not setting touchEnabled: a flint watch has no such setting", control.setOne("touchEnabled", "off"))
         assertTrue(control.setOne("themeHighlightColor", "Cyan").startsWith("error:"))
+        assertTrue(control.setOne("timelineQuickViewWatchfaceFit", "Shift Up").startsWith("error:"))
         control.applyConfigured(mapOf("legacyAppRenderMode" to "Centered", "lightDynamicMode" to "Off", "clock24h" to "true"))
         assertEquals(listOf("clock24h"), written.map { it.pref.id })
 

@@ -6,7 +6,10 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import io.rebble.libpebblecommon.SystemAppIDs
 import io.rebble.libpebblecommon.connection.LibPebble
 import io.rebble.libpebblecommon.database.dao.WatchPreference
+import io.rebble.libpebblecommon.database.entity.BacklightDynamicMode
+import io.rebble.libpebblecommon.database.entity.BacklightIntensityLevel
 import io.rebble.libpebblecommon.database.entity.BacklightPresetMode
+import io.rebble.libpebblecommon.database.entity.BacklightTouchWakeMode
 import io.rebble.libpebblecommon.database.entity.BoolWatchPref
 import io.rebble.libpebblecommon.database.entity.ColorWatchPref
 import io.rebble.libpebblecommon.database.entity.EnumWatchPref
@@ -74,8 +77,13 @@ private val log = KotlinLogging.logger {}
  *
  * One rule of stoandl's own, for pins only: from PebbleOS 4.48 a backlight preset other than Advanced sets the
  * backlight keys it bundles ([PRESET_BUNDLE]) on the watch, so [applyConfigured] leaves pins of those keys alone
- * while the preset (pinned, else the watch's) isn't Advanced; applied after the preset they would only turn it
- * back into Advanced.
+ * while the preset isn't Advanced: the pinned one, which the watch applies again whenever its pin is sent, else the
+ * one the watch shows ([shownPreset]). Applied after a pinned preset they would only turn it back into Advanced;
+ * without one they would quietly turn the preset the watch shows into Advanced. A watch whose keys have already
+ * left its preset shows Advanced, and the pins apply.
+ *
+ * The preset the watch shows is also what [list] reports as `lightPreset`'s value, so the rows it gates (Advanced
+ * only) unlock as they do on the watch.
  */
 class WatchPrefsControl(
     private val libPebble: LibPebble,
@@ -220,9 +228,11 @@ class WatchPrefsControl(
      * its board ([lastKnownWatchType]) has no use for ([notOnBoard]): a Pebble 2 Duo has no touch rows.
      */
     fun list(): List<String> {
-        val current = loadPrefs()?.let(::readByLastKnownWatch) ?: return emptyList()
+        val loaded = loadPrefs() ?: return emptyList()
+        val current = readByLastKnownWatch(loaded)
         val firmware = lastKnownFirmware()
         val owned = hostOwned(current)
+        val preset = shownPreset(valuesOf(loaded), lastKnownWatchType())
         return current.sortedWith(compareBy(WatchPrefText.displayOrder) { it.pref }).map { wp ->
             val pref = wp.pref
             val gatedBy = WatchPrefText.requiredPref(pref)?.let { WatchPref.from(it) }
@@ -231,7 +241,7 @@ class WatchPrefsControl(
             listOf(
                 pref.id,
                 typeName(pref),
-                format(pref, wp.valueOrDefault()),
+                format(pref, if (pref == EnumWatchPref.BacklightPreset) preset else wp.valueOrDefault()),
                 format(pref, pref.defaultValue),
                 allowed(pref),
                 listOfNotNull(
@@ -262,12 +272,17 @@ class WatchPrefsControl(
         }
     }
 
-    /** The backlight preset in charge for [prefs]' pins: the pinned one, else the watch's; null when neither is
-     *  known (then the bundled pins apply, as on older firmware). */
+    /** The backlight preset in charge for [prefs]' pins: the pinned one, else the one the connected watch shows
+     *  ([shownPreset]); null when neither is known (then the bundled pins apply, as on older firmware). */
     private fun presetOf(prefs: Map<String, String>): WatchPrefEnum? {
         val pref = EnumWatchPref.BacklightPreset
         prefs[pref.id]?.let { raw -> runCatching { parseEnum(pref, raw) }.getOrNull()?.let { return it } }
-        return currentValue(pref) as? WatchPrefEnum
+        return shownPreset(valuesOf(loadPrefs() ?: return null), connectedWatchType())
+    }
+
+    /** [prefs]' values by pref, null for one the watch has never set (it then has the firmware's default). */
+    private fun valuesOf(prefs: List<WatchPreference<*>>): (WatchPref<*>) -> Any? = { pref ->
+        prefs.firstOrNull { it.pref == pref }?.value
     }
 
     private fun loadPrefs(): List<WatchPreference<*>>? =
@@ -339,11 +354,55 @@ class WatchPrefsControl(
          *  picked from a phone is only stored. */
         val PRESET_APPLIES_FROM = WatchPrefMinFirmware(4, 48)
 
+        /**
+         * The settings [preset] (not Advanced) gives the keys it bundles on a [type] board, as the firmware's
+         * `s_backlight_preset_settings` (unchanged since 4.41): Standard's brightness is the board's
+         * CONFIG_BACKLIGHT_STANDARD_INTENSITY (25 on the Round 2's getafix, else 50), which is also every key's
+         * default on a watch that has never set it.
+         */
+        private fun presetSettings(preset: BacklightPresetMode, type: WatchType?): Map<WatchPref<*>, Any> = mapOf(
+            BoolWatchPref.AmbientLightSensor to true,
+            EnumWatchPref.DynamicBacklightMode to when (preset) {
+                BacklightPresetMode.MaxBrightness -> BacklightDynamicMode.Off
+                BacklightPresetMode.BatterySaver -> BacklightDynamicMode.Dim
+                else -> BacklightDynamicMode.Standard
+            },
+            EnumWatchPref.BacklightIntensity to when (preset) {
+                BacklightPresetMode.MaxBrightness -> BacklightIntensityLevel.Blinding
+                BacklightPresetMode.BatterySaver -> BacklightIntensityLevel.Medium
+                else -> if (type == WatchType.GABBRO) BacklightIntensityLevel.Medium else BacklightIntensityLevel.High
+            },
+            NumberWatchPref.BacklightTimeoutMs to if (preset == BacklightPresetMode.MaxBrightness) 5000L else 3000L,
+            BoolWatchPref.BacklightMotion to true,
+            EnumWatchPref.BacklightTouch to BacklightTouchWakeMode.DoubleTap,
+        )
+
         /** The backlight keys a preset other than Advanced sets (`backlight_set_preset`); it also turns the
          *  backlight on, so a pin of `lightEnabled = false` belongs to it too. */
-        val PRESET_BUNDLE = setOf(
-            "lightAmbientSensorEnabled", "lightDynamicMode", "lightIntensity", "lightTimeoutMs", "lightMotion", "lightTouch",
-        )
+        val PRESET_BUNDLE: Set<String> = presetSettings(BacklightPresetMode.Standard, null).keys.mapTo(mutableSetOf()) { it.id }
+
+        /**
+         * The backlight preset a watch with these [values] shows (`backlight_get_preset`): its stored `lightPreset`
+         * while the backlight is on and the keys the preset bundles still hold its settings, else Advanced.
+         * [values] gives a pref's value, null where the watch has never set it (it then has the Standard
+         * preset's); a key the [type] board doesn't read is left out, as the firmware leaves out Dynamic
+         * Backlight where it has none.
+         */
+        fun shownPreset(values: (WatchPref<*>) -> Any?, type: WatchType?): BacklightPresetMode {
+            val stored = when (val value = values(EnumWatchPref.BacklightPreset)) {
+                null -> BacklightPresetMode.Standard
+                is BacklightPresetMode -> value
+                else -> BacklightPresetMode.Advanced // a code past the known ones, which the firmware clamps
+            }
+            if (stored == BacklightPresetMode.Advanced || values(BoolWatchPref.Backlight) == false) {
+                return BacklightPresetMode.Advanced
+            }
+            val defaults = presetSettings(BacklightPresetMode.Standard, type)
+            val drifted = presetSettings(stored, type).any { (pref, setting) ->
+                (type == null || pref.isReadOn(type)) && (values(pref) ?: defaults.getValue(pref)) != setting
+            }
+            return if (drifted) BacklightPresetMode.Advanced else stored
+        }
 
         /**
          * Why the pin `[id] = [raw]` is left to the backlight preset on [firmware], or null when it applies: from
