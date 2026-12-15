@@ -57,7 +57,7 @@ log ([docs/pebbleos-changelog-review.md](docs/pebbleos-changelog-review.md) § R
 | 4 | Firmware "latest" = max semver | A backport release can hide newer fw, and a PRF watch would flash the backport | small | no | Done; TBT 5.11f, 5.11g |
 | 5 | Small correctness fixes: notification timeout ≥15 s, all-day at UTC midnight, session distance ×100, sleep-card cherry-picks, `textStyle` docs | Each is a wrong result in a shipped feature | trivial each | no | Done (sleep card and timeout floor with the bump); TBT 5.219d, 5.56a, 5.30b, 5.33k |
 | 6 | libpebble3 bump to `433fef18` (§3) | Unlocks notification images, album art, weather v4, new prefs, QEMU testing, firmware resume/CRC | 4–6 d + 1–2 d HW | — | Done on fork branch `stoandl-bump` (`e6b5138e`); hardware pass TESTING §5.33, then promote |
-| 7 | Host features independent of the bump (§5) | `pebbleos-translations` packs (4.38 removed built-in languages), Quick Launch actions, MPRIS seek | small each | no | Open, except the 4.38 languages note (§1.6) |
+| 7 | Host features independent of the bump (§5) | `pebbleos-translations` packs (4.38 removed built-in languages), Quick Launch actions, MPRIS seek | small each | no | Done; TBT 5.77y, 5.103 (packs), 5.5q–r (Quick Launch), 5.43c–d (seek) |
 | 8 | Features on top of the bump (§4) | New prefs → weather v4 → album art → notification images, by value for effort | 0.5–3 d each | yes | Open, except the schedule pref (§4.1) and downgrades (§4.5) |
 
 ---
@@ -205,7 +205,8 @@ the DLS writer and the source tree: session tag 87, byte-array type, system UUID
   - **Done with the bump.** `e6b5138e` has neither pref (nor `langEnglish`, now the `language` enum). Both GUIs
     dropped their special cases (stoandl-gui `9f2d2d6`).
 - **Built-in languages removed (fw ≥4.38.0).** Add a line to the `firmware update` flow and docs: users of
-  built-in de/fr/it/es/pt/nl/ca/pl need a pack afterwards. The real fix is §5.1.
+  built-in de/fr/it/es/pt/nl/ca/pl need a pack afterwards. The real fix is §5.1, now done (published packs
+  behind `language.download`).
   - **Done, to be tested (TESTING 5.11h).** When an update crosses 4.38.0 (4.37.0 on asterix),
     `firmware check`/`update` print the note and the watch and desktop update notifications add a sentence;
     `docs/configuration.md` has it under Firmware updates and Language packs. The GUIs don't show it (as of
@@ -304,7 +305,7 @@ a `Flow`. Rather than re-publicise upstream declarations on every bump, stoandl 
   daemon's `spo2` profile rows on top.
 - **No longer refreshed by a bump.** The language-pack catalog. Upstream deleted the in-tree list (`7cf80230`),
   and the daemon's `src/main/resources/language-packs.json` is a frozen copy whose `_origin` key names the
-  commit. Fetching upstream's server manifest instead would be new egress, so it would need an opt-in key.
+  commit. The published manifest is read on top of it, only behind the `language.download` opt-in (§5.1).
 
 Verified offline for `de47e36f`:
 - fork jvmTest: 119 classes, 666 tests;
@@ -529,6 +530,11 @@ not 4.36 (`a0f41c0eb`). The notes below are the original plan.
   can drop the subscriptions to the connectivity and battery characteristics, so notifications or the battery
   level can stop until the next reconnect. The online update never offers it (it takes the newest release);
   only a manual `firmware sideload` of that `.pbz` lands on it.
+- **Avoid sideloading v4.48.0 or v4.48.1 over ≤ 4.47.x.** They report the watch unfaithful once (PebbleOS
+  `2addfe1ae`, fixed in v4.48.2 by `e89d4912d`), which wipes and re-sends every BlobDB. **Avoid 4.48.0–4.48.2**
+  altogether: a PPoGATT service registered just as the link comes up isn't looked for again (fixed in v4.48.3,
+  `22900ba56`); stoandl recovers through `NegotiationFailed` and a reconnect (~20 s). The online update takes the
+  newest release. Hardware rows: TESTING §5.105.
 - **Optional anywhere: digest check.** The GitHub API returns `digest: sha256:…` per asset; verify downloads
   with it. This needs no bump.
 - **eng-dash (`dash.repebble.com/api/ota/latest`).** An optional opt-in source that gives release notes and
@@ -560,22 +566,29 @@ ones a user sees); the others still need stoandl work.
 
 ### 5.1 `pebbleos-translations` language packs
 
-- **Why.** fw 4.38.0 removed every built-in non-English language. Translations now live in
-  `coredevices/pebbleos-translations`: 13 universal `.pbl` packs (ca, da, de, en_IL, en_SA, en_TW, es, fr, it,
-  nl, pl, pt, zh_CN) plus a `manifest.json` (schemaVersion 1; per locale: `version`, `url`, `sha256`, `size`,
-  `translatedStrings`, …). Upstream libpebble3 does not use it.
-- **Sketch.**
-  - Add a second catalog source behind the existing `language.download` opt-in.
-  - Fetch `github.com/coredevices/pebbleos-translations/releases/latest/download/manifest.json`; avoid the
-    rate-limited API.
-  - Cache it under XDG cache, and fall back to the bundled Rebble catalog offline.
-  - Prefer these packs for Core boards on fw ≥4.37.
-  - Verify sha256, then use the existing installer.
-  - Update detection must know the source: Rebble `de_DE` is v34, while these packs are v2.
-- **Unverified:** compatibility with classic or pre-4.37 firmware, so gate it by version until tested.
-  `language sideload <file>.pbl` already works today.
-- **Carry-forwards.** `uk_UA` isn't published there yet. Arabic UI is still only kaluaim's `ar_SA`: `en_SA` is
-  English UI with Arabic glyphs.
+**Done, to be tested (TESTING 5.77y; review 7's additions 5.103).** fw 4.38.0 removed every built-in non-English
+language; translations now live in `coredevices/pebbleos-translations`, one universal `.pbl` per locale plus a
+`manifest.json` (schemaVersion 1; per locale `version`, `url`, `sha256`, `size`, `translatedStrings`, …). The
+official app (upstream libpebble3's `pebble/` module) reads that manifest since `7cf80230`.
+
+- **Fetch.** `PublishedLanguagePacks.kt` asks for
+  `github.com/coredevices/pebbleos-translations/releases/latest/download/manifest.json` (not the rate-limited
+  API) only while `language.download` is on. It is cached under `~/.cache/stoandl` for 12 h, revalidated with the
+  `ETag`, and kept across a restart; a failed fetch keeps the last good manifest and backs off. Each entry is
+  checked as upstream checks it, and a malformed one is left out. A download is checked against the entry's size
+  and SHA-256 before libpebble3 installs it.
+- **Merge.** `LanguageControl.catalog()` merges the published packs over the frozen `language-packs.json`
+  (`LanguagePackCatalog.withPublished`, `forWatch`) by locale, not by version (Rebble's `de_DE` is v34, its
+  published successor v2): on a Core watch the published pack wins; on a classic watch the frozen pack wins and
+  a published one only adds a locale the frozen copy lacks (older firmware may use strings the current packs
+  dropped).
+- **What is published.** Read the list from the manifest at runtime (`stoandl language list`): stoandl keeps no
+  frozen list of it. Release `packs-49463004340-1` (2026-12-15) has 21 packs, among them `uk_UA` (v10).
+- **Added with review 7.** The manifest's `legacyLanguages` checksums are frozen into
+  `language-packs.json`, so every catalog pack is checked on download; `language.auto_update` moves a watch's
+  pack to a newer published version (upstream `6a274a85`, reimplemented); English font packs (`en_TW`, `en_SA`,
+  `en_IL`) are added without switching the watch's language.
+- **Carry-forward.** Arabic UI is still only kaluaim's `ar_SA`: `en_SA` is English UI with Arabic glyphs.
 
 ### 5.2 Quick Launch actions
 

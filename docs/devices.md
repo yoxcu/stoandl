@@ -17,6 +17,10 @@ The Classic transport is experimental (hardware-verified on a Time Steel) and on
 
 **BLE-native watches (Pebble 2 / Time 2) connect over BLE. Classic-era watches (Time / Time Steel) connect over Bluetooth Classic — over BLE they're only best-effort (see below).**
 
+**PebbleOS 4.48 on a Time 2:** update from 4.47.x straight to 4.48.3. 4.48.0 and 4.48.1 wipe and re-send every
+BlobDB once after the update, and 4.48.0–4.48.2 can miss the phone's PPoGATT service as the link comes up
+(recovered by a reconnect); the online update takes the newest release ([FIRMWARE-GAPS.md §4.5](../FIRMWARE-GAPS.md)).
+
 ## Why older watches are flaky over BLE
 
 The PPoGATT data channel needs the **watch** to discover the phone's GATT service and subscribe

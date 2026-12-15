@@ -911,11 +911,11 @@ The Time 2 measures blood oxygen in the background while you are still, and from
 Health keeps the on/off switch and the interval in one 3-byte `spo2Preferences` record, synced like the heart
 rate one. stoandl reads and writes it: `stoandl health profile set spo2 on|off` and `spo2_interval
 10min|30min|1h|off` (no 5 minutes: the firmware measures SpO2 every 10 minutes at most), and a change on the
-wrist shows up in `stoandl health profile`. The record also holds the watch's *during activities* toggle,
-which stoandl hands back unchanged. Below 4.42 the firmware has another layout, so libpebble3 holds the record
+wrist shows up in `stoandl health profile`. The record also holds the *during activities* byte (a wrist
+toggle on 4.42–4.44, unused from 4.45), which stoandl hands back unchanged. Below 4.42 the firmware has another layout, so libpebble3 holds the record
 back until the watch runs 4.42; `health profile` and the GUI say why the rows don't apply (`needs a Time 2`,
 `needs PebbleOS 4.42`), and a set is still stored. The readings themselves come in every minute record (v14)
-on PebbleOS 4.38.0–4.38.1 and from 4.39.0 (4.38.2 went back to v13, without them) and were dropped; libpebble3 now stores them (database version 55, the fork's own;
+on PebbleOS 4.38.0–4.38.1 and from 4.39.0 (4.38.2 went back to v13, without them) and were dropped; libpebble3 now stores them (database version 58 since the 1117046d merge, the fork's own;
 earlier minutes keep 0). They reach `samples/<date>.ndjson` (`spo2`, `spo2_q`), `daily.ndjson` (`spo2_avg`,
 `spo2_min`), `GetHealthSeries("spo2")`, and the GUI: a *Blood oxygen* card on the Health tab (a day's readings
 as dots with the average and lowest, daily average bars for a week or month) and on the Health profile page.
@@ -1005,7 +1005,8 @@ new is contacted) ([TESTING §5.82](../TESTING.md)):
   unit as it connects (the Time Steel and the Time 2 taking turns). The Weather plugin labels by the same rule.
 - **The full forecast:** a Time 2 or Round 2 (the v4 weather record, PebbleOS 4.39+) gets the 7-day list, today's
   and tomorrow's hourly curve, UV, wind (sent in mph; the watch shows its own unit), feels-like, humidity,
-  precipitation and the place's UTC offset; firmware that reads hourly precipitation gets that too. Older
+  precipitation and the place's UTC offset; firmware that reads hourly precipitation (PebbleOS 4.48) gets that
+  too, to be tested ([TESTING §5.82l](../TESTING.md)). Older
   watches keep the v3 record. The Weather plugin's `hourly_*` and `daily_*` series are filled from it.
 - **Night backlight follows the sun** (`weather.backlight_sun_times`, on by default, as upstream): each refresh
   sets the Time 2's *Change Backlight Color at Night* times to the main place's sunrise and sunset (PebbleOS
