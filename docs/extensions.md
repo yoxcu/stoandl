@@ -211,17 +211,25 @@ daemon decodes and stores it once and the watch pulls it, sized for its screen, 
 that just connected (re-sent on every connect), so an extension can use its own fallback otherwise (the
 Matrix extension's Preview watchapp).
 
-`subtitle` (optional) is the large bold line under the title, and it is always kept. The app name
-follows `notification.app_name` (or the app's own override, `stoandl notif style <app> --app-name`): by
-default a small line under the title, in the subtitle slot only when the extension sends no subtitle,
-and never when it would repeat the title or the subtitle.
+`subtitle` (optional) is the large bold line under the title. It is kept, except on a Pebble Time 2 with
+PebbleOS 4.48 or later when it equals `sender`: that watch shows the sender in the banner, and with the
+subtitle sent too it would put the title (the person) in the banner and the subtitle as the card's title. The
+app name follows `notification.app_name` (or the app's own override, `stoandl notif style <app> --app-name`):
+by default a small line under the title, in the subtitle slot only when the extension sends no subtitle,
+and never when it would repeat the title or the subtitle. On that Time 2 a message (one with a `sender`, or
+a messaging or email `iconCode` such as `NotificationElement` or `GenericEmail`) never gets it in the subtitle
+slot, as the watch would make it the card's title: it takes the small line instead. So a chat extension sends
+a messaging icon, as the Matrix extension sends `NotificationElement`, and its direct messages are laid out
+as messages too.
 
 `sender` (optional) is what the watch's notification history groups by (PebbleOS 4.39+; older firmware
 ignores it), typically the conversation: a group chat's name, so its members' messages share one group
 labelled with it. Without it the title groups, so a direct chat groups under the person. The watch groups
 only while its Group by Sender setting (watch pref `notifGroupingRange`) is not Never, its default: set it
-on the watch under Settings → Notifications, or with `stoandl settings` on PebbleOS 4.48 or later. It isn't drawn on
-the card, and it is cut to 64 bytes. The Matrix extension sends a group room's name and nothing for a DM.
+on the watch under Settings → Notifications, or with `stoandl settings` on PebbleOS 4.48 or later. Up to
+PebbleOS 4.47 it isn't drawn on the card; a Pebble Time 2 from 4.48 draws it as a message's banner title, with
+the title as the card's title under it. It is cut to 64 bytes. The Matrix extension sends a group room's name
+and nothing for a DM.
 
 `reply.cannedReplies` may be empty: the host then uses `notification.canned_replies`. The list is cut
 after the last whole item that fits the firmware's 512 bytes. `reply.label` (optional, default `Reply`)

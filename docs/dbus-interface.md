@@ -369,7 +369,8 @@ same, as on the watch.
 
 `NotifList` record: `name \t muteLabel \t color \t icon \t vibe \t lastNotifiedEpochSeconds \t appNamePlacement
 \t images` (`muteLabel` ∈ `never`/`always`/`weekdays`/`weekends` or `muted-until <instant>`; an unset style
-field is empty; `appNamePlacement` is the app's own placement `small`/`subtitle`/`header`/`off`, empty = it follows
+field is empty, and so is an `icon` stored before `NotifSetStyle` refused icons without a small version, as the
+watch shows the app's own icon for it; `appNamePlacement` is the app's own placement `small`/`subtitle`/`header`/`off`, empty = it follows
 `notification.app_name`; `images` is `off` when the app's pictures are off (`NotifSetImages`), empty = it
 follows `notification.images`). The 7th and 8th columns were appended, so a client that reads fewer
 positionally is unaffected.

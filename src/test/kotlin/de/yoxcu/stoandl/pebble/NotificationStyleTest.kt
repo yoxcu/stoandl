@@ -55,6 +55,10 @@ class NotificationStyleTest {
         // A stored style or an extension's iconCode naming one falls back to the app's own icon.
         assertEquals(TimelineIcon.GenericEmail, perAppIcon("ThumbsUp", "Evolution"))
         assertEquals(TimelineIcon.NotificationGeneric, perAppIcon("NotificationGeneric", "Evolution"))
+        // `notif list` reports what the watch shows: nothing for such a stored icon, as for none.
+        assertEquals("", listedIcon("ThumbsUp"))
+        assertEquals("", listedIcon(null))
+        assertEquals("NotificationGeneric", listedIcon("NotificationGeneric"))
         assertEquals("NotificationGeneric", normalizeIcon("notificationgeneric"))
         assertEquals(13, TimelineIcon.entries.count { !it.hasTinyVariant })
         assertTrue(ICON_CHOICES.all { (_, icon) -> icon.hasTinyVariant })

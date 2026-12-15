@@ -196,7 +196,7 @@ stoandl notif unmute Slack             # deliver again
 stoandl notif mute-all 1h               # mute every app for a while (30m / 1h / 2d / today); per-app mutes untouched
 stoandl notif unmute-all               # end it now
 stoandl notif style Element --color Red --icon NotificationElement --vibe double   # per-app styling
-stoandl notif style NeoChat --app-name off   # where this app's name goes (small / subtitle / off / default)
+stoandl notif style NeoChat --app-name off   # where this app's name goes (small / subtitle / header / off / default)
 stoandl notif images Spectacle off     # no pictures from this app (on / default follow notification.images)
 stoandl notif styles                   # list every available colour, icon, vibe preset and app-name place (offline)
 stoandl notif vibe-test double         # buzz the watch with a vibration (a name, ms,ms,… or default)

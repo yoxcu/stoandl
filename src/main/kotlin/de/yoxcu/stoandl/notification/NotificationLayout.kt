@@ -1,5 +1,10 @@
 package de.yoxcu.stoandl.notification
 
+import de.yoxcu.stoandl.pebble.WatchPrefsControl
+import io.rebble.libpebblecommon.connection.ActiveDevice
+import io.rebble.libpebblecommon.connection.ConnectedPebbleDevice
+import io.rebble.libpebblecommon.connection.KnownPebbleDevice
+import io.rebble.libpebblecommon.connection.PebbleDevice
 import io.rebble.libpebblecommon.database.entity.AttributesListBuilder
 import io.rebble.libpebblecommon.database.entity.WatchPrefMinFirmware
 import io.rebble.libpebblecommon.metadata.WatchType
@@ -54,6 +59,25 @@ private val BANNER_TITLE_FROM = WatchPrefMinFirmware(4, 48)
 internal fun hasBannerTitle(watchType: WatchType, firmware: FirmwareVersion): Boolean =
     watchType == WatchType.EMERY && BANNER_TITLE_FROM.isMetBy(firmware)
 
+/**
+ * [hasBannerTitle] for the watch a notification sent now goes to: the connected one, else a known one
+ * connecting (it holds the connect goal), else the most recently connected one, which holds the goal while the
+ * link is away (a Quiet Time link pause, `watch disconnect`, out of range, a resume) unless `watch connect`
+ * moved it. So a notification stored now and delivered by catch-up on reconnect is laid out for that watch,
+ * by the firmware and board it last reported. False before the watches are loaded ([watches] null) or with none
+ * known.
+ */
+internal fun bannerTitleFor(watches: List<PebbleDevice>?): Boolean {
+    if (watches == null) return false
+    watches.filterIsInstance<ConnectedPebbleDevice>().firstOrNull()?.watchInfo?.let { info ->
+        return hasBannerTitle(info.platform.watchType, info.runningFwVersion)
+    }
+    val known = watches.filterIsInstance<KnownPebbleDevice>()
+    val target = known.firstOrNull { it is ActiveDevice } ?: known.maxByOrNull { it.lastConnected } ?: return false
+    val firmware = WatchPrefsControl.firmwareOf(target.runningFwVersion) ?: return false
+    return hasBannerTitle(target.watchType.watchType, firmware)
+}
+
 /** The tiny icons PebbleOS takes for a messaging app (`prv_is_messaging_icon`, `notification_layout.c` at v4.48.3).
  *  Its `NOTIFICATION_AIRMAIL` email icon has no [TimelineIcon], so stoandl never sends it. */
 internal val MESSAGING_ICONS: Set<TimelineIcon> = setOf(
@@ -88,7 +112,8 @@ internal fun isMessagingOrEmail(icon: TimelineIcon, sender: String?): Boolean =
  * Subtitle comes with it, and would otherwise show the person in the banner and the chat as the card's title (a
  * Matrix group message). And for a [messagingOrEmail] item the `subtitle` placement falls back to the small line,
  * as the firmware would make an app name in the Subtitle the card's title. The callers decide this when they
- * send: a record later re-synced to another watch keeps the layout chosen for the watch it was sent to.
+ * send, for the watch the record goes to ([bannerTitleFor]: the connected one, else the one that reconnects): a
+ * record later re-synced to another watch keeps the layout chosen for that one.
  */
 fun watchFields(
     appName: String,

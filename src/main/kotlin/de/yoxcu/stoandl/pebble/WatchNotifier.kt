@@ -348,9 +348,9 @@ class WatchNotifier internal constructor(
     // meanwhile is marked SILENT, which the watch's Respect Phone Do Not Disturb (or libpebble3, for a watch
     // without watch prefs, under notification.respect_dnd) acts on. Read per notification, false if unreadable.
     private val hostSilenced: suspend () -> Boolean = { false },
-    // Whether the connected watch draws a banner title (a Pebble Time 2 on PebbleOS 4.48+,
-    // [de.yoxcu.stoandl.notification.hasBannerTitle]), which [watchFields] lays the text out for. Read per
-    // notification; false with no watch connected.
+    // Whether the watch the notification goes to draws a banner title (a Pebble Time 2 on PebbleOS 4.48+,
+    // [de.yoxcu.stoandl.notification.bannerTitleFor]: the connected one, else the one catch-up delivers it to),
+    // which [watchFields] lays the text out for. Read per notification; false with no watch known.
     private val bannerTitle: () -> Boolean = { false },
 ) {
     private val log = KotlinLogging.logger {}
@@ -472,7 +472,7 @@ class WatchNotifier internal constructor(
         val appIcon = perAppIcon(req.iconCode ?: styled?.iconCode, req.appName)
         // Styled Latin (𝐛𝐨𝐥𝐝) as plain letters for firmware that draws boxes for it, before any byte cap.
         val senderText = req.sender?.trim()?.takeIf { it.isNotEmpty() }?.let(::foldStyledLatin)
-        // Decided for the watch connected now: a record re-synced to another watch later keeps this layout.
+        // Decided for the watch it goes to now: a record re-synced to another watch later keeps this layout.
         val fields = watchFields(
             appName = foldStyledLatin(req.appName),
             title = foldStyledLatin(req.title),

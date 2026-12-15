@@ -3,6 +3,7 @@ package de.yoxcu.stoandl.notification
 import de.yoxcu.stoandl.pebble.CustomVibes
 import de.yoxcu.stoandl.pebble.STYLE_RESET_WORDS
 import de.yoxcu.stoandl.pebble.iconWithoutTinyVariant
+import de.yoxcu.stoandl.pebble.listedIcon
 import de.yoxcu.stoandl.pebble.normalizeColor
 import de.yoxcu.stoandl.pebble.normalizeIcon
 import de.yoxcu.stoandl.pebble.normalizeVibe
@@ -52,7 +53,7 @@ class NotificationAppsControl internal constructor(
                 app.name,
                 muteLabel(app, now),
                 app.colorName.orEmpty(),
-                app.iconCode.orEmpty(),
+                listedIcon(app.iconCode),
                 app.vibePatternName.orEmpty(),
                 app.lastNotified.instant.epochSeconds.toString(),
                 appNames.get(app.packageName)?.token.orEmpty(),

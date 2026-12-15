@@ -5,6 +5,12 @@ import de.yoxcu.stoandl.notification.AppNamePlacement.OFF
 import de.yoxcu.stoandl.notification.AppNamePlacement.SMALL
 import de.yoxcu.stoandl.notification.AppNamePlacement.SUBTITLE
 import de.yoxcu.stoandl.pebble.WatchPrefsControl
+import de.yoxcu.stoandl.testutil.fakeConnectedWatch
+import de.yoxcu.stoandl.testutil.strictStub
+import de.yoxcu.stoandl.testutil.unexpected
+import io.rebble.libpebblecommon.connection.ConnectingKnownPebbleDevice
+import io.rebble.libpebblecommon.connection.KnownPebbleDevice
+import io.rebble.libpebblecommon.metadata.WatchHardwarePlatform
 import io.rebble.libpebblecommon.metadata.WatchType
 import io.rebble.libpebblecommon.packets.blobdb.TimelineIcon
 import kotlin.test.Test
@@ -12,6 +18,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Instant
 
 /** Which text goes into which watch attribute: the only layout control the firmware leaves the host, and
  *  a mistake there (the app name twice, a lost subtitle) only shows on the wrist. */
@@ -99,8 +106,13 @@ class NotificationLayoutTest {
         assertNull(group.subtitle)
         assertEquals("Matrix", group.small)
         assertEquals("Alice", group.title)
-        // A DM (no subtitle, sender = person) or a Signal-icon app without a sender: the small line too.
-        assertEquals(WatchFields("Bob", null, "Matrix", "hi"), watchFields("Matrix", "Bob", null, "hi", SUBTITLE, bannerTitle = true, sender = "Bob", messagingOrEmail = true))
+        // A Matrix DM as the extension sends it (no subtitle, no sender, the Element icon) or a Signal-icon app
+        // without a sender: the small line too.
+        val dm = isMessagingOrEmail(TimelineIcon.NotificationElement, null)
+        assertEquals(WatchFields("Bob", null, "Matrix", "hi"), watchFields("Matrix", "Bob", null, "hi", SUBTITLE, bannerTitle = true, messagingOrEmail = dm))
+        // With the generic icon it would be a generic app, and the firmware would make "Matrix" the card's title.
+        val generic = isMessagingOrEmail(TimelineIcon.NotificationGeneric, null)
+        assertEquals(WatchFields("Bob", "Matrix", null, "hi"), watchFields("Matrix", "Bob", null, "hi", SUBTITLE, bannerTitle = true, messagingOrEmail = generic))
         assertEquals(WatchFields("Bob", null, "Signal", "hi"), watchFields("Signal", "Bob", null, "hi", SUBTITLE, bannerTitle = true, messagingOrEmail = true))
         // A generic app keeps the subtitle placement.
         assertEquals(WatchFields("Update", "Discover", null, "ready"), watchFields("Discover", "Update", null, "ready", SUBTITLE, bannerTitle = true))
@@ -123,6 +135,43 @@ class NotificationLayoutTest {
         assertFalse(hasBannerTitle(WatchType.BASALT, fw("v4.48.3")))
         assertFalse(hasBannerTitle(WatchType.GABBRO, fw("v4.48.3")))
     }
+
+    @Test
+    fun `the watch a notification goes to decides the banner title, connected or not`() {
+        val time2On448 = known(WatchHardwarePlatform.CORE_OBELIX_PVT, "v4.48.3", lastConnected = 200)
+        val steel = known(WatchHardwarePlatform.PEBBLE_SNOWY_DVT, "v4.48.3", lastConnected = 100)
+        assertFalse(bannerTitleFor(null))
+        assertFalse(bannerTitleFor(emptyList()))
+        // The connected watch, whatever the others are.
+        assertTrue(bannerTitleFor(listOf(steel, fakeConnectedWatch(WatchHardwarePlatform.CORE_OBELIX_PVT, "v4.48.3"))))
+        assertFalse(bannerTitleFor(listOf(time2On448, fakeConnectedWatch(WatchHardwarePlatform.CORE_OBELIX_PVT, "v4.47.3"))))
+        // None connected (a Quiet Time link pause): the one catch-up delivers to, the latest connected, by the
+        // firmware it last ran.
+        assertTrue(bannerTitleFor(listOf(steel, time2On448)))
+        assertFalse(bannerTitleFor(listOf(steel, known(WatchHardwarePlatform.CORE_OBELIX_PVT, "v4.47.3", lastConnected = 200))))
+        // A watch connecting holds the goal, even when another connected later.
+        val connecting = strictStub<ConnectingKnownPebbleDevice> { method, _ ->
+            when (method) {
+                "getRunningFwVersion" -> "v4.4.3"
+                "getWatchType" -> WatchHardwarePlatform.PEBBLE_SNOWY_DVT
+                "getLastConnected" -> Instant.fromEpochSeconds(50)
+                else -> unexpected("ConnectingKnownPebbleDevice", method)
+            }
+        }
+        assertFalse(bannerTitleFor(listOf(time2On448, connecting)))
+        // A firmware tag that doesn't parse decides nothing.
+        assertFalse(bannerTitleFor(listOf(known(WatchHardwarePlatform.CORE_OBELIX_PVT, "", lastConnected = 1))))
+    }
+
+    private fun known(platform: WatchHardwarePlatform, firmware: String, lastConnected: Long): KnownPebbleDevice =
+        strictStub { method, _ ->
+            when (method) {
+                "getRunningFwVersion" -> firmware
+                "getWatchType" -> platform
+                "getLastConnected" -> Instant.fromEpochSeconds(lastConnected)
+                else -> unexpected("KnownPebbleDevice", method)
+            }
+        }
 
     @Test
     fun `messaging and email items are told by a sender or the firmware's icon sets`() {

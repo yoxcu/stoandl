@@ -801,11 +801,15 @@ _Implemented — to be tested ([TESTING.md §5.100](../TESTING.md)):_
 - **Messages on the Time 2 with 4.48:** the firmware now picks the banner itself (the Sender for a message).
   A Matrix group message came out reversed, the person in the banner and the room as the card's title, because
   the extension also sends the room as the subtitle; on that watch stoandl leaves out a subtitle equal to the
-  Sender, and `subtitle` puts a messaging or email app's name on the small line instead of the subtitle. Other
-  watches get the old layout. The choice is made when a notification is sent, for the watch connected then.
+  Sender, and `subtitle` puts a messaging or email app's name on the small line instead of the subtitle. The
+  Matrix extension now sends the Element icon, a messaging one, so its DMs (which name no Sender) are laid out as
+  messages too. Other watches get the old layout. The choice is made when a notification is sent, for the watch
+  connected then, or with none connected for the one it reconnects to (the latest connected), so a message
+  delivered by catch-up after a Quiet Time pause is laid out for that watch.
 - **Icons:** the 13 timeline icons the watch has no small version of (ThumbsUp, the reward and arrow icons, …)
   are no longer offered or taken as a notification's icon: `notif style --icon ThumbsUp` is refused, `notif
-  styles` lists only the others, and an extension's `iconCode` naming one falls back to the app's icon.
+  styles` lists only the others, an extension's `iconCode` naming one falls back to the app's icon, and `notif
+  list` shows no icon for an app that stored one earlier, as the watch shows the app's own.
 - **Action results:** a wrist action named like *Mark as read*, *Delete*, *Archive* or *Like* (by its key, else
   its English label) shows *Marked as read*, *Deleted*, *Archived* or *Liked* with the firmware's icon for it,
   as the official app does; any other shows *Done* with a check mark (it showed the "sent" icon).

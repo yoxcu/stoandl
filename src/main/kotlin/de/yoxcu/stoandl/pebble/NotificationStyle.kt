@@ -53,6 +53,10 @@ internal fun normalizeVibe(spec: String, custom: CustomVibes = emptyMap()): Stri
 internal fun normalizeIcon(code: String): String? = timelineIconOf(code)?.name
 internal fun normalizeColor(name: String): String? = TimelineColor.findByName(name.trim())?.name
 
+/** The icon `NotifList` reports for a stored [iconCode]: the one a notification shows, so empty (the app's own
+ *  icon, [perAppIcon]) for an icon without a small version, as one stored before `NotifSetStyle` refused them. */
+internal fun listedIcon(iconCode: String?): String = iconCode?.let(::normalizeIcon).orEmpty()
+
 /** The icons a picker offers (the CLI lists every [TimelineIcon] with a small version): label to icon. */
 internal val ICON_CHOICES: List<Pair<String, TimelineIcon>> = listOf(
     "Generic" to TimelineIcon.NotificationGeneric,

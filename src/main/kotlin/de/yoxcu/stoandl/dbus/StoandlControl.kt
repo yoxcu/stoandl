@@ -598,7 +598,7 @@ interface StoandlControl : DBusInterface {
     /** List the per-app notification store (apps lazy-tracked as they notify). Each entry is tab-separated:
      *  `name \t muteLabel \t color \t icon \t vibe \t lastNotifiedEpochSeconds \t appNamePlacement`
      *  (muteLabel is one of `never`/`always`/`weekdays`/`weekends` or `muted-until <instant>`; an unset
-     *  style field is empty; appNamePlacement is the app's own `small`/`subtitle`/`header`/`off`, empty when it
+     *  style field is empty, as is an icon without a small version, which shows the app's own; appNamePlacement is the app's own `small`/`subtitle`/`header`/`off`, empty when it
      *  follows `notification.app_name`), then `\t images`: `off` when the app's pictures are off ([NotifSetImages]),
      *  empty when it follows `notification.images`. Empty until an app notifies while per-app notifications are on. */
     fun NotifList(): List<String>
