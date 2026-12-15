@@ -774,7 +774,9 @@ first start, one way again, so take a `stoandl backup` first ([TESTING 5.97a](..
 - **Watch settings:** *Daily Activity Summary Time* (`activitySummaryMinute`, PebbleOS 4.48+), a time of day in
   the Health section; the notification status bar's two bigger clocks of 4.48, *Bigger & Bolder* and *Huge*
   ([TESTING 5.98](../TESTING.md)). A watch synced before is asked for all its prefs once more, which brings back
-  a summary time another phone app set.
+  a summary time another phone app set. Best effort: that resync happens on this build's first connect whatever
+  the watch runs, so it only helps a watch already on 4.48; one resynced on 4.47 isn't asked again after it
+  updates ([TESTING 5.98e](../TESTING.md)).
 - **Backlight preset on 4.48:** from PebbleOS 4.48 a preset picked in stoandl applies its brightness, timeout,
   sensor, motion and tap settings on the watch (before, it was only stored). A `watch.*` pin of one of those is
   skipped while the preset isn't Advanced, rather than turn it back into Advanced on every connect; the motion and
