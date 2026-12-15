@@ -25,10 +25,11 @@ u16 = lambda b, o: struct.unpack_from("<H", b, o)[0]
 
 # Offsets from PebbleOS analytics.def (tools/hb_layouts_from_source.py). hrm@174, backlight@138 and
 # cpu_running@198 hold in every layout since fw 4.20: 523 B/v1, 527 B/v1, 523 B/v2, then 567, 579,
-# 575 and 569 B/v3 (4.45.0 and 4.46.0 cut metrics behind @222, past every offset read here).
+# 575, 569 and 573 B/v3 (4.45.0 and 4.46.0 cut metrics behind @222 and 4.48.0 inserts one at @413, past
+# every offset read here).
 # A new layout row in HeartbeatLayout.kt adds its size here (FIRMWARE-GAPS.md §3, heartbeat layouts).
 HRM_OFF = 174
-SIZES = (523, 527, 567, 579, 575, 569)
+SIZES = (523, 527, 567, 579, 575, 569, 573)
 
 
 def store_dir():

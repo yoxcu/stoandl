@@ -7,15 +7,15 @@ private val log = KotlinLogging.logger {}
 /**
  * The `native_heartbeat_record` metric table — the single source of truth for its layout.
  *
- * PebbleOS generates the record by X-macro expansion of
- * `include/pbl/services/analytics/analytics.def`, so the wire layout is simply *the declaration
- * order of that file*. [HeartbeatLayouts.METRICS] mirrors that order once, each metric tagged with
+ * PebbleOS generates the record by X-macro expansion of `include/pbl/analytics/analytics.def`
+ * (the struct itself is in `subsys/analytics/analytics.c`), so the wire layout is simply *the
+ * declaration order of that file*. [HeartbeatLayouts.METRICS] mirrors that order once, each metric tagged with
  * the first release that emits it; every released layout is then one `(size, version, release)` row
  * in [HeartbeatLayouts.LAYOUTS], and every byte offset is **derived** by walking the metrics that
  * release has, never hardcoded per field. A firmware that adds or removes a metric is one table line
  * plus one layout row, not an offset hunt.
  *
- * Derived from `analytics.def` at every PebbleOS release tag through v4.47.3 by
+ * Derived from `analytics.def` at every PebbleOS release tag through v4.48.3 by
  * `tools/hb_layouts_from_source.py`, which prints these lines. See `docs/heartbeat-metrics.md` for
  * the full map and `docs/battery-insights.md` for how it is used.
  *
@@ -106,7 +106,7 @@ internal object HeartbeatLayouts {
     const val HEADER_SIZE = 1 + 8 + BUILD_ID_LEN
 
     /**
-     * Declaration order from `analytics.def`: every metric any release has emitted (105), each
+     * Declaration order from `analytics.def`: every metric any release has emitted (106), each
      * tagged with the release range that emits it. A layout is the subset one release emits, in
      * this order — never a second table.
      */
@@ -177,6 +177,7 @@ internal object HeartbeatLayouts {
         M("pfs_space_free_kb", U32),
         M("flash_spi_write_bytes", U32),
         M("flash_spi_erase_bytes", U32),
+        M("ram_used_ms", TIMER, since = "4.48.0"),
         M("ble_adv_short_intvl_time_ms", TIMER),
         M("ble_adv_long_intvl_time_ms", TIMER),
         M("ble_conn_itvl_min_time_ms", TIMER),
@@ -235,6 +236,8 @@ internal object HeartbeatLayouts {
      *  - `575 B / v3` (4.45.0) dropped a mid-record u32 (`sifli_ipc_not_idle_count`), and `569 B / v3`
      *    (4.46.0, unchanged through 4.47.3) a mid-record scaled metric (`task_cpu_pulse_pct`). Neither
      *    bumped the version byte, and each shifts every offset behind it (the battery block @102 stays).
+     *  - `573 B / v3` (4.48.0, unchanged through 4.48.3) inserted `ram_used_ms` @413 mid-record
+     *    without bumping the version byte, shifting every offset behind it by 4.
      *
      * Untagged development builds between releases can emit layouts that are not here; they are
      * rejected, not decoded. One of them has a released key: the builds between PebbleOS e971173e8
@@ -252,6 +255,7 @@ internal object HeartbeatLayouts {
         Layout(size = 579, version = 3, fw = "4.39.0"),
         Layout(size = 575, version = 3, fw = "4.45.0", fwChecked = true),
         Layout(size = 569, version = 3, fw = "4.46.0"),
+        Layout(size = 573, version = 3, fw = "4.48.0"),
     )
 
     private val byKey: Map<Pair<Int, Int>, Layout> = LAYOUTS.associateBy { it.size to it.version }

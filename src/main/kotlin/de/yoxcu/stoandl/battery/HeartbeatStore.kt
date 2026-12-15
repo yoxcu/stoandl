@@ -3,6 +3,7 @@ package de.yoxcu.stoandl.battery
 import de.yoxcu.stoandl.config.StoandlConfig
 import de.yoxcu.stoandl.util.toNdjson
 import io.github.oshai.kotlinlogging.KotlinLogging
+import io.rebble.libpebblecommon.metadata.WatchHardwarePlatform
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
@@ -31,7 +32,7 @@ private val log = KotlinLogging.logger {}
  * the metrics of PebbleOS `analytics.def` in declaration order. Which metrics, and so every offset,
  * depends on the firmware release: [HeartbeatLayouts] holds the table and derives the offsets for
  * each released `(size, version)`, and everything here reads fields **by name** through it. On
- * current firmware (≥ 4.46.0) the record is 569 B / version 3 with 102 metrics.
+ * current firmware (≥ 4.48.0) the record is 573 B / version 3 with 103 metrics.
  *
  * [decode] reads the battery block (state of charge, voltage, time-to-empty, charge/discharge time).
  * [decodeActivity] reads the per-subsystem on-times, CPU residency and event counters behind the
@@ -232,8 +233,9 @@ class HeartbeatStore(
      * analog loads by on-time × intensity (backlight/speaker) or raw on-time (vibration/HRM), compute by
      * CPU-active fraction × interval. BT uses the BT-stack CPU time (`bt_host+controller+hci`), not the
      * connected on-time (an idle-but-connected link draws little). A [CAT_SYSTEM] floor
-     * ([MA_SYSTEM] × the whole interval) models the always-on baseline (MCU sleep, LCD retention), so
-     * measured drain has somewhere to go other than the load that merely happens to be on the longest.
+     * ([idleFloorMa] of the watch's [board] × the whole interval) models the always-on baseline (MCU
+     * sleep, LCD retention), so measured drain has somewhere to go other than the load that merely
+     * happens to be on the longest.
      *
      * **(2) Anchor to measured drain:** each interval's own measured SoC drop (`soc_pct_drop`) is split
      * across its subsystems by their charge weight, and the results summed. So [PowerSlice.estDrainPct]
@@ -241,13 +243,14 @@ class HeartbeatStore(
      * is its share of it. A window with no measured discharge (all charging) falls back to the unanchored
      * charge model for the shares, reporting `estDrainPct = 0` (no measured magnitude to give).
      *
-     * Still an estimate, not metered energy: currents are representative constants (see [MA_SYSTEM]) and
+     * Still an estimate, not metered energy: currents are representative constants (see [MA_BACKLIGHT]) and
      * drain in intervals with no modeled activity isn't attributed. Returns slices sorted by share desc,
      * dropping zero contributors; empty when there's no data.
      */
-    fun power(serialQuery: String, sinceEpoch: Long): List<PowerSlice> {
+    fun power(serialQuery: String, sinceEpoch: Long, board: WatchHardwarePlatform? = null): List<PowerSlice> {
         val rows = activity(serialQuery, sinceEpoch)
         if (rows.isEmpty()) return emptyList()
+        val floorMa = idleFloorMa(board)
         // drain: measured SoC drop (%) apportioned by the energy model (the anchored, honest number).
         // model: raw modeled charge (mA·ms), the fallback for windows with no measured discharge.
         // Insertion order = stable legend order on ties.
@@ -261,7 +264,7 @@ class HeartbeatStore(
             // Per-subsystem modeled charge for this interval (mA × on-time ∝ energy).
             val q = LinkedHashMap<String, Double>()
             fun draw(cat: String, onMs: Double, mA: Double) { if (onMs > 0 && mA > 0) q[cat] = mA * onMs }
-            draw(CAT_SYSTEM, period, MA_SYSTEM) // always-on floor across the whole interval
+            draw(CAT_SYSTEM, period, floorMa) // always-on floor across the whole interval
             draw(CAT_DISPLAY, r.backlightMs * (r.backlightIntensityPct / 100.0), MA_BACKLIGHT)
             draw(CAT_VIBRATION, r.vibratorMs.toDouble(), MA_VIBRATION)
             draw(CAT_SPEAKER, r.speakerMs * (r.speakerVolumePct / 100.0), MA_SPEAKER)
@@ -457,14 +460,35 @@ class HeartbeatStore(
         // not metered. Only the *ratios* between them shape the pie (the absolute magnitude is fixed by
         // the measured SoC drop we anchor to), and getting them wrong only re-skews shares — it never
         // touches the lossless raw capture. Tune against a hardware `analytics native metrics_dump` or
-        // the official app's own breakdown. Set MA_SYSTEM = 0.0 to drop the always-on baseline slice.
-        private const val MA_SYSTEM = 1.0     // always-on floor: MCU sleep + Sharp-LCD retention + RTC
+        // the official app's own breakdown. The always-on floor is per board, see idleFloorMa.
         private const val MA_BACKLIGHT = 25.0 // backlight LED at full intensity (scaled by intensity %)
         private const val MA_VIBRATION = 80.0 // ERM vibration motor (short, high-draw bursts)
         private const val MA_SPEAKER = 30.0   // speaker at full volume (scaled by volume %)
         private const val MA_HRM = 2.0        // PPG optical HR front-end (pulsed LED + AFE), averaged
         private const val MA_BLE = 8.0        // BLE radio averaged over BT-stack active CPU time
         private const val MA_CPU = 12.0       // MCU running non-BT tasks, averaged over active CPU time
+
+        /** The always-on floor of a board without a measured idle current: MCU sleep + Sharp-LCD
+         *  retention + RTC. The other MA_* constants were tuned against it. */
+        private const val MA_SYSTEM = 1.0
+
+        /**
+         * The always-on floor (the [CAT_SYSTEM] slice's current) for [board], milliamps. Obelix and
+         * Asterix use the idle current PebbleOS measured on them, which from 4.48.0 it hands their nRF
+         * fuel gauge (fw 35251233b, `CONFIG_SERVICE_BATTERY_IDLE_CURRENT_UA`: Obelix 130 µA, Asterix
+         * 84 µA); every other board (Getafix, the classic watches, an unknown one) keeps [MA_SYSTEM].
+         *
+         * One step of the open calibration (TESTING §5.29L): the other MA_* are still relative to
+         * the old 1 mA floor, and the firmware's value may include the idle BLE link's overhead, which
+         * [CAT_BLUETOOTH] also models.
+         */
+        internal fun idleFloorMa(board: WatchHardwarePlatform?): Double = when (board) {
+            WatchHardwarePlatform.CORE_OBELIX_EVT, WatchHardwarePlatform.CORE_OBELIX_DVT,
+            WatchHardwarePlatform.CORE_OBELIX_PVT, WatchHardwarePlatform.CORE_OBELIX_BIGBOARD,
+            WatchHardwarePlatform.CORE_OBELIX_BIGBOARD_2 -> 0.13
+            WatchHardwarePlatform.CORE_ASTERIX -> 0.084
+            else -> MA_SYSTEM
+        }
 
         // The battery-block metrics, by their analytics.def names (offsets come from HeartbeatLayouts).
         private const val SOC = "battery_soc_pct"

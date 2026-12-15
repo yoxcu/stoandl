@@ -1359,7 +1359,7 @@ to confirm on hardware, both **without a serial cable**:
 2. **the pie now looks right.**
 
 **Helper (offline, no daemon):** `tools/hb_offset_check.py` re-reads the raw blobs stoandl already
-stored (the 523, 527, 567, 579, 575 and 569 B layouts of fw ≥ 4.20 — `hrm@174` in all of them) (`<config>/battery/heartbeat/<serial>.ndjson`, stdlib only) and prints `hrm@174` in ms and as a % of
+stored (the 523, 527, 567, 579, 575, 569 and 573 B layouts of fw ≥ 4.20 — `hrm@174` in all of them) (`<config>/battery/heartbeat/<serial>.ndjson`, stdlib only) and prints `hrm@174` in ms and as a % of
 the hour. Run it on the host where the daemon captures, or copy the `.ndjson` over and point
 `STOANDL_HB_DIR` at it. `--scan` adds a u32 neighbour dump to hunt the real offset if @174 is wrong.
 
@@ -1376,7 +1376,7 @@ installed** (`./install.sh`, or `./install.sh --remote user@host`). Which watch 
 | 5.29L-d | Pie distribution (needs new build) | `stoandl watch battery power --since 24h` | Header `Estimated battery-drain attribution (…, split over ~X% measured drain):`, then per line `<category>  <share>%  ~<abs>%  <bar>`. Categories incl. **System** (usually largest), Display, Bluetooth, CPU, Heart rate, Vibration, Speaker. Heart rate is a plausible slice — **not ~86 %** (unless 5.29L-b proved real continuous HR on the emery). |
 | 5.29L-e | Anchoring math holds | inspect the 5.29L-d output | The per-line `~<abs>%` values sum to the header's total measured drain; the `share%` values sum to ~100. GUI Battery page shows the donut + legend + a `≈ N% battery over this window` line. |
 | 5.29L-f | Pie tracks real usage | use the backlight heavily (or trigger vibrations) for an hour with the watch connected, wait for the next heartbeat, re-run `stoandl watch battery power --since 2h` | The **Display** (or **Vibration**) share rises for that window vs a quiet hour — confirms the model responds to real activity, not just HRM on-time. |
-| 5.29L-g | Baseline is tunable (calibration, not pass/fail) | if `System` dominates unrealistically, edit `MA_SYSTEM` in `HeartbeatStore.kt` (`0.0` drops the floor) and rebuild; compare against the official app's breakdown for the same window | `System` share moves with `MA_SYSTEM`; the pie approaches the official app's spread once the `MA_*` constants are tuned. |
+| 5.29L-g | Per-board floor (calibration, not pass/fail) | `stoandl watch battery power --since 24h` on the Time 2 (obelix) and on the Time Steel or a Round 2 over comparable days; compare each against the official app's breakdown for the same window | The `System` floor is the board's idle current (`HeartbeatStore.idleFloorMa`: 0.13 mA on obelix, 0.084 mA on asterix, the values PebbleOS 4.48 gives their fuel gauge; 1 mA on every other board), so on the Time 2 `System` is a much smaller share than on the Time Steel for similar use. **Record** whether the Time 2's pie now overstates the active loads: the other `MA_*` were tuned against the 1 mA floor and the firmware's idle current may include the idle link (then tune those, or the floor, in `idleFloorMa`). Don't pool obelix/asterix records across 4.47 and 4.48 (the low-load SoC is modelled from the idle current from 4.48.0). |
 
 > **Cable-free vs ground truth:** the `hrm@174` offset (and the whole layout) is firmware-source-derived,
 > not hardware-confirmed. Checks **a–c** are the cable-free discriminator and are usually decisive (a
@@ -1385,7 +1385,7 @@ installed** (`./install.sh`, or `./install.sh --remote user@host`). Which watch 
 > inconclusive. `analytics heartbeat` on that same console force-emits a heartbeat immediately (skips the
 > ~1 h wait) — it lands on the datalog stoandl already ingests.
 
-### 5.29M Full heartbeat record: the fw ≥ 4.33 layouts (567 to 569 B / v3) and every metric  ⚠️ UNVERIFIED
+### 5.29M Full heartbeat record: the fw ≥ 4.33 layouts (567 to 573 B / v3) and every metric  ⚠️ UNVERIFIED
 
 Firmware 4.33.0 through 4.38.2 sends the heartbeat as **567 B / version 3** (ten metrics appended),
 which stoandl had no layout for: the battery block still decoded through the structural fallback, but
@@ -1401,21 +1401,29 @@ version 3, so every activity field behind it moved. They have rows now (`Heartbe
 a synthetic 569 B record). On a watch on fw ≥ 4.45, re-run M-a, M-c, M-d and M-g with the new build: before it,
 the activity views were empty there again, and the history from those weeks should backfill.
 
-**Prerequisites:** a watch on fw ≥ 4.33 (the Time 2 on 4.38.x, or on ≥ 4.45 for the 575/569 B rows), connected
+And once more on fw 4.48.0 through 4.48.3 (573 B / v3): `ram_used_ms` inserted @413, behind
+`flash_spi_erase_bytes`, still version 3, so every field from `ble_adv_short_intvl_time_ms` on moved 4 B
+(`connectivity_connected_time_ms` 505 → 509). `tools/hb_layouts_from_source.py` had skipped the 4.48 tags
+(the struct moved out of `native.c`); it now finds the struct by content. Re-run M-a, M-c, M-d and M-g, and
+M-h, on the Time 2 on 4.48.3 (updated from 4.47.3 straight to 4.48.3, skipping 4.48.0–4.48.2).
+
+**Prerequisites:** a watch on fw ≥ 4.33 (the Time 2 on 4.38.x, or on ≥ 4.45 for the 575/569 B rows, on 4.48.3 for 573 B), connected
 ≥ ~1 h with `battery.heartbeat` on; the new build installed. For M-f, a watch still on an older release, or old
 records on disk.
 
 | # | Test | Command / Steps | Expected |
 |---|------|-----------------|----------|
-| 5.29M-a | Layout is recognised | `stoandl watch battery heartbeat --all` | Header `(N records, newest decoded in full)`, then **101** `name value` lines on fw 4.33–4.38 (to `touch_gated_touchdown_count`), **104** on fw 4.39–4.44, **103** on fw 4.45 and **102** on fw ≥ 4.46 (each to `touch_driver_awake_time_ms`; no `sifli_ipc_not_idle_count` from 4.45, no `task_cpu_pulse_pct` from 4.46). **Not** "Layout 567B/v3 (or 579B, 575B, 569B/v3) is not in the verified table", and no `analytics heartbeat layout … is not in the verified table` INFO line in the daemon log after the restart. |
+| 5.29M-a | Layout is recognised | `stoandl watch battery heartbeat --all` | Header `(N records, newest decoded in full)`, then **101** `name value` lines on fw 4.33–4.38 (to `touch_gated_touchdown_count`), **104** on fw 4.39–4.44, **103** on fw 4.45, **102** on fw 4.46–4.47 and **103** on fw ≥ 4.48 (each to `touch_driver_awake_time_ms`; no `sifli_ipc_not_idle_count` from 4.45, no `task_cpu_pulse_pct` from 4.46, `ram_used_ms` right after `flash_spi_erase_bytes` from 4.48). **Not** "Layout 567B/v3 (or 579B, 575B, 569B, 573B/v3) is not in the verified table", and no `analytics heartbeat layout … is not in the verified table` INFO line in the daemon log after the restart. |
 | 5.29M-b | Values are sane | inspect 5.29M-a | `fw_version` = the watch's firmware (e.g. `v4.38.2`); `battery_soc_pct` ≈ the watch's own %, `battery_voltage` 3.6–4.3; `battery_soc_pct_min` ≤ `battery_soc_pct`; `battery_temp_c` a plausible wrist temperature (~20–35) or 0; `uptime_s` grows between records; `connectivity_connected_time_ms` ≤ `connectivity_expected_time_ms` ≤ ~3 600 000. Every metric covers one hour and is zeroed after each record: `utc_offset_s` = your UTC offset in seconds only in the record covering a connect or time sync, else 0; `watchface_name`/`watchface_uuid` = the face only in an hour in which a face was (re)launched, else empty. A 0 or empty there is not a layout shift. |
 | 5.29M-c | Activity views light up | after ≥ 2 heartbeats, with a few notifications forwarded in between: `stoandl watch battery activity --since 24h` and `stoandl watch battery power --since 24h` | `activity` rows carry non-zero `notif` counts for the hours that had notifications (they used to be all 0 on this firmware); `power` prints a breakdown instead of nothing. GUI Battery page: drain bars, the "What drew power" donut and the notification bands all present. |
 | 5.29M-d | History backfills | compare `stoandl watch battery activity --since 7d` right after installing the new build | Hours captured **before** the update (while the layout was unknown) appear too — no gap at the update. |
 | 5.29M-e | HRM cross-check in one record | in 5.29M-a, read `settings_health_hrm_enabled` and `hrm_on_time_ms` | HR off (`settings_health_hrm_enabled 0`) ⇒ `hrm_on_time_ms` ≈ 0 in that same record. The cable-free HRM-offset check of §5.29L, without a second watch. |
 | 5.29M-f | Older releases still decode | with records from a pre-4.33 firmware on disk (or a watch on one): `stoandl watch battery heartbeat --all --watch <serial>` | The metric count matches that release (e.g. 92 for 527 B / v1 on 4.26–4.31, 91 for 523 B / v2 on 4.32); `battery_soc_pct` is sane — the battery block is read at that layout's own offsets. |
-| 5.29M-g | GUI Debug → Heartbeat page | GUI: Settings → Debug → Heartbeat | Header shows size 567 (fw 4.39–4.44: 579, fw 4.45: 575, fw ≥ 4.46: 569), version 3, the build-id and firmware, "known"; every metric listed, grouped by name prefix. New v3 prefixes (`unexpected`, `i2c`, `drv`) show as their own small groups. |
+| 5.29M-g | GUI Debug → Heartbeat page | GUI: Settings → Debug → Heartbeat | Header shows size 567 (fw 4.39–4.44: 579, fw 4.45: 575, fw 4.46–4.47: 569, fw ≥ 4.48: 573), version 3, the build-id and firmware, "known"; every metric listed, grouped by name prefix. New v3 prefixes (`unexpected`, `i2c`, `drv`) show as their own small groups. |
+| 5.29M-h | fw 4.48: `ram_used_ms` and the Battery page fill | the Time 2 on 4.48.3, connected ≥ 2 h after the update: `stoandl watch battery heartbeat --all`; then the GUI's Battery page over 24 h | The dump lists `ram_used_ms` (a plausible ms count, ≤ ~3 600 000) between `flash_spi_erase_bytes` and `ble_adv_short_intvl_time_ms`, and `connectivity_connected_time_ms` reads close to `connectivity_expected_time_ms` (a 4 B slip shows a ~0 or huge value there). On the Battery page the "What drew power" pie, the drain bars and the Watchfaces card fill for the 4.48 hours, with no gap at the update. |
 
-> **Sandbox note:** `compileKotlin` + `test` green (the two heartbeat test classes: 12 tests). The layouts
+> **Sandbox note:** `compileKotlin` + `test` green (the two heartbeat test classes: 12 tests; 22 with the
+> 573 B row and the per-board floor, 2026-12-15). The layouts
 > were derived from `/home/vscode/.cache/pebbleos-src` (every release tag's `analytics.def`, no
 > `(size, version)` filled differently by two releases). No watch was available, so every row above is
 > a hardware item.

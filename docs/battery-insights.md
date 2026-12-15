@@ -35,12 +35,12 @@ hands it to `HeartbeatStore`.
 
 ### Wire format
 
-`struct PACKED native_heartbeat_record` (little-endian ARM, copied raw to the DLS byte array), from
-PebbleOS `src/fw/services/analytics/native.c`: a 29 B header, then every metric of
-`include/pbl/services/analytics/analytics.def` in declaration order. Which metrics a release emits —
+`struct PBL_PACKED native_heartbeat_record` (little-endian ARM, copied raw to the DLS byte array), from
+PebbleOS `subsys/analytics/analytics.c` (before 4.48.0 `native.c`): a 29 B header, then every metric of
+`include/pbl/analytics/analytics.def` in declaration order. Which metrics a release emits —
 and so every offset — changes between releases; `HeartbeatLayout.kt` holds the metric table and
 derives the offsets for each released layout, and stoandl reads every field **by name** through it.
-On current firmware (≥ 4.46.0) the record is **569 B / version 3 with 102 metrics**:
+On current firmware (≥ 4.48.0) the record is **573 B / version 3 with 103 metrics**:
 
 ```
 header (29 B):  version:u8 @0 (=3) | timestamp:u64 @1 | build_id:u8[20] @9
@@ -49,14 +49,15 @@ battery block:  soc_pct:u32 @102 (÷ scale:u16 @106 = 100  → percent)
                 voltage:u32 @114 (÷ scale @118 = 1000  → volts)
                 voltage_delta:i32 @120 (÷ scale @124 = 1000)
                 tte_s:u32 @126 | charge_time_ms:u32 @130 | discharge_duration_ms:u32 @134
-total sizeof = 569 B  (== one uploadAnalyticsHeartbeat payload)
+total sizeof = 573 B  (== one uploadAnalyticsHeartbeat payload)
 ```
 
-The battery block is 7 of the 102 metrics. The richer views below read a further subset on demand
+The battery block is 7 of the 103 metrics. The richer views below read a further subset on demand
 (`HeartbeatStore.decodeActivity`, re-read from the stored raw blob so it **backfills across existing
 history**). Offsets on fw 4.20 through 4.44 (523, 527, 567 and 579 B layouts); from 4.45 (575 B) the
-per-task cpu fields sit 4 B earlier and everything after them too, and from 4.46 (569 B) everything
-after them 10 B earlier (app @240, notification_received @292, bt_connected @505):
+per-task cpu fields sit 4 B earlier and everything after them too, from 4.46 (569 B) everything
+after them 10 B earlier (app @240, notification_received @292, bt_connected @505), and from 4.48
+(573 B) everything behind `flash_spi_erase_bytes` 4 B later again (bt_connected @509):
 
 ```
 subsystem on-time (TIMER, u32 ms):  backlight @138 | vibrator @146 | speaker @154 | hrm @174
@@ -103,7 +104,8 @@ records are kept raw only:
 | 567 B | 3 | 4.33.0 (through 4.38.4) | appended ten metrics (101); nothing the views read moved from 523 B / v2 |
 | 579 B | 3 | 4.39.0 (through 4.44.4) | appended three metrics (104) without a version bump; nothing the views read moved |
 | 575 B | 3 | 4.45.0 | removed `sifli_ipc_not_idle_count` (103) without a version bump; every view field from `task_cpu_kernel_main_pct` on moves 4 B earlier |
-| **569 B** | **3** | **4.46.0** (through 4.47.3) | also removed `task_cpu_pulse_pct` (102); every view field from `accel_*` on moves a further 6 B |
+| 569 B | 3 | 4.46.0 (through 4.47.3) | also removed `task_cpu_pulse_pct` (102); every view field from `accel_*` on moves a further 6 B |
+| **573 B** | **3** | **4.48.0** (through 4.48.3) | inserted `ram_used_ms` @413 (103) without a version bump; of the view fields only `connectivity_connected_time_ms` moves: 505 → 509 |
 
 ⚠️ **523 B/v1 and 523 B/v2 are the same size with different tail layouts** — which is exactly why
 upstream bumped the version byte, and why `HeartbeatLayouts` is keyed on `(size, version)` rather than
@@ -126,7 +128,7 @@ unknown `(size, version)` at INFO.
 therefore stays strict and simply goes quiet until the layout is added — run
 `tools/hb_layouts_from_source.py` on the PebbleOS source and add the lines it prints (history
 backfills itself). This is what kept the views dark on fw 4.33.0 through 4.38.2, again on fw
-4.39.0 through 4.41.1, and on fw 4.45.0 through 4.47.3.
+4.39.0 through 4.41.1, on fw 4.45.0 through 4.47.3, and on fw 4.48.0 through 4.48.3.
 
 ## CLI
 
@@ -166,15 +168,20 @@ new capture, and they backfill from already-stored records:
   are representative constants — see the power-model note below. Heartbeat source only. `BatteryPower`.
 
   > **Power model (tunable estimate).** The record carries only on-time / CPU-residency, never energy,
-  > so `power()` weights each subsystem by a representative average current (`MA_SYSTEM`, `MA_BACKLIGHT`,
-  > `MA_VIBRATION`, `MA_SPEAKER`, `MA_HRM`, `MA_BLE`, `MA_CPU` in `HeartbeatStore`). Only the *ratios*
-  > between them shape the pie — the absolute magnitude is pinned by the measured `soc_pct_drop` — and
-  > getting them wrong only re-skews shares. The **`System` floor** (`MA_SYSTEM` × the whole interval)
-  > is load-bearing: without it the always-on idle drain (MCU sleep, LCD retention) has nowhere to go
-  > and is misattributed to whichever load has the longest on-time (usually the HRM). Set `MA_SYSTEM = 0`
-  > to drop it. Calibrate the constants against a hardware `analytics native metrics_dump` or the
-  > official app's own breakdown for the same window; note per-model differences (Basalt/Chalk/Diorite/
-  > Emery) aren't yet split out. **Caveat:** the `hrm` on-time offset (`@174`) is firmware-source-derived
+  > so `power()` weights each subsystem by a representative average current (`MA_BACKLIGHT`,
+  > `MA_VIBRATION`, `MA_SPEAKER`, `MA_HRM`, `MA_BLE`, `MA_CPU` in `HeartbeatStore`, and the board's
+  > `idleFloorMa`). Only the *ratios* between them shape the pie — the absolute magnitude is pinned by
+  > the measured `soc_pct_drop` — and getting them wrong only re-skews shares. The **`System` floor**
+  > (`idleFloorMa` × the whole interval) is load-bearing: without it the always-on idle drain (MCU
+  > sleep, LCD retention) has nowhere to go and is misattributed to whichever load has the longest
+  > on-time (usually the HRM). It is per board: the idle current PebbleOS measured and, from 4.48.0,
+  > gives its nRF fuel gauge (fw `35251233b`: 0.13 mA on the Time 2/obelix, 0.084 mA on the Pebble 2
+  > Duo/asterix), else 1 mA (`MA_SYSTEM`). `BatteryPower` passes the connected watch's board. That is
+  > one calibration step: the other `MA_*` were tuned against the 1 mA floor, and the firmware's value
+  > may include the idle link's overhead. Calibrate them against a hardware `analytics native
+  > metrics_dump` or the official app's own breakdown for the same window, on records of one firmware
+  > generation (on obelix and asterix not across 4.47/4.48, whose low-load SoC is modelled from that
+  > idle current); the per-subsystem currents aren't yet split per model (Basalt/Chalk/Diorite/Emery). **Caveat:** the `hrm` on-time offset (`@174`) is firmware-source-derived
   > and not hardware-verified — if the HRM slice still looks large after weighting, confirm `hrmMs` is
   > genuinely near-hour-scale (continuous HR) and not an offset slip via `analytics native metrics_dump`.
 - **Watchfaces (bars).** The measured drain while each watchface was on the wrist, in % per hour,

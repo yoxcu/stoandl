@@ -19,8 +19,14 @@ at <rev>` and, with `--kotlin`, the lines to add, marked UNRELEASED. Add them on
 release tag contains the change, with that tag as `since`/`fw`; the revision itself gets no row.
 `--offsets <rev>` works for it too.
 
-It reads only git objects (`git show <tag>:<path>`), so the checkout's working tree does not matter.
-Releases are the `vX.Y.Z[.W]` tags that carry an `analytics.def`. The record is
+It reads only git objects (`git show <tag>:<path>`, `git grep <tag>`), so the checkout's working tree
+does not matter. Releases are the `vX.Y.Z[.W]` tags that carry an `analytics.def`. The record struct
+(`struct … native_heartbeat_record {`) is found by content, not by path: it moved from
+`fw/services/analytics/native.c` to `subsys/analytics/native.c` and, in v4.48.0, to
+`subsys/analytics/analytics.c` (with `HEARTBEAT_RECORD_VERSION`, formerly `NATIVE_…`). A tag after the
+first one with a record that has an `analytics.def` but no struct or version define is reported as
+`UNREADABLE <tag>` on stderr and the script exits 1: the tree moved again, and a tag left out of the
+size table would leave its layout undecoded without a word. The record is
 `version:u8 | timestamp:u64 | build_id:u8[20]` (29 B) followed by the metrics in declaration order,
 packed: UNSIGNED/SIGNED/TIMER = 4 B, SCALED_* = 4 B + u16 scale, STRING(len) = len + 1.
 
@@ -52,20 +58,34 @@ def size_of(kind, strlen):
     return 6 if kind.startswith("SCALED") else strlen + 1 if kind == "STR" else 4
 
 
+def record_source(repo, tag, paths):
+    """The C file that declares the record struct at a tag, or None. Found by content, since the
+    firmware tree moves it: fw/services/analytics/native.c, then subsys/analytics/native.c, and from
+    v4.48.0 subsys/analytics/analytics.c. Unit tests (tests/) carry their own copies and are skipped."""
+    found = subprocess.run(["git", "-C", repo, "grep", "-l", "native_heartbeat_record {", tag, "--", "*.c", ":!tests"],
+                           capture_output=True, text=True).stdout.split()
+    found = [f.split(":", 1)[1] for f in found]
+    found = found or [p for p in paths if p.endswith("analytics/native.c")]  # the older path list
+    return found[0] if found else None
+
+
 def layout_at(repo, tag):
-    """(version, [(name, kind, strlen)]) at a tag, or None when it has no analytics.def."""
+    """(version, [(name, kind, strlen)], packed) at a tag, or None when it has no analytics.def.
+    version is None when the tag has an analytics.def but no record struct or version define."""
     paths = git(repo, "ls-tree", "-r", "--name-only", tag).splitlines()
     defs = [p for p in paths if p.endswith("analytics/analytics.def")]
-    natives = [p for p in paths if p.endswith("analytics/native.c")]
-    if not defs or not natives:
+    if not defs:
         return None
     metrics = []
     for m in re.finditer(r"^\s*PBL_ANALYTICS_METRIC_DEFINE_(\w+)\(([^)]*)\)", git(repo, "show", f"{tag}:{defs[0]}"), re.M):
         args = [a.strip() for a in m.group(2).split(",")]
         kind = KINDS[m.group(1)]
         metrics.append((args[0], kind, int(args[1]) if kind == "STR" else 0))
-    native = git(repo, "show", f"{tag}:{natives[0]}")
-    v = re.search(r"#define\s+NATIVE_HEARTBEAT_RECORD_VERSION\s+(\d+)", native)
+    src = record_source(repo, tag, paths)
+    if src is None:
+        return None, metrics, False
+    native = git(repo, "show", f"{tag}:{src}")
+    v = re.search(r"#define\s+(?:NATIVE_)?HEARTBEAT_RECORD_VERSION\s+(\d+)", native)
     return (int(v.group(1)) if v else None), metrics, is_packed(native)
 
 
@@ -91,9 +111,16 @@ def main():
         return (float("inf"),) if t == ref else semver(t)
     releases = []  # (tag, version, metrics, size)
     unpacked = []
+    seen_struct = False
     for t in tags:
         got = layout_at(repo, t)
+        if got and got[0] is None and seen_struct:
+            # A tag after the first one with a record has analytics.def but no struct or version: the
+            # tree moved again, and a silent skip would leave the newest layout out of the table.
+            print(f"UNREADABLE {t}: record struct not found (firmware tree moved?)", file=sys.stderr)
+            return 1
         if got and got[0] is not None:
+            seen_struct = True
             version, metrics, packed = got
             if not packed:
                 unpacked.append(t)

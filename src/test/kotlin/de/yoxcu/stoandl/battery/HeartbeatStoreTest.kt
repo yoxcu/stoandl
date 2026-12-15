@@ -4,7 +4,9 @@ import de.yoxcu.stoandl.battery.HeartbeatLayoutTest.Companion.putU16
 import de.yoxcu.stoandl.battery.HeartbeatLayoutTest.Companion.putU32
 import de.yoxcu.stoandl.battery.HeartbeatLayoutTest.Companion.synthetic567
 import de.yoxcu.stoandl.battery.HeartbeatLayoutTest.Companion.synthetic569
+import de.yoxcu.stoandl.battery.HeartbeatLayoutTest.Companion.synthetic573
 import de.yoxcu.stoandl.battery.HeartbeatLayoutTest.Companion.synthetic579
+import io.rebble.libpebblecommon.metadata.WatchHardwarePlatform
 import java.io.File
 import java.nio.file.Files
 import kotlin.math.abs
@@ -79,7 +81,7 @@ class HeartbeatStoreTest {
 
     @Test
     fun fw446RecordFeedsEveryView() {
-        // 569 B / v3 (fw 4.46.0 on): two mid-record metrics gone, so the counters sit 10 B earlier.
+        // 569 B / v3 (fw 4.46.0 through 4.47.3): two mid-record metrics gone, so the counters sit 10 B earlier.
         store.record(synthetic569(overrides = hour), "T2", "v4.47.3")
 
         assertEquals(73.42, store.history("T2", 0).single().level)
@@ -95,6 +97,57 @@ class HeartbeatStoreTest {
         assertTrue(dump.known)
         assertEquals(569 to 3, dump.size to dump.version)
         assertEquals(102, dump.metrics.size)
+    }
+
+    @Test
+    fun fw448RecordFeedsEveryView() {
+        // 573 B / v3 (fw 4.48.0 on): ram_used_ms inserted @413, so the counters behind it sit 4 B later.
+        val texts = mapOf("watchface_name" to "Tic Toc", "watchface_uuid" to "{$A}")
+        store.record(synthetic573(overrides = hour, texts = texts), "T2", "v4.48.1")
+
+        assertEquals(73.42, store.history("T2", 0).single().level)
+        val a = store.activity("T2", 0).single()
+        assertEquals(1.5, a.socDropPct)
+        assertEquals(7L, a.notifCount, "notification_received_count @292, in front of the insert")
+        assertEquals(3_500_000L, a.btConnectedMs, "connectivity_connected_time_ms @509")
+        assertEquals(A, a.watchfaceUuid)
+        assertEquals("Tic Toc", a.watchfaceName)
+
+        val dump = assertNotNull(store.latestDump("T2"))
+        assertTrue(dump.known)
+        assertEquals(573 to 3, dump.size to dump.version)
+        assertEquals(103, dump.metrics.size)
+        assertEquals(8001L, dump.metrics.single { it.name == "ram_used_ms" }.raw, "ram_used_ms @413")
+    }
+
+    @Test
+    fun powerFloorFollowsTheBoard() {
+        // The System slice's current is the board's idle current: 0.13 mA on a Time 2 (obelix)
+        // against the 1 mA default, so the same hours give System a smaller share there.
+        store.record(synthetic573(overrides = hour), "T2", "v4.48.3")
+        val fallback = store.power("T2", 0)
+        val obelix = store.power("T2", 0, WatchHardwarePlatform.CORE_OBELIX_PVT)
+        fun system(s: List<PowerSlice>) = s.single { it.category == HeartbeatStore.CAT_SYSTEM }.sharePct
+        assertTrue(system(obelix) < system(fallback), "${system(obelix)} vs ${system(fallback)}")
+        for (s in listOf(fallback, obelix)) {
+            assertTrue(abs(s.sumOf { it.estDrainPct } - 1.5) < 1e-9, "slices sum to the measured drop")
+        }
+        assertEquals(0.13, HeartbeatStore.idleFloorMa(WatchHardwarePlatform.CORE_OBELIX_BIGBOARD_2))
+        assertEquals(0.084, HeartbeatStore.idleFloorMa(WatchHardwarePlatform.CORE_ASTERIX))
+        assertEquals(1.0, HeartbeatStore.idleFloorMa(WatchHardwarePlatform.CORE_GETAFIX_DVT2))
+        assertEquals(1.0, HeartbeatStore.idleFloorMa(WatchHardwarePlatform.PEBBLE_SNOWY_DVT))
+
+        // An hour with nothing but the floor: System gets the whole measured drop.
+        val idle = listOf(
+            "backlight_on_time_ms", "vibrator_on_time_ms", "speaker_on_time_ms", "hrm_on_time_ms",
+            "task_cpu_bt_host_pct", "task_cpu_bt_controller_pct", "task_cpu_bt_hci_pct", "task_cpu_app_pct",
+            "task_cpu_worker_pct", "task_cpu_kernel_main_pct", "task_cpu_kernel_background_pct",
+        ).associateWith { 0L }
+        store.record(synthetic573(overrides = hour + idle), "IDLE", "v4.48.3")
+        val only = store.power("IDLE", 0, WatchHardwarePlatform.CORE_OBELIX_PVT).single()
+        assertEquals(HeartbeatStore.CAT_SYSTEM, only.category)
+        assertEquals(1.5, only.estDrainPct, 1e-9)
+        assertEquals(100.0, only.sharePct, 1e-9)
     }
 
     @Test

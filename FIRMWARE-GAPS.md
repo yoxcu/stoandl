@@ -73,7 +73,8 @@ did not.
 `Layout(567, 3)` walks to 567 B. Instead of per-row omit sets (every new metric would have to be added to
 every older row), each metric now carries the first release that emits it (`since`, plus `until` for
 `settings_power_mode`), and each layout row names its first release. `tools/hb_layouts_from_source.py` derives
-both from every PebbleOS release tag and prints the Kotlin lines. Walking every tag also turned up two
+both from every PebbleOS release tag and prints the Kotlin lines (the newest tag must appear in its size table,
+else the tool is blind to it: §3 step 14). Walking every tag also turned up two
 older released layouts (507 and 515 B, v1, 4.10.0 and 4.13.0) that had no row. They have rows now, which only
 works because `HeartbeatStore` now reads every field by name through the layout (before 4.13 even the battery
 block sat elsewhere). The 4.9.x tags get none: their struct was never really packed (PebbleOS `fac6968e`,
@@ -87,9 +88,16 @@ battery heartbeat --all`, `HeartbeatMetrics`); `docs/heartbeat-metrics.md` lists
 `sifli_ipc_not_idle_count` (575 B / v3) and 4.46.0 `task_cpu_pulse_pct` (569 B / v3, unchanged through 4.47.3),
 both from the middle of the record and neither with a version bump, so every activity field behind them moved and
 the views went dark again. They are two `until`s and two layout rows, with landmark rows and a synthetic 569 B
-record in the tests. PebbleOS main after 4.47.3 inserts `ram_used_ms` after `flash_spi_erase_bytes` (573 B / v3,
-in no tag yet). That row waits for the first tag that has it; `hb_layouts_from_source.py --ref origin/main`
-shows it (§3 step 14).
+record in the tests.
+
+**Again on fw 4.48.0: done, to be tested (TESTING 5.29M).** 4.48.0 inserted `ram_used_ms` behind
+`flash_spi_erase_bytes` (573 B / v3 @413, unchanged through 4.48.3), again mid-record without a version bump:
+one `since`, one layout row, a landmark row and a synthetic 573 B record. The tool had not seen it ship: 4.48.0
+moved the struct from `native.c` into `subsys/analytics/analytics.c` (and renamed the version define), and the
+tool, looking for `native.c`, skipped every 4.48 tag without a word. It now finds the struct by content and stops
+with `UNREADABLE <tag>` on a tag it can't read. PebbleOS `b67b5e837` (4.48.0) and `34a3aed3b` (main) only move
+the DLS writer and the source tree: session tag 87, byte-array type, system UUID and item length are unchanged.
+`--ref origin/main` is moot for 573: main has the same layout.
 
 ### 1.2 Health minute record v14 (fw 4.38.0/4.38.1), plus overlay bugs
 
@@ -372,7 +380,10 @@ Verified offline for `de47e36f`:
     `prefs.xml`/`libpebble.settings` for the pinned values. Watch both buses with `dbus-monitor` for a few
     minutes: an idle daemon makes no periodic calls.
 14. **Heartbeat layouts.** Not libpebble3's, but due at every bump and every firmware review: run
-    `python3 tools/hb_layouts_from_source.py <PebbleOS>`, and again with `--ref origin/main`. A new release
+    `python3 tools/hb_layouts_from_source.py <PebbleOS>`, and again with `--ref origin/main`. The newest tag must
+    appear in the size table (as a row's first release, or `--offsets <tag>` printing its map), else the tool is
+    blind to it: 4.48.0 moved the struct and was skipped silently until the tool learnt to find it by content and
+    to stop with `UNREADABLE <tag>`. A new release
     layout is the `M(...)` and `Layout(...)` lines `--kotlin` prints, plus its landmark row in
     `HeartbeatLayoutTest` (`--offsets <tag>`), the docs/heartbeat-metrics.md columns and its size in
     `SIZES` of `tools/hb_offset_check.py` (when @108–@202 hold there). The tool's collision check

@@ -3669,7 +3669,10 @@ private class StoandlControlImpl(
         val (_, serial) = resolveWatch(watch)
         // Power attribution comes only from the analytics heartbeat; a GATT-only watch has no breakdown.
         if (serial == null || !hb.hasData(serial)) return "ok:"
-        val body = hb.power(serial, sinceEpoch).joinToString("\n") {
+        // The board picks the model's always-on floor (HeartbeatStore.idleFloorMa).
+        val board = libPebbleRef.get()?.watchesNow()?.filterIsInstance<ConnectedPebbleDevice>()
+            ?.firstOrNull { it.watchInfo.serial == serial }?.watchInfo?.platform
+        val body = hb.power(serial, sinceEpoch, board).joinToString("\n") {
             "${it.category}\t${String.format(Locale.ROOT, "%.3f", it.estDrainPct)}\t" +
                 String.format(Locale.ROOT, "%.1f", it.sharePct)
         }
