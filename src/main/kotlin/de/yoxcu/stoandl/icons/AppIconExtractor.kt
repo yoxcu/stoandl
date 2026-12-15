@@ -3,8 +3,10 @@ package de.yoxcu.stoandl.icons
 import de.yoxcu.stoandl.config.StoandlConfig
 import de.yoxcu.stoandl.screenshot.PngEncoder
 import io.github.oshai.kotlinlogging.KotlinLogging
+import io.rebble.libpebblecommon.database.entity.WatchPrefMinFirmware
 import io.rebble.libpebblecommon.disk.pbw.PbwApp
 import io.rebble.libpebblecommon.metadata.WatchType
+import io.rebble.libpebblecommon.services.FirmwareVersion
 import kotlinx.io.buffered
 import kotlinx.io.readByteArray
 import java.io.File
@@ -129,25 +131,14 @@ class AppIconExtractor(
     /** Open the `.pbw`, locate the menuIcon resource, extract+decode it, return PNG bytes (or null). */
     private fun extractMenuIconPng(pbwFile: File): ByteArray? {
         val app = PbwApp(kotlinx.io.files.Path(pbwFile.absolutePath))
-        val info = app.info
-
-        // Resource id = 1-based index of the media entry flagged menuIcon.
-        val media = info.resources.media
-        val idx = media.indexOfFirst { it.menuIcon.value }
-        if (idx < 0) {
+        if (menuIconResourceId(app) == null) {
             log.debug { "${pbwFile.name}: no menuIcon in appinfo media" }
             return null
-        }
-        val resourceId = idx + 1
-
-        fun resourceBytes(watchType: WatchType): ByteArray? {
-            val pbpack = app.getResourcesFor(watchType)?.buffered()?.use { it.readByteArray() } ?: return null
-            return Pbpack.resource(pbpack, resourceId)
         }
 
         // 1) A PNG menu icon — colour faces ship these; pass it through unchanged (colour-platform order).
         for (watchType in colourOrder) {
-            val res = resourceBytes(watchType) ?: continue
+            val res = menuIconResource(app, watchType) ?: continue
             if (isPng(res)) {
                 log.debug { "${pbwFile.name}: PNG menu icon from ${watchType.codename}" }
                 return res
@@ -156,12 +147,12 @@ class AppIconExtractor(
         // 2) Otherwise a GBitmap (typically a monochrome glyph): decode the crispest 1-bit variant. No
         //    upscaling — the GUI renders it at native pixels so the hard edges stay sharp.
         for (watchType in monoOrder) {
-            val res = resourceBytes(watchType) ?: continue
+            val res = menuIconResource(app, watchType) ?: continue
             val bmp = GBitmap.decode(res) ?: continue
             log.debug { "${pbwFile.name}: GBitmap menu icon from ${watchType.codename} (1-bit pref)" }
             return PngEncoder.encodeRgba(flattenOnWhite(bmp.argb), bmp.width, bmp.height)
         }
-        log.debug { "${pbwFile.name}: menuIcon resource $resourceId not found/decodable on any platform" }
+        log.debug { "${pbwFile.name}: menuIcon resource ${menuIconResourceId(app)} not found/decodable on any platform" }
         return null
     }
 
@@ -189,3 +180,39 @@ class AppIconExtractor(
         private const val CACHE_VERSION = "4"
     }
 }
+
+/** The menu icon's resource id in [app]: the 1-based index of the `appinfo.json` media entry flagged
+ *  `menuIcon`, or null when the app declares none. */
+private fun menuIconResourceId(app: PbwApp): Int? =
+    app.info.resources.media.indexOfFirst { it.menuIcon.value }.takeIf { it >= 0 }?.plus(1)
+
+/** The raw bytes of [app]'s menu icon resource in [watchType]'s `app_resources.pbpack` (a PNG or a GBitmap,
+ *  as the watch loads it), or null when the app declares no menu icon or doesn't ship that platform. */
+internal fun menuIconResource(app: PbwApp, watchType: WatchType): ByteArray? {
+    val resourceId = menuIconResourceId(app) ?: return null
+    val pbpack = app.getResourcesFor(watchType)?.buffered()?.use { it.readByteArray() } ?: return null
+    return Pbpack.resource(pbpack, resourceId)
+}
+
+/** The size in bytes of the menu icon a watch of [watchType] would load from the `.pbw` at [pbw] (its best
+ *  platform variant, as an install picks it), or null when it has none. */
+internal fun launcherIconSize(pbw: java.io.File, watchType: WatchType): Int? {
+    val app = PbwApp(kotlinx.io.files.Path(pbw.absolutePath))
+    val variant = watchType.getBestVariant(app.info.targetPlatforms) ?: return null
+    return menuIconResource(app, variant)?.size
+}
+
+/** PebbleOS 4.46.0 (`71c1aa06a`) shows the default icon for a third-party menu icon over
+ *  [LAUNCHER_ICON_MAX_BYTES]. Older firmware loads it and crashes only when it doesn't fit the selector's heap,
+ *  which the host can't tell, so it gets no note. */
+private val DEFAULT_ICON_FOR_OVERSIZED_FROM = WatchPrefMinFirmware(4, 46)
+
+/** `APP_MENU_ICON_MAX_SIZE` in PebbleOS `app_menu_data_source.c`. */
+internal const val LAUNCHER_ICON_MAX_BYTES = 8 * 1024
+
+/** The note `apps install` appends to its `ok:` when the watch will show the default icon in place of the
+ *  app's [iconBytes]-byte menu icon; empty otherwise. */
+internal fun oversizedIconNote(iconBytes: Int?, firmware: FirmwareVersion): String =
+    if (iconBytes != null && iconBytes > LAUNCHER_ICON_MAX_BYTES && DEFAULT_ICON_FOR_OVERSIZED_FROM.isMetBy(firmware))
+        " (its launcher icon is over 8 KiB: the watch shows the default icon)"
+    else ""

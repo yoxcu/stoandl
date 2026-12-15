@@ -58,13 +58,15 @@ stoandl apps                       # list watchfaces and apps in the locker
 stoandl apps launch <name|uuid>    # launch an app or watchface on the watch
 stoandl apps remove <name|uuid>    # uninstall an app or watchface from the locker
 stoandl apps install app.pbw       # install a .pbw onto the connected watch
+stoandl apps hide|show <name|uuid> # take a watchapp out of the watch's launcher, or put it back
 stoandl version                    # version of the running daemon (and this CLI)
 ```
 
 `launch` / `remove` match a watch app by UUID or by (case-insensitive) name — exact name first,
 then substring. If the name is ambiguous the command lists the candidates so you can pick the UUID.
 `apps` flags each entry as `active` (current watchface), `sideloaded`, `config` (has a settings
-page) or `system`. System apps cannot be removed.
+page), `system`, `synced` (on the watch) or `hidden` (left out of the watch's launcher). System apps cannot be
+removed. Hiding is new and to be tested (below, [TESTING §5.101](../TESTING.md)).
 
 ### Backup & restore
 
@@ -805,6 +807,24 @@ _Implemented — to be tested ([TESTING.md §5.100](../TESTING.md)):_
 
 Off-device: `NotificationLayoutTest`, `NotificationTextAttributesTest`, `NotificationStyleTest`,
 `ActionResultTest`, `TextFoldTest`; the GUI's mock smoke logs the header preview.
+
+### Hide a watchapp from the watch launcher
+
+_Implemented — to be tested ([TESTING.md §5.101](../TESTING.md)):_ as in the official app (libpebble3 `54497071`,
+the locker's launcher-visibility flag; no firmware gate), a third-party watchapp can be left out of the watch's
+launcher: `stoandl apps hide <name|uuid>` and `apps show`, or in the GUI the eye button on its row (*Show in watch
+launcher*, once the app is on the watch). It stays installed, `stoandl apps launch` and the GUI still open it,
+and a Quick Launch slot set to it earlier still works; the watch also leaves it out of the Quick Launch picker and
+Settings → Background App. System apps and watchfaces are refused (a hidden face would leave the face list), and
+an app not on the watch yet keeps the choice for when it syncs. `stoandl apps` and the GUI flag it `hidden`. The
+flag lives in the locker database, whose schema 58 came with the libpebble3 `1117046d` merge (above): rolling the
+jar back past it wipes the database ([TESTING 5.97a](../TESTING.md)).
+
+On PebbleOS 4.46 or later the watch shows its default icon for an app whose menu icon is over 8 KiB, so `stoandl
+apps install` (and the GUI's install toast) says so after a successful install ([TESTING 5.101d](../TESTING.md)).
+
+Off-device: `LockerAppsTest`, `OversizedIconNoteTest`; upstream's `LockerEntryLauncherVisibilityTest` runs in the
+fork's jvmTest; the GUI's mock smoke hides an app and shows it again.
 
 ### Watch list: case colour and shape, a firmware install's reboot
 

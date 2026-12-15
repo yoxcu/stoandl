@@ -80,6 +80,8 @@ import de.yoxcu.stoandl.firmware.firmwareCheckLoop
 import de.yoxcu.stoandl.language.LanguageControl
 import de.yoxcu.stoandl.notification.NotificationAppsControl
 import de.yoxcu.stoandl.icons.AppIconExtractor
+import de.yoxcu.stoandl.icons.launcherIconSize
+import de.yoxcu.stoandl.icons.oversizedIconNote
 import de.yoxcu.stoandl.screenshot.ScreenshotControl
 import de.yoxcu.stoandl.support.LogsControl
 import de.yoxcu.stoandl.appearance.AppearanceSync
@@ -2615,7 +2617,8 @@ class PebbleIntegration(
             .onEach { val (p, pct, d) = parse(it, "installing"); emit(StoandlControl.LanguageProgress(STOANDL_OBJECT_PATH, p, pct, d)) }
             .launchIn(scope)
 
-        // LockerChanged: poke when apps/faces are added/removed or the active watchface changes.
+        // LockerChanged: poke when apps/faces are added/removed, the active watchface changes or a watchapp is
+        // hidden from (or shown in) the watch launcher.
         // NO drop(1) here (unlike WatchesChanged): the public bus name appears at the end of init(), but the
         // locker flow is a Room query that may not have produced anything by then, so a client that
         // re-fetches the instant it sees us appear can still read an empty locker. Dropping the first
@@ -2624,8 +2627,11 @@ class PebbleIntegration(
         // on a timer, so an Apps & Faces screen that loaded empty stayed empty until the GUI restarted.
         // distinctUntilChanged() still collapses repeats, so the cost is one extra poke per daemon
         // lifetime and clients treat their own re-fetch as authoritative anyway.
-        combine(libPebble.getAllLockerUuids(), libPebble.activeWatchface) { uuids, active ->
-            "${uuids.sortedBy { it.toString() }.joinToString(",")}|${active?.properties?.id}"
+        val hiddenApps = libPebble.getLocker(AppType.Watchapp, null, 1000).map { apps ->
+            apps.filter { it is LockerWrapper.NormalApp && it.hiddenInLauncher }.map { it.properties.id.toString() }.sorted()
+        }
+        combine(libPebble.getAllLockerUuids(), libPebble.activeWatchface, hiddenApps) { uuids, active, hidden ->
+            "${uuids.sortedBy { it.toString() }.joinToString(",")}|${active?.properties?.id}|${hidden.joinToString(",")}"
         }
             .distinctUntilChanged()
             .onEach { emit(StoandlControl.LockerChanged(STOANDL_OBJECT_PATH)) }
@@ -3081,16 +3087,8 @@ private fun allApps(lp: LibPebble): List<LockerWrapper> = runBlocking {
     } ?: emptyList()
 }
 
-/** Resolve [query] to locker apps: by exact UUID, else exact (case-insensitive) title,
- *  else title substring. May return 0, 1 or many. */
-private fun resolve(lp: LibPebble, query: String): List<LockerWrapper> {
-    val all = allApps(lp)
-    val asUuid = runCatching { Uuid.parse(query) }.getOrNull()
-    if (asUuid != null) return all.filter { it.properties.id == asUuid }
-    val exact = all.filter { it.properties.title.equals(query, ignoreCase = true) }
-    if (exact.isNotEmpty()) return exact
-    return all.filter { it.properties.title.contains(query, ignoreCase = true) }
-}
+/** Resolve [query] to locker apps ([matchApps]). May return 0, 1 or many. */
+private fun resolve(lp: LibPebble, query: String): List<LockerWrapper> = matchApps(allApps(lp), query)
 
 @DBusInterfaceName("org.bluez.Adapter1")
 private interface BluezAdapter1Ctl : DBusInterface {
@@ -3557,9 +3555,18 @@ private class StoandlControlImpl(
             return "error:No such file: $path"
         }
         return watchTasks.start(WatchTasks.Kind.SIDELOAD, "Installing ${file.name}") {
-            if (lp.sideloadApp(Path(path))) "ok:Sideloaded ${file.name}"
+            if (lp.sideloadApp(Path(path))) "ok:Sideloaded ${file.name}${oversizedIconNoteFor(file)}"
             else "error:Sideload rejected (not a valid .pbw, or no watch connected)"
         }
+    }
+
+    /** [oversizedIconNote] for the `.pbw` [file] on the connected watch: its platform's menu icon against its
+     *  firmware. Empty without a watch or when the icon can't be read (the install already succeeded). */
+    private fun oversizedIconNoteFor(file: java.io.File): String {
+        val info = libPebbleRef.connectedDevice<ConnectedPebbleDevice>()?.watchInfo ?: return ""
+        val size = runCatching { launcherIconSize(file, info.platform.watchType) }
+            .onFailure { log.debug(it) { "Menu icon size of ${file.name}" } }.getOrNull()
+        return oversizedIconNote(size, info.runningFwVersion)
     }
 
     override fun TaskStatus(kind: String): String =
@@ -4119,22 +4126,7 @@ private class StoandlControlImpl(
         val active = lp.activeWatchface.value?.properties?.id
         return allApps(lp).map { w ->
             val p = w.properties
-            val flags = buildList {
-                if (p.id == active) add("active")
-                when (w) {
-                    is LockerWrapper.NormalApp -> {
-                        if (w.sideloaded) add("sideloaded")
-                        if (w.configurable) add("config")
-                        if (w.sync) add("synced")
-                    }
-                    // System apps are always on the watch — treat them as synced (they carry no sync flag).
-                    is LockerWrapper.SystemApp -> {
-                        add("system")
-                        add("synced")
-                    }
-                }
-            }.joinToString(",")
-            listOf(p.id.toString(), p.type.code, p.order.toString(), flags, p.title, p.developerName, p.version ?: "")
+            listOf(p.id.toString(), p.type.code, p.order.toString(), appFlags(w, active), p.title, p.developerName, p.version ?: "")
                 .joinToString("\t")
         }
     }
@@ -4154,13 +4146,10 @@ private class StoandlControlImpl(
 
     override fun LaunchApp(query: String): String {
         val lp = libPebbleRef.get() ?: return "notready:libPebble not ready"
-        val matches = resolve(lp, query)
-        when {
-            matches.isEmpty() -> return "notfound:No app matching '$query'"
-            matches.size > 1 -> return "ambiguous:" +
-                matches.joinToString("; ") { "${it.properties.title} (${it.properties.id})" }
+        val app = when (val pick = pickApp(allApps(lp), query)) {
+            is AppPick.Refused -> return pick.answer
+            is AppPick.One -> pick.app
         }
-        val app = matches.first()
         log.info { "LaunchApp: ${app.properties.title} (${app.properties.id})" }
         return try {
             runBlocking { lp.launchApp(app.properties.id) }
@@ -4173,13 +4162,10 @@ private class StoandlControlImpl(
 
     override fun RemoveApp(query: String): String {
         val lp = libPebbleRef.get() ?: return "notready:libPebble not ready"
-        val matches = resolve(lp, query)
-        when {
-            matches.isEmpty() -> return "notfound:No app matching '$query'"
-            matches.size > 1 -> return "ambiguous:" +
-                matches.joinToString("; ") { "${it.properties.title} (${it.properties.id})" }
+        val app = when (val pick = pickApp(allApps(lp), query)) {
+            is AppPick.Refused -> return pick.answer
+            is AppPick.One -> pick.app
         }
-        val app = matches.first()
         if (app is LockerWrapper.SystemApp) {
             return "error:Refusing to remove system app ${app.properties.title}"
         }
@@ -4206,13 +4192,10 @@ private class StoandlControlImpl(
     override fun SetAppOrder(query: String, order: Int): String {
         val lp = libPebbleRef.get() ?: return "notready:libPebble not ready"
         if (order < 0) return "error:Order must be ≥ 0"
-        val matches = resolve(lp, query)
-        when {
-            matches.isEmpty() -> return "notfound:No app matching '$query'"
-            matches.size > 1 -> return "ambiguous:" +
-                matches.joinToString("; ") { "${it.properties.title} (${it.properties.id})" }
+        val app = when (val pick = pickApp(allApps(lp), query)) {
+            is AppPick.Refused -> return pick.answer
+            is AppPick.One -> pick.app
         }
-        val app = matches.first()
         return try {
             runBlocking { lp.setAppOrder(app.properties.id, order) }
             log.info { "SetAppOrder: ${app.properties.title} → $order" }
@@ -4220,6 +4203,24 @@ private class StoandlControlImpl(
         } catch (e: Exception) {
             log.warn(e) { "SetAppOrder(${app.properties.id}, $order) failed" }
             "error:${e.message ?: "reorder failed"}"
+        }
+    }
+
+    override fun SetAppHidden(query: String, hidden: Boolean): String {
+        val lp = libPebbleRef.get() ?: return "notready:libPebble not ready"
+        val app = when (val pick = pickApp(allApps(lp), query)) {
+            is AppPick.Refused -> return pick.answer
+            is AppPick.One -> pick.app
+        }
+        val step = launcherVisibility(app, hidden)
+        if (!step.apply) return step.answer
+        return try {
+            runBlocking { lp.setAppHiddenInLauncher(app.properties.id, hidden) }
+            log.info { "SetAppHidden: ${app.properties.title} (${app.properties.id}) → hidden=$hidden" }
+            step.answer
+        } catch (e: Exception) {
+            log.warn(e) { "SetAppHidden(${app.properties.id}, $hidden) failed" }
+            "error:${e.message ?: "failed"}"
         }
     }
 

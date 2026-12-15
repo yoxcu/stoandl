@@ -60,7 +60,7 @@ poll methods — they do not replace them:
 |---|---|---|---|
 | `WatchesChanged` | *(none)* | a known watch's set / connection-state / battery / transport changed | re-call `ListWatches` |
 | `FirmwareProgress` | `sis` | firmware-flash `phase` (the `FirmwareStatus` kinds, `prf` included) + `percent` (0–100 while `inprogress`, else −1) + `detail` | drive the progress UI directly; every phase change and % tick |
-| `LockerChanged` | *(none)* | the locker (installed apps/faces) or the active watchface changed — incl. from the watch or another client | re-call `ListApps` |
+| `LockerChanged` | *(none)* | the locker (installed apps/faces), the active watchface or a watchapp's launcher visibility (`hidden`) changed — incl. from the watch or another client | re-call `ListApps` |
 | `LanguageProgress` | `sis` | language-pack install `phase` + `percent` (0–100 while `installing`, else −1) + `detail` | drive the progress UI directly; every phase change and % tick |
 | `ExtensionsChanged` | *(none)* | an extension's installed/enabled/running state changed (enable/disable/restart/install/uninstall — incl. from the CLI) | re-call `ExtList` |
 | `ExtensionStateChanged` | `ss` | per-extension runtime transition: `name` + `state` (`ready` / `exited` (restarting) / `quarantined`) — the unsolicited crash/quarantine the poke can't catch | show the live state (a `quarantined` ext otherwise polls as `running`) |
@@ -243,17 +243,19 @@ good for: [heartbeat-metrics.md](heartbeat-metrics.md).
 | `GetAppIcon` | `(s) → s` | The menu icon of the installed app/face `<uuid>`, extracted **locally** from its cached `.pbw` (no network/appstore) and written as a PNG under `<configDir>/icons/<uuid>.png` (cached after first call). A `none:` is cheap to repeat: the `pbw-cache` listing is kept until that directory's mtime changes, and a `.pbw` without a `menuIcon` isn't reopened. `ok:<abs png path>` / `none:` (no cached `.pbw`, no declared `menuIcon`, or undecodable) / `notready:` / `error:<msg>`. Fetched lazily per-row by the GUI (kept off `ListApps`). | *(GUI only)* |
 | `LaunchApp` | `(s) → s` | Launch app/face by UUID or name. `ok:`/`notfound:`/`ambiguous:`/`notready:`/`error:`. | `apps launch <name\|uuid>` |
 | `RemoveApp` | `(s) → s` | Uninstall app/face from the locker (system apps refused). | `apps remove <name\|uuid>` |
-| `SideloadApp` | `(s) → s` | Start installing a local `.pbw` (absolute daemon-side path) as the `sideload` [watch task](#watch-tasks): `ok:started` / `busy:<msg>` (one already runs) / `error:No such file: <path>`. The task ends `ok:Sideloaded <file>` or `error:<msg>` (e.g. an invalid `.pbw`). | `apps install <path.pbw>` (aliases `sideload`, `add`; waits for the task) |
+| `SideloadApp` | `(s) → s` | Start installing a local `.pbw` (absolute daemon-side path) as the `sideload` [watch task](#watch-tasks): `ok:started` / `busy:<msg>` (one already runs) / `error:No such file: <path>`. The task ends `ok:Sideloaded <file>` or `error:<msg>` (e.g. an invalid `.pbw`); on firmware 4.46 or later the `ok:` adds ` (its launcher icon is over 8 KiB: the watch shows the default icon)` when the menu icon for the watch's platform is over 8192 bytes (PebbleOS `71c1aa06a`; older firmware gets no note, it crashes only when the icon doesn't fit the selector's heap). | `apps install <path.pbw>` (aliases `sideload`, `add`; waits for the task) |
 | `OpenConfig` | `(s) → s` | Open the settings page of a PKJS app (name or UUID; launches it if needed). Returns a loopback `http://127.0.0.1:<port>/<token>/…` URL the daemon serves the page from (`data:` Clay pages decoded, `pebblejs://close` rewritten to the daemon), or empty string if none. The caller only opens it in a browser: Save goes from the page to the daemon to the app. The token is single-use and lapses after an hour or when the same app's page is opened again. | `config [app]` |
 | `RunningApp` | `() → s` | The app/face **currently on the watch's screen** (what's running now — may be a launched watchapp, distinct from the `active` watchface flag in `ListApps`). `ok:<title>\t<uuid>` / `none:` / `notready:`. | `watch running` |
 | `SetAppOrder` | `(s,i) → s` | Move the app/face matching `query` to 0-based locker position `order`; syncs to the watch menu via the locker BlobDB. `ok:`/`notfound:`/`ambiguous:`/`error:`. | `apps order <name\|uuid> <pos>` |
+| `SetAppHidden` | `(s,b) → s` | Hide the watchapp matching `query` from the watch's launcher (`hidden` true) or show it again (libpebble3 `setAppHiddenInLauncher`, AppDB flag `0x2`, no firmware gate). It stays installed and `LaunchApp` still opens it; the watch also leaves it out of the Quick Launch picker and Settings → Background App. `ok:` (noting when nothing changed, or that an app not on the watch yet is stored and applied once it syncs) / `notfound:` / `ambiguous:` / `notready:` / `error:` for a system app (upstream's call would silently do nothing), a watchface (it would leave the face list and the default-face choice) or a plugin-only `.pbw`. A change emits `LockerChanged`. | `apps hide\|show <name\|uuid>` |
 | `RestoreSystemAppOrder` | `() → s` | Reset the system apps to their default locker order. | `apps order reset` |
 
 `ListApps` record: `uuid \t type \t order \t flags \t title \t developer \t version` (`version` = the
 locker version string, empty if unknown), where `flags` is a
-comma-joined subset of **`{active, sideloaded, config, system, synced}`** (`active` = current
+comma-joined subset of **`{active, sideloaded, config, system, synced, hidden}`** (`active` = current
 watchface, `config` = has a Clay/PKJS config page, `system` = built-in, `sideloaded` = installed from
-a `.pbw`, `synced` = present on the watch — system apps are always synced).
+a `.pbw`, `synced` = present on the watch — system apps are always synced, `hidden` = a watchapp left out
+of the watch's launcher by `SetAppHidden`).
 
 ### Watch settings (`stoandl settings`)
 
@@ -609,7 +611,7 @@ per-service masters (notifications, weather, calendar, music, health, dnd) are o
 | Method | Fields |
 |---|---|
 | `ListWatches` | `name` · `state`(connected/recovery/connecting/disconnected) · `battery`(0–100 or empty) · `transport`(ble/classic or empty) · `color`(#rrggbb or empty) · `accent`(#rrggbb or empty) · `shape`(round/rect) · `updating`(reboot:/prf:`<version>` or empty) |
-| `ListApps` | `uuid` · `type` · `order` · `flags`(⊆ active,sideloaded,config,system,synced) · `title` · `developer` · `version` |
+| `ListApps` | `uuid` · `type` · `order` · `flags`(⊆ active,sideloaded,config,system,synced,hidden) · `title` · `developer` · `version` |
 | `ListWatchPrefs` | `id` · `type` · `current` · `default` · `allowed` · `flags`(⊆ debug,needsfw,fromweather,fromdesktop) · `name` · `description` · `section` · `help` · `requires` |
 | `ListCalendars` | `id` · `name` · `enabled`/`disabled` · `accountId`(owning source id, `discover`, or empty) |
 | `ListCalendarSources` | `id`(`caldav:`/`ical:`/`ics:`…) · `type`(caldav/ical/ics) · `url` · `username` · `label` · `lastError` · `lastSync`(epoch s or empty) — never the password |
@@ -807,8 +809,10 @@ a page without a firmware check.
 
 *Locker list with active/system/sideloaded/config flags, launch/install/remove, Clay config.*
 
-**Satisfied by:** `ListApps` (list + **all four flags** `active|system|sideloaded|config` are
-present), `LaunchApp`, `RemoveApp`, `SideloadApp`, `OpenConfig` (the daemon serves the page and carries Save back to the app).
+**Satisfied by:** `ListApps` (list + the flags `active|system|sideloaded|config|synced|hidden`),
+`LaunchApp`, `RemoveApp`, `SideloadApp`, `OpenConfig` (the daemon serves the page and carries Save back to the app),
+`SetAppHidden` (GUI: an eye button on a third-party watchapp's row opens a "Show in watch launcher" switch, off
+until the app is synced, and a hidden row carries a dimmed `hidden` chip).
 
 | Gap | Kind | Today | Proposed hook | Feasibility |
 |---|---|---|---|---|

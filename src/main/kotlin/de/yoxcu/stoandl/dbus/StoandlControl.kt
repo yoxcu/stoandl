@@ -20,7 +20,8 @@ interface StoandlControl : DBusInterface {
     /** Start installing the `.pbw` at the absolute [path] onto the watch, as the `sideload` task: returns
      *  `ok:started` (follow it with [TaskStatus]/[TaskChanged]), `busy:<msg>` (one is already running) or
      *  `error:No such file: <path>`. The task ends `ok:Sideloaded <file>` or `error:<msg>` (e.g. an invalid
-     *  .pbw). */
+     *  .pbw); on firmware 4.46 or later the `ok:` adds a note when the app's menu icon is over 8 KiB, which
+     *  the watch replaces with its default icon. */
     fun SideloadApp(path: String): String
 
     /** The state of the watch task [kind] ∈ {sideload, screenshot, logs, coredump}: `idle:` (none since the
@@ -31,8 +32,9 @@ interface StoandlControl : DBusInterface {
 
     /** List the apps in the watch locker. Each entry is a tab-separated record:
      *  `uuid \t type \t order \t flags \t title \t developer \t version`, where flags is a comma-joined
-     *  subset of {active, sideloaded, config, system, synced} (`synced` = present on the watch;
-     *  system apps are always synced) and version is the locker version string (empty if unknown).
+     *  subset of {active, sideloaded, config, system, synced, hidden} (`synced` = present on the watch;
+     *  system apps are always synced; `hidden` = a watchapp left out of the watch's launcher, see
+     *  [SetAppHidden]) and version is the locker version string (empty if unknown).
      *  Returns an empty list if libPebble is not ready. */
     fun ListApps(): List<String>
 
@@ -62,6 +64,13 @@ interface StoandlControl : DBusInterface {
     /** Move the app/watchface matching [query] to locker position [order] (0-based); the change syncs
      *  to the watch's menu via the locker BlobDB. Same status-prefixed return convention as [LaunchApp]. */
     fun SetAppOrder(query: String, order: Int): String
+
+    /** Hide the watchapp matching [query] from the watch's launcher ([hidden] true) or show it again. It stays
+     *  installed and launchable from here ([LaunchApp]); the watch also leaves it out of the Quick Launch
+     *  picker and Settings → Background App. Returns `ok:<msg>` (with a note when nothing changed, or when the
+     *  app isn't on the watch yet: stored, applied once it syncs), `notfound:`, `ambiguous:`, `notready:`, or
+     *  `error:` for a system app, a watchface or anything that isn't a watchapp. A change emits [LockerChanged]. */
+    fun SetAppHidden(query: String, hidden: Boolean): String
 
     /** Reset the system apps to their default locker order. Returns `ok:<msg>` or `notready:<msg>`. */
     fun RestoreSystemAppOrder(): String
@@ -825,8 +834,9 @@ interface StoandlControl : DBusInterface {
     class FirmwareProgress(path: String, val phase: String, val percent: Int, val detail: String) :
         DBusSignal(path, phase, percent, detail)
 
-    /** Poke emitted when the locker (installed apps/faces) or the active watchface changes — including
-     *  changes made on the watch or by another client. Carries no payload — the client re-calls [ListApps]. */
+    /** Poke emitted when the locker (installed apps/faces), the active watchface or a watchapp's launcher
+     *  visibility changes — including changes made on the watch or by another client. Carries no payload — the
+     *  client re-calls [ListApps]. */
     class LockerChanged(path: String) : DBusSignal(path)
 
     /** Poke emitted when a calendar sync adds or drops calendars — after a source is added/removed/edited

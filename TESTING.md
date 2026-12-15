@@ -3169,3 +3169,22 @@ to plain letters by the firmware's own table (fw `ec240e08a`) before the byte ca
 | 5.100f | stoandl's own cards under header | `notification.app_name header`; a pending firmware update (§5.11, restart stoandl to resend) and a plugin permission prompt (§5.85) | On the Time 2 with 4.48 both banners read "stoandl", the titles "Firmware update" / the prompt's title; on the Time Steel "stoandl" is the line above the title. Set it back to `small`. |
 | 5.100g | Action results | `notify-send -a Demo -A mark-as-read="Mark as read" -A x=Delete -A default=Open T b` (keep the `notify-send` running), then each action from the wrist in turn (resend for each) | "Marked as read" with the inbox icon, "Deleted" with the trash icon, and Open → "Done" with a check mark (no longer the "sent" icon). A German label (`-A y="Als gelesen markieren"`) → "Done". |
 | 5.100h | Styled letters on the Time Steel | `notify-send -a Demo "𝐛𝐨𝐥𝐝 𝓈𝒸𝓇𝒾𝓅𝓉" "Ｆｕｌｌｗｉｄｔｈ ℍ𝟚𝕆 ™ №"` | The Time Steel shows "bold script" and "Fullwidth H2O ™ №" in the normal font (before: boxes); the Time 2 shows the same. |
+
+## 5.101 Hide a watchapp from the watch launcher  ⚠️ UNVERIFIED (needs a Core watch (the Time 2) and a Classic one (the Time Steel) with a third-party watchapp; 5.101d a watch on fw ≥ 4.46 and a `.pbw` whose menu icon is over 8 KiB)
+
+`SetAppHidden` (`stoandl apps hide|show`, the GUI's eye button on a watchapp row) calls libpebble3's
+`setAppHiddenInLauncher` (upstream `54497071`), which sets the locker entry's launcher-visibility flag (AppDB flag
+`0x2`) and re-syncs the entry; no firmware gate. The flag is a column of the Room 58 database that came with the
+`1117046d` merge (5.97a: rolling the jar back past it wipes the database). System apps, watchfaces and plugin-only
+`.pbw`s are refused; an app not on the watch yet keeps the flag for its sync. `ListApps` flags it `hidden`, and a
+change emits `LockerChanged`. `apps install` on fw ≥ 4.46 notes a menu icon over 8192 bytes for the watch's
+platform (PebbleOS `71c1aa06a` shows the default icon for it). Off-device: daemon `LockerAppsTest`,
+`OversizedIconNoteTest`; fork `LockerEntryLauncherVisibilityTest` (upstream's); the GUI's mock smoke logs
+`stoandl-smoke: launcher <title> hidden=true switch=false`.
+
+| # | Test | Steps | Expected |
+|---|------|-------|----------|
+| 5.101a | Hide | on each watch: assign the app to a Quick Launch button first (`stoandl settings set qlUp "<app>"`); then `stoandl apps hide "<app>"`; open the watch's launcher; `stoandl apps launch "<app>"`; hold Up; on the wrist, Settings → Quick Launch → Up (the picker), and Settings → Background App | `ok:<app> is hidden from the watch launcher`; `stoandl apps` flags it `hidden` (the GUI row: a dimmed `hidden` chip, the GUI updating by itself). The launcher no longer lists it, while `apps launch` still opens it and holding Up still launches it; the picker and Background App don't offer it. `apps hide "<a system app>"` and `apps hide "<a watchface>"` answer `error:` and change nothing. |
+| 5.101b | It stays hidden | after 5.101a: a locker refresh (restart stoandl, or reconnect the watch), then `stoandl apps install <the same app>.pbw` again | Still `hidden` in `stoandl apps` and still absent from the launcher after both. |
+| 5.101c | Show again | `stoandl apps show "<app>"` (or the GUI switch *Show in watch launcher* back on); `apps show` again | `ok:<app> is shown in the watch launcher`; it is back in the launcher, the picker and Background App. The second call: `ok:<app> is already shown in the watch launcher`. In the GUI the switch of an app not on the watch yet is greyed out with "It isn't on the watch yet". |
+| 5.101d | Oversized menu icon | a watch on fw ≥ 4.46: `stoandl apps install <big-icon>.pbw` (`unzip -l` shows the pbpack; any app whose menu icon resource is over 8192 bytes); then the same on fw ≤ 4.45 if one is at hand | ≥ 4.46: `Sideloaded <file> (its launcher icon is over 8 KiB: the watch shows the default icon)`, and the launcher shows the default icon. ≤ 4.45: no note. An app with a normal icon: no note on either. |

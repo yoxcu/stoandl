@@ -179,6 +179,7 @@ private fun printUsage() {
     row("", "battery [history|insights|activity|")
     row("", "         power|faces|heartbeat] · find")
     row("apps", "list launch install remove order")
+    row("", "hide show")
     row("settings", "list · set <id> <value> · reset")
     row("notif", "list mute unmute style vibe-test filter")
     row("ext", "list install enable disable")
@@ -1850,8 +1851,9 @@ private fun ctlApps(rest: List<String>) {
         "remove" -> appLaunchOrRemove(false, rest.drop(1).joinToString(" ").takeIf { it.isNotBlank() })
         "sideload", "install", "add" -> appSideload(rest.getOrNull(1))
         "order" -> appOrder(rest.drop(1))
+        "hide", "show" -> appHidden(sub == "hide", rest.drop(1).joinToString(" ").takeIf { it.isNotBlank() })
         else -> {
-            System.err.println("Usage: stoandl apps <list|launch <name|uuid>|remove <name|uuid>|install <path.pbw>|order <name|uuid> <pos>|order reset>")
+            System.err.println("Usage: stoandl apps <list|launch <name|uuid>|remove <name|uuid>|install <path.pbw>|order <name|uuid> <pos>|order reset|hide <name|uuid>|show <name|uuid>>")
             System.exit(EXIT_USAGE)
         }
     }
@@ -1875,6 +1877,17 @@ private fun appOrder(args: List<String>) {
     }
     withControl(CTL_SLOW_REPLY_TIMEOUT_MS) { control ->
         handleStatusResponse(control.SetAppOrder(query, pos))
+    }
+}
+
+/** `apps hide|show <name|uuid>`: take a watchapp out of the watch's launcher, or put it back. It stays
+ *  installed, and `apps launch` still opens it. */
+private fun appHidden(hidden: Boolean, query: String?) {
+    if (query.isNullOrBlank()) {
+        System.err.println("Usage: stoandl apps ${if (hidden) "hide" else "show"} <name|uuid>"); System.exit(EXIT_USAGE); return
+    }
+    withControl { control ->
+        handleStatusResponse(control.SetAppHidden(query, hidden))
     }
 }
 
