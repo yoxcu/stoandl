@@ -6,6 +6,7 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import io.rebble.libpebblecommon.SystemAppIDs
 import io.rebble.libpebblecommon.connection.LibPebble
 import io.rebble.libpebblecommon.database.dao.WatchPreference
+import io.rebble.libpebblecommon.database.entity.BacklightPresetMode
 import io.rebble.libpebblecommon.database.entity.BoolWatchPref
 import io.rebble.libpebblecommon.database.entity.ColorWatchPref
 import io.rebble.libpebblecommon.database.entity.EnumWatchPref
@@ -21,7 +22,9 @@ import io.rebble.libpebblecommon.database.entity.ScheduleWatchPref
 import io.rebble.libpebblecommon.database.entity.UnknownWatchPrefEnum
 import io.rebble.libpebblecommon.database.entity.WatchPref
 import io.rebble.libpebblecommon.database.entity.WatchPrefEnum
+import io.rebble.libpebblecommon.database.entity.WatchPrefMinFirmware
 import io.rebble.libpebblecommon.database.entity.isReadBy
+import io.rebble.libpebblecommon.database.entity.isReadOn
 import io.rebble.libpebblecommon.database.entity.isTakenBy
 import io.rebble.libpebblecommon.database.entity.minFirmware
 import io.rebble.libpebblecommon.database.entity.optionMinFirmware
@@ -62,7 +65,14 @@ private val log = KotlinLogging.logger {}
  * [retiredOn] reads it, and such a pref is neither listed, set nor applied for that watch. The third,
  * `retiredFrom`, is a release from which the watch no longer takes the key from a phone (the weekday and weekend
  * Quiet Time keys from 4.42, where the five `qtSchedule` slots replace them); [retiredFor] reads it, with the same
- * effect for a watch on that release or later.
+ * effect for a watch on that release or later. The fourth, `boards`, is the boards whose firmware reads the key
+ * (Legacy App Display, the touch keys, Dynamic Backlight, the accent colour); [notOnBoard] reads it, with the same
+ * effect for another board.
+ *
+ * One rule of stoandl's own, for pins only: from PebbleOS 4.48 a backlight preset other than Advanced sets the
+ * backlight keys it bundles ([PRESET_BUNDLE]) on the watch, so [applyConfigured] leaves pins of those keys alone
+ * while the preset (pinned, else the watch's) isn't Advanced; applied after the preset they would only turn it
+ * back into Advanced.
  */
 class WatchPrefsControl(
     private val libPebble: LibPebble,
@@ -90,6 +100,8 @@ class WatchPrefsControl(
     private val connectedCapabilities: () -> Set<ProtocolCapsFlag>? = { null },
     /** The connected watch's capabilities, else the most recently connected watch's, as [lastKnownFirmware]. */
     private val lastKnownCapabilities: () -> Set<ProtocolCapsFlag>? = connectedCapabilities,
+    /** The connected watch's platform, else the most recently connected watch's, as [lastKnownFirmware]. */
+    private val lastKnownWatchType: () -> WatchType? = connectedWatchType,
     /** Whether weather sync sets the night-backlight times ([WatchPrefText.SUN_TIMES]) of a watch with these
      *  prefs (`WeatherSync.setsBacklightTimes`): [applyConfigured] then leaves their pins alone and [list] flags
      *  them `fromweather`. */
@@ -103,13 +115,17 @@ class WatchPrefsControl(
     /** Apply every configured `watch.<id> = value`. Unknown ids / bad values are logged and skipped
      *  (one bad entry never blocks the rest). Called on each connect so config stays authoritative.
      *  A pin the connected firmware is too old for is skipped: that firmware rejects the key. So are the
-     *  night-backlight times while weather sync sets them ([sunTimesFromWeather]): one owner for the value. */
+     *  night-backlight times while weather sync sets them ([sunTimesFromWeather]): one owner for the value. And
+     *  so are the backlight keys a preset sets on PebbleOS 4.48 and later ([presetOwns]). */
     fun applyConfigured(prefs: Map<String, String>) {
         if (prefs.isEmpty()) return
         val firmware = connectedFirmware()
         val capabilities = connectedCapabilities()
+        val watchType = connectedWatchType()
         // The watch's prefs, read only for a pin of the night-backlight times; unread, the pins apply.
         val sunFromWeather by lazy { loadPrefs()?.let(sunTimesFromWeather) == true }
+        // The preset that owns the backlight keys, read only for a pin of one of them on 4.48 or later.
+        val preset by lazy { presetOf(prefs) }
         prefs.forEach { (id, raw) ->
             val pref = WatchPref.from(id)
             if (pref == null) {
@@ -122,12 +138,12 @@ class WatchPrefsControl(
                 if (sunPinsReported.add(id)) log.info { message } else log.debug { message }
                 return@forEach
             }
-            retiredFor(pref, firmware)?.let { why ->
+            (retiredFor(pref, firmware) ?: presetOwns(id, raw, firmware) { preset })?.let { why ->
                 val message = "Not applying watch pref $id: $why"
                 if (tooNewReported.add("$id@${firmware?.stringVersion}")) log.warn { message } else log.debug { message }
                 return@forEach
             }
-            val notTaken = tooOldFor(pref, firmware) ?: retiredOn(pref, capabilities)
+            val notTaken = tooOldFor(pref, firmware) ?: retiredOn(pref, capabilities) ?: notOnBoard(pref, watchType)
             if (notTaken != null) {
                 val message = "Not applying watch pref $id: $notTaken"
                 if (tooNewReported.add("$id@${firmware?.stringVersion}")) log.info { message } else log.debug { message }
@@ -154,6 +170,7 @@ class WatchPrefsControl(
         val pref = WatchPref.from(id) ?: return "error:Unknown watch pref '$id' (see 'stoandl settings')"
         retiredOn(pref, lastKnownCapabilities())?.let { return "error:Not setting $id: $it" }
         retiredFor(pref, lastKnownFirmware())?.let { return "error:Not setting $id: $it" }
+        notOnBoard(pref, lastKnownWatchType())?.let { return "error:Not setting $id: $it" }
         return try {
             val wp = parse(pref, raw)
             cannotRun(wp)?.let { return "error:$it" }
@@ -197,7 +214,8 @@ class WatchPrefsControl(
      * nothing. So is one naming a pref only some firmware has while no firmware is known, rather than lock
      * rows that may be the user's to set. A pref the watch ([lastKnownCapabilities]) reads as something else
      * ([retiredOn]) is left out, and so is one its firmware ([lastKnownFirmware]) no longer takes ([retiredFor]):
-     * on PebbleOS 4.42 and later the five Quiet Time schedules replace the four weekday and weekend rows.
+     * on PebbleOS 4.42 and later the five Quiet Time schedules replace the four weekday and weekend rows. So is one
+     * its board ([lastKnownWatchType]) has no use for ([notOnBoard]): a Pebble 2 Duo has no touch rows.
      */
     fun list(): List<String> {
         val current = loadPrefs()?.let(::readByLastKnownWatch) ?: return emptyList()
@@ -230,14 +248,24 @@ class WatchPrefsControl(
 
     private fun <T> defaultOf(pref: WatchPref<T>): WatchPreference<T> = WatchPreference(pref, pref.defaultValue)
 
-    /** [prefs] without those the last known watch reads as something else or no longer takes ([retiredFor]); all
-     *  of them when no watch is known. */
+    /** [prefs] without those the last known watch reads as something else, no longer takes ([retiredFor]) or
+     *  whose board has no use for ([notOnBoard]); all of them when no watch is known. */
     private fun readByLastKnownWatch(prefs: List<WatchPreference<*>>): List<WatchPreference<*>> {
         val capabilities = lastKnownCapabilities()
         val firmware = lastKnownFirmware()
+        val watchType = lastKnownWatchType()
         return prefs.filter { wp ->
-            (capabilities == null || wp.pref.isReadBy(capabilities)) && (firmware == null || wp.pref.isTakenBy(firmware))
+            (capabilities == null || wp.pref.isReadBy(capabilities)) && (firmware == null || wp.pref.isTakenBy(firmware)) &&
+                (watchType == null || wp.pref.isReadOn(watchType))
         }
+    }
+
+    /** The backlight preset in charge for [prefs]' pins: the pinned one, else the watch's; null when neither is
+     *  known (then the bundled pins apply, as on older firmware). */
+    private fun presetOf(prefs: Map<String, String>): WatchPrefEnum? {
+        val pref = EnumWatchPref.BacklightPreset
+        prefs[pref.id]?.let { raw -> runCatching { parseEnum(pref, raw) }.getOrNull()?.let { return it } }
+        return currentValue(pref) as? WatchPrefEnum
     }
 
     private fun loadPrefs(): List<WatchPreference<*>>? =
@@ -286,6 +314,37 @@ class WatchPrefsControl(
         fun retiredFor(pref: WatchPref<*>, firmware: FirmwareVersion?): String? {
             if (firmware == null || pref.isTakenBy(firmware)) return null
             return "this watch has Quiet Time schedules (PebbleOS ${pref.retiredFrom} or later); use qtSchedule0 to qtSchedule4"
+        }
+
+        /** Why a [type] watch doesn't take [pref] (its firmware build has no such setting), or null when it does or
+         *  no watch is known. */
+        fun notOnBoard(pref: WatchPref<*>, type: WatchType?): String? {
+            if (type == null || pref.isReadOn(type)) return null
+            return "a ${type.codename} watch has no such setting"
+        }
+
+        /** The first PebbleOS whose backlight preset sets the keys it bundles (3af373d83): before it a preset
+         *  picked from a phone is only stored. */
+        val PRESET_APPLIES_FROM = WatchPrefMinFirmware(4, 48)
+
+        /** The backlight keys a preset other than Advanced sets (`backlight_set_preset`); it also turns the
+         *  backlight on, so a pin of `lightEnabled = false` belongs to it too. */
+        val PRESET_BUNDLE = setOf(
+            "lightAmbientSensorEnabled", "lightDynamicMode", "lightIntensity", "lightTimeoutMs", "lightMotion", "lightTouch",
+        )
+
+        /**
+         * Why the pin `[id] = [raw]` is left to the backlight preset on [firmware], or null when it applies: from
+         * [PRESET_APPLIES_FROM] a preset other than Advanced ([preset], read only when it matters) sets [PRESET_BUNDLE]
+         * and turns the backlight on. Before it both pins apply (the preset is only stored there).
+         */
+        fun presetOwns(id: String, raw: String, firmware: FirmwareVersion?, preset: () -> WatchPrefEnum?): String? {
+            val bundled = id in PRESET_BUNDLE ||
+                (id == BoolWatchPref.Backlight.id && raw.trim().lowercase() in setOf("0", "false", "no", "off"))
+            if (!bundled || firmware == null || !PRESET_APPLIES_FROM.isMetBy(firmware)) return null
+            val current = preset() as? BacklightPresetMode ?: return null
+            if (current == BacklightPresetMode.Advanced) return null
+            return "the backlight preset ${current.displayName} sets it (choose Advanced to set it yourself)"
         }
 
         /** [WatchPrefText.description], the firmware it needs (from libpebble3's `minFirmware`, unless the

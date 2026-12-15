@@ -277,10 +277,15 @@ later; judged by the connected, else the last connected watch), and so is one it
 from PebbleOS 4.42 the four weekday and weekend Quiet Time rows (`dndWeekdayScheduleEnabled`, `dndWeekdaySchedule`,
 `dndWeekendScheduleEnabled`, `dndWeekendSchedule`), which that firmware only mirrors from its first two schedules.
 `SetWatchPref` refuses them there (`error:Not setting <id>: this watch has Quiet Time schedules (PebbleOS 4.42 or
-later); use qtSchedule0 to qtSchedule4`), and a `watch.<id>` pin of one is skipped on connect with one WARN. `help` is
+later); use qtSchedule0 to qtSchedule4`), and a `watch.<id>` pin of one is skipped on connect with one WARN. Rows are
+also left out per board (libpebble3's `boards`, judged by the connected, else the last connected watch's platform):
+`legacyAppRenderMode` and the touch rows (`touchEnabled`, `touchNavMenuEnabled`, `lightTouch`, `dndTouchBacklight`)
+only on the Pebble Time 2 and Round 2 (`emery`, `gabbro`), `lightDynamicMode` not on the Pebble 2 Duo (`flint`),
+`themeHighlightColor` not on a black-and-white watch (`aplite`, `diorite`, `flint`). `SetWatchPref` refuses them
+there (`error:Not setting <id>: a <platform> watch has no such setting`), and a pin of one is skipped on connect. `help` is
 stoandl's longer text behind the row's help button (may be empty; never repeats `description`). `requires`
 is `id=value` alternatives joined by `|`, in the `current` spelling, when the pref only matters while
-another one has that value (empty: always) — e.g. the light timeout/intensity/dynamic/ambient prefs carry
+another one has that value (empty: always) — e.g. the light timeout/intensity/dynamic/ambient/motion/tap prefs carry
 `lightPreset=Advanced`. A clause whose gating pref is firmware-gated (`lightPreset` needs PebbleOS 4.22) is
 dropped when the watch's firmware lacks that pref, so a classic watch on older firmware keeps the rows
 editable; "the watch's firmware" is the connected watch's, else the firmware the most recently connected

@@ -2018,6 +2018,11 @@ class PebbleIntegration(
                 watches.filterIsInstance<ConnectedPebbleDevice>().firstOrNull()?.watchInfo?.capabilities
                     ?: watches.filterIsInstance<KnownPebbleDevice>().maxByOrNull { it.lastConnected }?.capabilities
             },
+            lastKnownWatchType = {
+                val watches = libPebble.watchesNow()
+                watches.filterIsInstance<ConnectedPebbleDevice>().firstOrNull()?.watchInfo?.platform?.watchType
+                    ?: watches.filterIsInstance<KnownPebbleDevice>().maxByOrNull { it.lastConnected }?.watchType?.watchType
+            },
             sunTimesFromWeather = { prefs -> weatherSyncRef.get()?.setsBacklightTimes(prefs) == true },
         )
         watchPrefsControlRef.set(control)

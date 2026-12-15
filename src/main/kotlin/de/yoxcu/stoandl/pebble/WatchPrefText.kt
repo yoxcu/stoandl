@@ -74,6 +74,9 @@ internal object WatchPrefText {
     private val helpOf: Map<String, String> = buildMap {
         sectionOf.filterValues { it == "Quick launch" }.keys.forEach { put(it, QUICK_LAUNCH_HELP) }
         put("lightTouch", "Double Tap avoids lighting up by accident.")
+        put("lightPreset", "Before PebbleOS 4.48 a preset picked here is only stored: the watch keeps its own " +
+            "backlight settings (and shows Advanced unless they already match). From 4.48 it applies at once, and a " +
+            "pinned preset resets wrist backlight changes on every connect.")
         put("systemTextSize", TEXT_SIZE_HELP)
         put("notifTextSize", TEXT_SIZE_HELP)
         put("mask", "Which alerts the watch shows and vibrates for. stoandl still sends everything; the watch filters.")
@@ -110,7 +113,7 @@ internal object WatchPrefText {
     /** id → (the pref it depends on, the values that make it matter, in `ListWatchPrefs`' `current` spelling). */
     private val requiresOf: Map<String, Pair<String, List<String>>> = buildMap {
         // The backlight preset sets these together; they are the user's only under Advanced.
-        listOf("lightIntensity", "lightDynamicMode", "lightAmbientSensorEnabled", "lightTimeoutMs")
+        listOf("lightIntensity", "lightDynamicMode", "lightAmbientSensorEnabled", "lightTimeoutMs", "lightMotion", "lightTouch")
             .forEach { put(it, "lightPreset" to listOf("Advanced")) }
         put("timelineQuickViewBeforeTimeMin", "timelineQuickViewEnabled" to listOf("true"))
         put("dndWeekdaySchedule", "dndWeekdayScheduleEnabled" to listOf("true"))

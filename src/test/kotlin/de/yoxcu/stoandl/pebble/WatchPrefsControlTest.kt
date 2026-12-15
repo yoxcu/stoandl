@@ -3,6 +3,7 @@ package de.yoxcu.stoandl.pebble
 import io.rebble.libpebblecommon.SystemAppIDs
 import io.rebble.libpebblecommon.connection.LibPebble
 import io.rebble.libpebblecommon.database.dao.WatchPreference
+import io.rebble.libpebblecommon.database.entity.BacklightPresetMode
 import io.rebble.libpebblecommon.database.entity.BoolWatchPref
 import io.rebble.libpebblecommon.database.entity.ColorWatchPref
 import io.rebble.libpebblecommon.database.entity.EnumWatchPref
@@ -646,6 +647,100 @@ class WatchPrefsControlTest {
             "older firmware keeps the legacy rows; the slots wait for 4.42",
         )
         assertEquals("needsfw", quietTimeRows().first { it[0] == "qtSchedule0" }[5])
+    }
+
+    // ---- the backlight preset of PebbleOS 4.48 (3af373d83) sets the keys it bundles --------------------------
+
+    private val presetPins = mapOf("lightPreset" to "Standard", "lightIntensity" to "High")
+
+    @Test
+    fun `on 4_48 a preset other than Advanced leaves its keys' pins alone`() {
+        firmware = fw("v4.48.0")
+        control.applyConfigured(presetPins)
+        control.applyConfigured(presetPins)
+        assertEquals(listOf("lightPreset", "lightPreset"), written.map { it.pref.id })
+    }
+
+    @Test
+    fun `before 4_48 the preset is only stored, so both pins apply`() {
+        firmware = fw("v4.47.3")
+        control.applyConfigured(presetPins)
+        assertEquals(listOf("lightPreset", "lightIntensity"), written.map { it.pref.id })
+    }
+
+    @Test
+    fun `under Advanced the bundled pins apply`() {
+        firmware = fw("v4.48.0")
+        control.applyConfigured(presetPins + ("lightPreset" to "Advanced"))
+        assertEquals(listOf("lightPreset", "lightIntensity"), written.map { it.pref.id })
+    }
+
+    @Test
+    fun `without a preset pin the watch's own preset decides`() {
+        firmware = fw("v4.48.3")
+        listed = listOf(WatchPreference(EnumWatchPref.BacklightPreset, BacklightPresetMode.Standard))
+        control.applyConfigured(mapOf("lightMotion" to "false", "clock24h" to "true"))
+        assertEquals(listOf("clock24h"), written.map { it.pref.id })
+
+        written.clear()
+        listed = listOf(WatchPreference(EnumWatchPref.BacklightPreset, BacklightPresetMode.Advanced))
+        control.applyConfigured(mapOf("lightMotion" to "false"))
+        assertEquals(listOf("lightMotion"), written.map { it.pref.id })
+    }
+
+    @Test
+    fun `a backlight-off pin belongs to a preset on 4_48, a backlight-on one doesn't`() {
+        firmware = fw("v4.48.0")
+        control.applyConfigured(mapOf("lightPreset" to "Standard", "lightEnabled" to "false"))
+        assertEquals(listOf("lightPreset"), written.map { it.pref.id })
+
+        written.clear()
+        control.applyConfigured(mapOf("lightPreset" to "Standard", "lightEnabled" to "true"))
+        assertEquals(listOf("lightPreset", "lightEnabled"), written.map { it.pref.id })
+    }
+
+    @Test
+    fun `the motion and tap backlight require Advanced`() {
+        assertEquals("lightPreset=Advanced", WatchPrefText.requires(BoolWatchPref.BacklightMotion))
+        assertEquals("lightPreset=Advanced", WatchPrefText.requires(EnumWatchPref.BacklightTouch))
+    }
+
+    // ---- the boards a pref is read on (the fork's `boards`) ------------------------------------------------
+
+    private val boardGated = listOf(
+        WatchPreference(EnumWatchPref.LegacyAppDisplay, null),
+        WatchPreference(BoolWatchPref.TouchEnabled, null),
+        WatchPreference(BoolWatchPref.TouchNavigationMenu, null),
+        WatchPreference(EnumWatchPref.BacklightTouch, null),
+        WatchPreference(BoolWatchPref.QuietTimeTouchBacklight, null),
+        WatchPreference(ColorWatchPref.ThemeHighlightColor, null),
+        WatchPreference(BoolWatchPref.Clock24h, null),
+    )
+
+    @Test
+    fun `a Pebble 2 Duo lists no app scaling, touch or accent rows`() {
+        listed = boardGated
+        connect(WatchType.FLINT, "v4.48.0")
+        assertEquals(listOf("clock24h"), control.list().map { it.substringBefore('\t') })
+
+        connect(WatchType.EMERY, "v4.48.0")
+        assertEquals(boardGated.size, control.list().size)
+        watchType = null
+        firmware = null
+        assertEquals(boardGated.size, control.list().size, "every row while no watch is known")
+    }
+
+    @Test
+    fun `a pref the board has no use for is refused and its pin skipped`() {
+        connect(WatchType.FLINT, "v4.48.0")
+        assertEquals("error:Not setting touchEnabled: a flint watch has no such setting", control.setOne("touchEnabled", "off"))
+        assertTrue(control.setOne("themeHighlightColor", "Cyan").startsWith("error:"))
+        control.applyConfigured(mapOf("legacyAppRenderMode" to "Centered", "lightDynamicMode" to "Off", "clock24h" to "true"))
+        assertEquals(listOf("clock24h"), written.map { it.pref.id })
+
+        connect(WatchType.EMERY, "v4.48.0")
+        control.applyConfigured(mapOf("legacyAppRenderMode" to "Centered"))
+        assertEquals(listOf("clock24h", "legacyAppRenderMode"), written.map { it.pref.id })
     }
 
     private fun fw(tag: String) = FirmwareVersion.from(
