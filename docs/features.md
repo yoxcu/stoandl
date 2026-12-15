@@ -952,12 +952,14 @@ call, off when it can't be read within half a second) ([TESTING §5.83](../TESTI
 With *Follow desktop appearance* on (`appearance.follow_desktop`, Settings → Firmware & language → Watch
 appearance, or the switch above Dark Mode in Watch preferences), the watch's Dark Mode follows this device's
 light/dark style: the desktop portal's `color-scheme` (GNOME, Phosh and Plasma all serve it), read when it turns on
-and followed from then on through the portal's change signal, with no polling. Dark turns Dark Mode on, light turns
-it off (this overrides a Scheduled Dark Mode), and "no preference" leaves the watch alone. stoandl only writes when
-the desktop's style really changes, so a change made on the wrist stays until the next flip; turning the switch off
-leaves the watch as it is. While it is on, Dark Mode is locked in the GUI (*Follows your desktop*, the `fromdesktop`
-flag) and a `watch.darkMode` pin is not applied. Nothing is sent to a connected watch older than 4.48, which has no
-such setting from a phone. Local only ([TESTING §5.99](../TESTING.md)).
+or stoandl starts and followed from then on through the portal's change signal, with no polling; stoandl never
+starts the portal itself, it reads it once the session has. Dark turns Dark Mode on, light turns it off (GNOME's and
+Phosh's Default, "no preference" to the portal, is light; this overrides a Scheduled Dark Mode). Besides that first
+read, stoandl only writes when the desktop's style really changes, so a change made on the wrist stays until the next
+flip or the next stoandl start; turning the switch off leaves the watch as it is. While it is on, Dark Mode is locked
+in the GUI (*Follows your desktop*, the `fromdesktop` flag) and a `watch.darkMode` pin is not applied. For a watch
+older than 4.48 the value is held back like any newer setting and sent once the watch is updated. Local only
+([TESTING §5.99](../TESTING.md)).
 
 ### Watch settings the watch's firmware can't take yet
 

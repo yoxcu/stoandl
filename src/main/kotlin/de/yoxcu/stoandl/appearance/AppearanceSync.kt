@@ -27,14 +27,16 @@ private val log = KotlinLogging.logger {}
  * **One value, [applied]:** the Dark Mode stoandl last wrote. A desktop change is written only when it maps
  * ([darkModeFor]) to something other than [applied], so the portal repeating a value writes nothing, and a change
  * made on the wrist stays until the desktop really flips: the watch's own value is never read. Nothing is written
- * on a reconnect (libpebble3 syncs the stored record), never Scheduled, and "no preference" writes nothing.
+ * on a reconnect (libpebble3 syncs the stored record), never Scheduled, and nothing while no portal answers.
  *
  * The desktop is the source of truth at the start: its first value is pushed once, so turning the follower on
- * (a fresh [AppearanceSync]) brings the watch in line. [stop] leaves the watch on its last value.
+ * (a fresh [AppearanceSync]) brings the watch in line, and so does a stoandl start ([applied] is not kept across
+ * one). [stop] leaves the watch on its last value.
  *
  * The write goes straight to [LibPebble.setWatchPref], never through `WatchPrefsControl.setOne`, which would
  * rewrite a pinned `watch.darkMode` in `stoandl.conf` on every theme flip; such a pin is skipped while following
- * (the `fromdesktop` flag). A connected watch older than 4.48 rejects the key, so nothing is written to it.
+ * (the `fromdesktop` flag). A connected watch older than 4.48 gets the record too: libpebble3's firmware gate holds
+ * it back until the watch is updated, as for any pref.
  */
 class AppearanceSync(
     private val libPebble: LibPebble,
@@ -71,21 +73,22 @@ class AppearanceSync(
     private fun onDesktop(colorScheme: Int?) {
         val wanted = darkModeFor(colorScheme) ?: return
         if (wanted == applied) return
-        WatchPrefsControl.tooOldFor(EnumWatchPref.DarkMode, connectedFirmware())?.let { why ->
-            log.info { "Desktop appearance → watch Dark Mode ${wanted.displayName} not sent: $why" }
-            return
-        }
         applied = wanted
-        log.info { "Desktop appearance → watch Dark Mode ${wanted.displayName}" }
+        val held = WatchPrefsControl.tooOldFor(EnumWatchPref.DarkMode, connectedFirmware())
+        log.info {
+            "Desktop appearance → watch Dark Mode ${wanted.displayName}" +
+                (held?.let { " ($it; it syncs once the watch is updated)" } ?: "")
+        }
         libPebble.setWatchPref(WatchPreference(EnumWatchPref.DarkMode, wanted))
     }
 
     internal companion object {
-        /** The portal's `color-scheme` as the watch's Dark Mode: 1 (prefer dark) is On, 2 (prefer light) Off, and
-         *  0 (no preference), an unknown value or none leave the watch alone. */
+        /** The portal's `color-scheme` as the watch's Dark Mode: 1 (prefer dark) is On, and 2 (prefer light) and 0
+         *  are Off: GNOME and Phosh report their light (default) style as 0, which libadwaita draws light too. An
+         *  unknown value or none (no portal) leaves the watch alone. */
         fun darkModeFor(colorScheme: Int?): DarkModeSetting? = when (colorScheme) {
             1 -> DarkModeSetting.On
-            2 -> DarkModeSetting.Off
+            0, 2 -> DarkModeSetting.Off
             else -> null
         }
     }

@@ -394,7 +394,7 @@ data class StoandlConfig(
      *  are auto-detected. */
     val dndSync: DndSyncMode,
     /** Follow the desktop's light/dark style (the Settings portal's `color-scheme`) on the watch's Dark Mode
-     *  (PebbleOS 4.48 and later): dark → On, light → Off, no preference → left alone. Off by default; local only.
+     *  (PebbleOS 4.48 and later): dark → On, light or no preference (GNOME's light) → Off. Off by default; local only.
      *  See appearance/AppearanceSync. */
     val appearanceFollowDesktop: Boolean,
     /** Enabled extensions ("companion apps"): the names from `extensions.enabled`. Each resolves to a

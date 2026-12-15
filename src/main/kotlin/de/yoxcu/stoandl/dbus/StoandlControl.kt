@@ -123,7 +123,10 @@ interface StoandlControl : DBusInterface {
      *  title (`Other` for a pref stoandl doesn't know yet, `Advanced` for diagnostic ones); `help` is
      *  stoandl's longer text (may be empty); `requires` is `id=value` alternatives joined by `|`, in the
      *  `current` spelling, when the pref only matters while another one has that value (empty: always).
-     *  `flags` is a comma list: `debug` (advanced), `needsfw` (the watch's firmware is too old for the pref).
+     *  `flags` is a comma list: `debug` (advanced), `needsfw` (the watch's firmware is too old for the pref),
+     *  `fromweather` (the night-backlight times while weather sync sets them), `fromdesktop` (`darkMode` while
+     *  `appearance.follow_desktop` is on); a pref with either of the last two is stoandl's to set, so a client
+     *  shows it read-only.
      *  An enum code libpebble3 has no option for reads `Unknown (<n>)`. Blocks up to 5 s while the prefs load. */
     fun ListWatchPrefs(): List<String>
 

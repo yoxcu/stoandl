@@ -3152,21 +3152,23 @@ Watch Settings plugin neither lists nor writes them there.
 
 `appearance.follow_desktop` (default off) follows the Settings portal's `org.freedesktop.appearance color-scheme`
 on the watch's Dark Mode (`appearance/AppearanceSync.kt`, `appearance/DesktopAppearance.kt`): 1 (dark) → On,
-2 (light) → Off, 0 (no preference) → nothing. It writes the pref directly, only when the mapped value differs from
-the one it last wrote, so a wrist change stays until the desktop flips; never Scheduled, nothing on a reconnect,
-nothing to a connected watch below 4.48. While on, `darkMode` lists as `fromdesktop` and a `watch.darkMode` pin is
-skipped. Off-device: `AppearanceSyncTest`, `DesktopAppearanceTest` (a fake portal on a private dbus-daemon),
-`WatchPrefsControlTest`.
+2 (light) and 0 (no preference: GNOME's and Phosh's light style) → Off. It writes the pref directly, once when it
+turns on or stoandl starts, then only when the mapped value differs from the one it last wrote, so a wrist change
+stays until the desktop flips (or stoandl restarts); never Scheduled, nothing on a reconnect. A watch below 4.48 gets
+the record too and libpebble3's firmware gate holds it until the update. The portal is read only while it owns its
+name (never D-Bus-activated). While on, `darkMode` lists as `fromdesktop` and a `watch.darkMode` pin is skipped.
+Off-device: `AppearanceSyncTest`, `DesktopAppearanceTest` (a fake portal on a private dbus-daemon, and an
+activatable one that is never started), `WatchPrefsControlTest`.
 
 | # | Test | Steps | Expected |
 |---|------|-------|----------|
-| 5.99a | On pushes the desktop's style | desktop in dark style (Plasma Mobile: Settings → Colours & Themes → Breeze Dark; GNOME: Settings → Appearance → Dark); watch Dark Mode Off; `stoandl daemon set appearance.follow_desktop true` (or the switch above Dark Mode in Watch preferences) | Log `Desktop appearance → watch Dark Mode on (appearance.follow_desktop)`, then `Desktop appearance → watch Dark Mode On`; the watch turns dark within seconds. `stoandl settings darkMode` lists `On` with flag `fromdesktop`; the GUI's Dark Mode row is locked, "Follows your desktop", and Dark Mode – Schedule is locked by its *Used when* line. |
+| 5.99a | On pushes the desktop's style | desktop in dark style (Plasma Mobile: Settings → Colours & Themes → Breeze Dark; GNOME: Settings → Appearance → Dark); watch Dark Mode Off; `stoandl daemon set appearance.follow_desktop true` (or the switch above Dark Mode in Watch preferences) | Log `Desktop appearance → watch Dark Mode on (appearance.follow_desktop)`, then `Desktop appearance → watch Dark Mode On`; the watch turns dark within seconds. `stoandl settings darkMode` lists `current: On` and `flags: fromdesktop`; the GUI's Dark Mode row is locked, "Follows your desktop", and Dark Mode – Schedule is locked by its *Used when* line. |
 | 5.99b | A flip follows | switch the desktop to the light style, then back to dark | Each flip logs one `Desktop appearance → watch Dark Mode Off`/`On` and the watch follows within seconds; a flip of another setting (accent colour) writes nothing. |
-| 5.99c | No preference | on GNOME, `gsettings set org.gnome.desktop.interface color-scheme default` (portal value 0) | Nothing written, the watch keeps its Dark Mode. |
-| 5.99d | A wrist change stays | on the wrist, Settings → Display → Dark Mode → Off (or Schedule) while the desktop is dark | The watch keeps it (`stoandl settings darkMode` reads it back after the sync); only the next flip of the desktop's style (light, then dark) sets it again. |
+| 5.99c | GNOME's Default is light | on GNOME (or Phosh), with the desktop dark and the watch dark: Settings → Appearance → Default, or `gsettings set org.gnome.desktop.interface color-scheme default` (portal value 0); then `prefer-light` (2) | The first logs one `Desktop appearance → watch Dark Mode Off` and the watch turns light; the second writes nothing (both are light). The row stays locked while following. |
+| 5.99d | A wrist change stays | on the wrist, Settings → Display → Dark Mode → Off (or Schedule) while the desktop is dark | The watch keeps it (`stoandl settings darkMode` reads it back after the sync); only the next flip of the desktop's style (light, then dark) sets it again, or a stoandl restart (`systemctl --user restart stoandl`), which logs `Desktop appearance → watch Dark Mode On` and applies the desktop's style again. |
 | 5.99e | A pin while following | `watch.darkMode = On` in stoandl.conf with the switch on; restart stoandl | One WARN `appearance.follow_desktop is on, so the pinned watch.darkMode is not applied; remove one`; on connect one INFO `Not applying watch pref darkMode: Follow desktop appearance (appearance.follow_desktop) sets it …` (DEBUG on later connects). |
-| 5.99f | Off leaves the last value | `stoandl daemon set appearance.follow_desktop false`; flip the desktop's style | The watch keeps the last Dark Mode; no `Desktop appearance →` lines; the row unlocks and loses `fromdesktop`. |
-| 5.99g | Older firmware | the Time 2 still on 4.47.3 (or the Time Steel), the switch on; flip the desktop | `Desktop appearance → watch Dark Mode On not sent: needs PebbleOS 4.48 or later, the watch runs v4.47.3`; nothing written; the Dark Mode row stays under *Needs newer watch firmware*. |
+| 5.99f | Off leaves the last value | `stoandl daemon set appearance.follow_desktop false`; flip the desktop's style | The watch keeps the last Dark Mode; one DEBUG `Desktop appearance → watch Dark Mode off (appearance.follow_desktop=false)`, then no `Desktop appearance → watch Dark Mode On`/`Off` lines on the flip; the row unlocks and loses `fromdesktop`. |
+| 5.99g | Older firmware | the Time 2 still on 4.47.3 (or the Time Steel), the switch on and the desktop dark; then update the Time 2 to 4.48.3 without touching the desktop | `Desktop appearance → watch Dark Mode On (needs PebbleOS 4.48 or later, the watch runs v4.47.3; it syncs once the watch is updated)`; the watch stays as it is; the Dark Mode row stays under *Needs newer watch firmware*. After the update and reconnect the watch turns dark by itself. |
 
 ## 5.100 Notification cards on PebbleOS 4.48 and older firmware  ⚠️ UNVERIFIED (needs the Time 2 on fw ≥ 4.48.0, updated from 4.47.3 straight to 4.48.3, and the Time Steel; 5.100d needs a Matrix account)
 

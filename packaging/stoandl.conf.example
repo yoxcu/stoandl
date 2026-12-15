@@ -386,9 +386,10 @@ language.auto_update = false
 
 # ── Watch appearance ─────────────────────────────────────────────────────────────────────────────
 # Follow this device's light/dark style (the desktop portal's color-scheme, as GNOME, Phosh and Plasma set
-# it) on the watch's Dark Mode: dark turns it on, light off (overriding a Scheduled Dark Mode), and no
-# preference leaves it alone. A change on the wrist stays until the style changes here; turning this off
-# leaves the watch as it is. Needs PebbleOS 4.48; while on, a watch.darkMode pin is not applied. Local only.
+# it) on the watch's Dark Mode: dark turns it on, light (GNOME's Default too) off, overriding a Scheduled
+# Dark Mode. A change on the wrist stays until the style changes here or stoandl restarts (which applies the
+# style again); turning this off leaves the watch as it is. Needs PebbleOS 4.48; while on, a watch.darkMode
+# pin is not applied. Local only.
 appearance.follow_desktop = false
 
 # ── Developer connection ─────────────────────────────────────────────────────────────────────────

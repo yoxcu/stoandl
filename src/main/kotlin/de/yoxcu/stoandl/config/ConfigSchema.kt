@@ -976,9 +976,10 @@ val GUI_CONFIG_FIELDS: List<ConfigField> = listOf(
         requires = "language.download=true") { it.languageAutoUpdate },
     toggle("appearance.follow_desktop", S_APPEARANCE, "Follow desktop appearance",
         "Switch the watch to Dark Mode with this device's dark style",
-        help = "Needs PebbleOS 4.48. A dark style turns the watch's Dark Mode on, a light one off, and this " +
-            "overrides a Scheduled Dark Mode; with no preference the watch is left alone. A change on the wrist " +
-            "stays until the style changes here. Turning this off leaves the watch as it is.") { it.appearanceFollowDesktop },
+        help = "Needs PebbleOS 4.48. A dark style turns the watch's Dark Mode on, a light one (GNOME's Default " +
+            "too) off, and this overrides a Scheduled Dark Mode. A change on the wrist stays until the style " +
+            "changes here or stoandl restarts, which applies the style again. Turning this off leaves the watch " +
+            "as it is.") { it.appearanceFollowDesktop },
     text("firmware.github_repo", advanced(P_FIRMWARE), "GitHub repository",
         "owner/repo that publishes the firmware",
         help = "Change only to follow a fork that publishes normal_‹board›_‹version›.pbz releases.",

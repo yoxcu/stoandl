@@ -20,6 +20,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 
 /** The portal's change signal, sent by the fake portal (a test class: the daemon only matches it generically). */
@@ -54,12 +55,36 @@ class DesktopAppearanceTest {
         override fun getObjectPath() = PORTAL_PATH
     }
 
-    /** A private bus; [body] gets a connection for the portal and its address. */
-    private fun withBus(body: (portal: DBusConnection, address: String) -> Unit) {
+    /** A private bus; [body] gets a connection for the portal and its address. With [activates], the bus can
+     *  D-Bus-activate the portal's name, and its activation touches that file (it never takes the name). */
+    private fun withBus(activates: File? = null, body: (portal: DBusConnection, address: String) -> Unit) {
         val daemon = listOf("/usr/bin/dbus-daemon", "/bin/dbus-daemon").map(::File).firstOrNull { it.canExecute() }
         assumeTrue(daemon != null, "dbus-daemon not installed")
         val dir = kotlin.io.path.createTempDirectory("stoandl-bus").toFile()
-        val proc = ProcessBuilder(daemon!!.path, "--session", "--nofork", "--print-address=1", "--address=unix:dir=${dir.path}")
+        // Only our own service directory (never the host's, which may hold a real portal).
+        val services = File(dir, "services").apply { mkdirs() }
+        if (activates != null) {
+            File(services, "$PORTAL_NAME.service").writeText(
+                "[D-BUS Service]\nName=$PORTAL_NAME\nExec=/bin/sh -c 'touch ${activates.path}'\n",
+            )
+        }
+        val config = File(dir, "bus.conf").apply {
+            writeText(
+                """<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+                 "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+                <busconfig>
+                  <type>session</type>
+                  <listen>unix:dir=${dir.path}</listen>
+                  <servicedir>${services.path}</servicedir>
+                  <policy context="default">
+                    <allow send_destination="*" eavesdrop="true"/>
+                    <allow eavesdrop="true"/>
+                    <allow own="*"/>
+                  </policy>
+                </busconfig>""".trimIndent(),
+            )
+        }
+        val proc = ProcessBuilder(daemon!!.path, "--config-file=${config.path}", "--nofork", "--print-address=1")
             .redirectError(ProcessBuilder.Redirect.DISCARD)
             .start()
         try {
@@ -138,6 +163,27 @@ class DesktopAppearanceTest {
             portal.exportObject(PORTAL_PATH, fake)
             portal.requestBusName(PORTAL_NAME)
             assertEquals(1, next())
+        }
+    }
+
+    /** A portal the session hasn't started yet is never D-Bus-activated by a read: started that early, before the
+     *  session imports `XDG_CURRENT_DESKTOP`, it would pick the wrong backends. */
+    @Test
+    fun `an activatable portal that isn't running is not started`() {
+        val marker = File(kotlin.io.path.createTempDirectory("stoandl-activation").toFile(), "activated")
+        try {
+            withBus(activates = marker) { portal, address ->
+                follow(address) { next, _ ->
+                    assertNull(next())
+                    // The session starts it: read then.
+                    portal.exportObject(PORTAL_PATH, FakePortal(2))
+                    portal.requestBusName(PORTAL_NAME)
+                    assertEquals(2, next())
+                }
+            }
+            assertFalse(marker.exists(), "the portal was D-Bus-activated")
+        } finally {
+            marker.parentFile.deleteRecursively()
         }
     }
 

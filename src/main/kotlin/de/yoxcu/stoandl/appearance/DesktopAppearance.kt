@@ -15,6 +15,7 @@ import org.freedesktop.dbus.annotations.DBusInterfaceName
 import org.freedesktop.dbus.connections.impl.DBusConnection
 import org.freedesktop.dbus.errors.ServiceUnknown
 import org.freedesktop.dbus.errors.UnknownMethod
+import org.freedesktop.dbus.interfaces.DBus
 import org.freedesktop.dbus.interfaces.DBusInterface
 import org.freedesktop.dbus.interfaces.DBusSigHandler
 import org.freedesktop.dbus.matchrules.DBusMatchRuleBuilder
@@ -39,8 +40,8 @@ interface PortalSettings : DBusInterface {
 
 /**
  * The desktop's light/dark preference: `org.freedesktop.appearance color-scheme` from the Settings portal
- * (`org.freedesktop.portal.Desktop`), which GNOME, Plasma (Mobile) and Phosh all serve. 0 is no preference, 1
- * prefers dark, 2 prefers light; what each means for the watch is [AppearanceSync]'s.
+ * (`org.freedesktop.portal.Desktop`), which GNOME, Plasma (Mobile) and Phosh all serve. 0 is no preference (GNOME's
+ * and Phosh's light style), 1 prefers dark, 2 prefers light; what each means for the watch is [AppearanceSync]'s.
  */
 fun interface DesktopAppearance {
     /** The `color-scheme` now, then each change of it; null while no portal answers. Follows the portal while
@@ -51,8 +52,10 @@ fun interface DesktopAppearance {
 /**
  * [DesktopAppearance] over the session bus. One private connection ([WatchedBus]) per collection, which waits in
  * [WatchedBus.awaitDisconnect]; a lost bus ends the flow. Both rules leave out a sender: dbus-java matches a sender
- * against the unique name, so a well-known one never fires. A desktop without the portal gets one INFO line and
- * no retry: the NameOwnerChanged rule reads it once it appears.
+ * against the unique name, so a well-known one never fires. A read never starts the portal: it asks only one that
+ * owns its name (NameHasOwner), since a portal D-Bus-activated before the session has imported its environment
+ * (`XDG_CURRENT_DESKTOP`) would pick the wrong backends for every app. A desktop without a running portal gets one
+ * INFO line and no retry: the NameOwnerChanged rule reads it once the session starts it.
  */
 class PortalDesktopAppearance(private val openBus: () -> WatchedBus = ::openWatchedSessionBus) : DesktopAppearance {
     override fun colorScheme(): Flow<Int?> = callbackFlow {
@@ -88,7 +91,7 @@ class PortalDesktopAppearance(private val openBus: () -> WatchedBus = ::openWatc
             for (r in reads) {
                 val value = read(conn)
                 if (value == NO_PORTAL) {
-                    if (!reported) log.info { "No desktop appearance portal ($PORTAL_NAME); the watch's Dark Mode stays as it is" }
+                    if (!reported) log.info { "No desktop appearance portal running ($PORTAL_NAME); the watch's Dark Mode stays as it is until one starts" }
                     reported = true
                     send(null)
                 } else {
@@ -106,15 +109,21 @@ class PortalDesktopAppearance(private val openBus: () -> WatchedBus = ::openWatc
         }
     }.flowOn(Dispatchers.IO)
 
-    /** The `color-scheme` the portal holds, null when it has none, [NO_PORTAL] when no portal answers. */
+    /** The `color-scheme` the portal holds, null when it has none, [NO_PORTAL] when no portal runs (never started
+     *  here) or answers. */
     private fun read(conn: DBusConnection): Int? = try {
-        val settings = conn.getRemoteObject(PORTAL_NAME, PORTAL_PATH, PortalSettings::class.java)
-        val value = try {
-            settings.ReadOne(APPEARANCE_NAMESPACE, COLOR_SCHEME)
-        } catch (_: UnknownMethod) {
-            settings.Read(APPEARANCE_NAMESPACE, COLOR_SCHEME)
+        val bus = conn.getRemoteObject("org.freedesktop.DBus", "/org/freedesktop/DBus", DBus::class.java)
+        if (!bus.NameHasOwner(PORTAL_NAME)) {
+            NO_PORTAL
+        } else {
+            val settings = conn.getRemoteObject(PORTAL_NAME, PORTAL_PATH, PortalSettings::class.java)
+            val value = try {
+                settings.ReadOne(APPEARANCE_NAMESPACE, COLOR_SCHEME)
+            } catch (_: UnknownMethod) {
+                settings.Read(APPEARANCE_NAMESPACE, COLOR_SCHEME)
+            }
+            colorSchemeOf(value)
         }
-        colorSchemeOf(value)
     } catch (e: CancellationException) {
         throw e
     } catch (_: ServiceUnknown) {

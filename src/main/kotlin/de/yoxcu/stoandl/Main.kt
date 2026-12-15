@@ -2512,12 +2512,13 @@ private fun printWatchPrefs(records: List<String>, filter: String?) {
     data class Row(
         val id: String, val name: String, val current: String,
         val default: String, val allowed: String, val description: String, val debug: Boolean, val help: String = "",
+        val flags: String = "",
     )
     val rows = records.mapNotNull { rec ->
         val f = rec.split('\t')
         if (f.size < 8) null
         else Row(id = f[0], name = f[6], current = f[2], default = f[3], allowed = f[4], description = f[7], debug = "debug" in f[5].split(','),
-            help = f.getOrElse(9) { "" })
+            help = f.getOrElse(9) { "" }, flags = f[5])
     }.let { all ->
         if (filter.isNullOrBlank()) all
         else all.filter { it.id.contains(filter, true) || it.name.contains(filter, true) }
@@ -2534,6 +2535,7 @@ private fun printWatchPrefs(records: List<String>, filter: String?) {
             println("    ${r.name}" + if (r.description.isNotEmpty()) " — ${r.description}" else "")
             if (r.help.isNotEmpty()) println("    ${r.help}")
             println("    current: ${r.current}    default: ${r.default}    allowed: ${r.allowed}")
+            if (r.flags.isNotEmpty()) println("    flags: ${r.flags}")
         }
     } else {
         // Overview: SETTING / NAME / CURRENT (filter to also see allowed values + descriptions).
