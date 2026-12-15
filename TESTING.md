@@ -569,7 +569,7 @@ without bound. Prune manually if needed.
 
 ---
 
-## 5.9 Time / timezone sync  ✅ Verified on hardware (5.84a ⚠️ UNVERIFIED: libpebble3's hourly check)
+## 5.9 Time / timezone sync  ✅ Verified on hardware (5.9a ⚠️ UNVERIFIED: libpebble3's hourly check)
 
 The watch clock is set at connect by libpebble3's negotiator (`SetUTC` = unix time + UTC offset +
 timezone name) and on a watch-initiated `GetTimeUtcRequest`. While connected, libpebble3 also checks it
@@ -588,11 +588,11 @@ needs privilege (`timedatectl` uses polkit).
 | 5.82 | Timezone change re-syncs | with the watch connected, `sudo timedatectl set-timezone America/New_York` (then set it back) | Log (INFO): `timedate1 changed (tz now America/New_York) — re-syncing watch clock` then libpebble's `updateTime`; the watch's displayed time updates to the new offset — **without** disconnecting/reconnecting. (The daemon invalidates the JVM's cached default zone on the change; before that fix the resend carried the stale offset and only a restart picked up the new zone.) On a watchface that shows no seconds the visible change lands at the next minute boundary — the `SetUTC` is sent immediately, the face just redraws per minute. |
 | 5.83 | NTP toggle | `sudo timedatectl set-ntp true` (or false) | Same `timedate1 changed` re-sync fires (harmless extra `SetUTC`). |
 | 5.84 | No system bus | n/a in normal use | If the system bus is unavailable the monitor logs a DEBUG `unavailable` line and is skipped; connect-time sync is unaffected. |
-| 5.84a | Hourly drift check | `STOANDL_LOG=DEBUG`, the watch connected for a few hours with the phone awake; then `sudo timedatectl set-ntp false`, `sudo timedatectl set-time "+5s"` style step (`date -s "$(date -d '+5 seconds')"`), wait for the next hourly check, `set-ntp true` | Once an hour a `SystemService` line `Watch time drift=…, not updating` (drift under 2 s), and no `updateTime`. After the manual step of more than 2 s: `Watch time drift=… zoneUnchanged=true`, then `updateTime` and the watch shows the stepped time; no `SetUTC` from the check otherwise. |
+| 5.9a | Hourly drift check | `STOANDL_LOG=DEBUG`, the watch connected for a few hours with the phone awake; then `sudo timedatectl set-ntp false`, `sudo timedatectl set-time "+5s"` style step (`date -s "$(date -d '+5 seconds')"`), wait for the next hourly check, `set-ntp true` | Once an hour a `SystemService` line `Watch time drift=…, not updating` (drift under 2 s), and no `updateTime`. After the manual step of more than 2 s: `Watch time drift=… zoneUnchanged=true`, then `updateTime` and the watch shows the stepped time; no `SetUTC` from the check otherwise. |
 
 **Known limitation:** timedated does **not** signal a plain DST rollover (the `Timezone` property is
 unchanged — only the offset moves) nor a bare `timedatectl set-time` wall-clock step. Those reach the
-watch through libpebble3's hourly check (5.84a), so within an awake hour rather than at once, or at the
+watch through libpebble3's hourly check (5.9a), so within an awake hour rather than at once, or at the
 next reconnect or a watch-initiated time request.
 
 ---

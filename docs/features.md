@@ -426,8 +426,9 @@ startup, so the cache is invalidated first, else the resend would carry the stal
 `timedatectl set-timezone` / a DE timezone toggle and NTP enable/sync at once. A plain DST rollover or a
 bare `set-time` clock step isn't signalled by timedated; it reaches the watch within an awake hour through
 libpebble3's hourly check (since `1feecdf0`: a `GetTime` with a 10 s timeout, then a `SetUTC` only on ≥ 2 s
-drift or a changed zone id or offset), which reads the same cached zone the follower invalidates. Automatic,
-no command. _Hardware-verified. [TESTING.md §5.9](../TESTING.md)._
+drift or a changed zone id or offset), which reads the same cached zone the follower invalidates (_to be
+tested_, [TESTING §5.9a](../TESTING.md)). Automatic,
+no command. _Hardware-verified, the hourly check excepted. [TESTING.md §5.9](../TESTING.md)._
 
 ### Health / activity sync
 
