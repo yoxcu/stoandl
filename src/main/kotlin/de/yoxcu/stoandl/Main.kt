@@ -191,7 +191,7 @@ private fun printUsage() {
     row("sync", "list · enable/disable <service>")
     row("weather", "[sync] · search <city> [--add [n]]")
     row("calendar", "list sources sync enable disable add remove passwd dump")
-    row("", "todo todos")
+    row("", "icon todo todos")
     row("health", "[days] hr sync activities dump")
     row("datalog", "list dump tail")
     println("Maintenance")
@@ -325,9 +325,11 @@ private fun ctl(args: Array<String>) {
                     } else {
                         cals.forEach { entry ->
                             val p = entry.split('\t')
-                            println("  %-4s %-30s %s".format(p.getOrElse(0) { "" }, p.getOrElse(1) { entry }, p.getOrElse(2) { "" }))
+                            val icon = p.getOrElse(4) { "" }.let { if (it.isEmpty()) "" else "  icon $it" }
+                            println("  %-4s %-30s %s%s".format(p.getOrElse(0) { "" }, p.getOrElse(1) { entry }, p.getOrElse(2) { "" }, icon))
                         }
                         println("\nToggle one with:  stoandl calendar disable <id|name>")
+                        println("Its pins' icon:   stoandl calendar icon <id|name> <icon|default>")
                     }
                 }
                 "sync" -> withControl(CTL_SLOW_REPLY_TIMEOUT_MS) { control ->
@@ -340,6 +342,22 @@ private fun ctl(args: Array<String>) {
                     }
                     withControl { control ->
                         handleStatusResponse(control.SetCalendarEnabled(query, sub == "enable"))
+                    }
+                }
+                "icon" -> {
+                    // The icon is the last word, so a calendar name may have spaces.
+                    val words = args.drop(2)
+                    if (words.size < 2) {
+                        System.err.println(
+                            "Usage: stoandl calendar icon <id|name> <icon|default>\n" +
+                                "  The icon of the calendar's pins on the watch: a name from `stoandl notif styles`, or default\n" +
+                                "  for the calendar icon. It stays with the calendar while its name does: one renamed on its\n" +
+                                "  server, or whose file moved under a new name, is a new calendar.",
+                        )
+                        System.exit(EXIT_USAGE); return
+                    }
+                    withControl { control ->
+                        handleStatusResponse(control.SetCalendarIcon(words.dropLast(1).joinToString(" "), words.last()))
                     }
                 }
                 "sources", "accounts" -> withControl { control -> printCalendarSources(control) }
@@ -370,7 +388,7 @@ private fun ctl(args: Array<String>) {
                 }
                 else -> {
                     System.err.println(
-                        "Usage: stoandl calendar <list|sources|sync|enable <id|name>|disable <id|name>|\n" +
+                        "Usage: stoandl calendar <list|sources|sync|enable <id|name>|disable <id|name>|icon <id|name> <icon|default>|\n" +
                             "                          add <caldav|ical|ics> <url|path> [username]|passwd <id>|remove <id>|dump <file|url>|\n" +
                             "                          todo <title> [--due YYYY-MM-DD[THH:MM]] [--note <text>]|todos>",
                     )

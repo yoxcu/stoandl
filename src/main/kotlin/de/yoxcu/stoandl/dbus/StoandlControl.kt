@@ -141,14 +141,22 @@ interface StoandlControl : DBusInterface {
     fun SyncCalendar(): String
 
     /** List the synced calendars, one per entry, tab-separated
-     *  `id \t name \t enabled|disabled \t accountId`. `accountId` is the owning source's id (see
+     *  `id \t name \t enabled|disabled \t accountId \t icon`. `accountId` is the owning source's id (see
      *  [ListCalendarSources]) so the GUI can group calendars under their CalDAV account / iCal feed /
-     *  .ics source; it's `discover` for auto-discovered local calendars and empty if unknown. */
+     *  .ics source; it's `discover` for auto-discovered local calendars and empty if unknown. `icon` is the
+     *  pin icon set with [SetCalendarIcon] (a TimelineIcon name), empty for the calendar icon. */
     fun ListCalendars(): List<String>
 
     /** Enable or disable a calendar by numeric id or name substring. Status-prefixed return
      *  (`ok:`/`notfound:`/`ambiguous:`/`notready:`/`error:`). */
     fun SetCalendarEnabled(query: String, enabled: Boolean): String
+
+    /** Set the icon of a calendar's pins (calendar by numeric id or name substring, as for
+     *  [SetCalendarEnabled]): a TimelineIcon name or `system://images/…` code the watch has a small version
+     *  of (the `icon` rows of [NotifStyleChoices]), or `default`/`none` for the calendar icon. libpebble3
+     *  keeps it with the calendar and re-syncs its pins; it follows the calendar to a new id only when the
+     *  name is the same. Status-prefixed return (`ok:`/`notfound:`/`ambiguous:`/`notready:`/`error:`). */
+    fun SetCalendarIcon(query: String, icon: String): String
 
     /** List the editable calendar *sources* (the things you add/edit/remove, vs the discovered
      *  calendars from [ListCalendars]). Each entry is tab-separated

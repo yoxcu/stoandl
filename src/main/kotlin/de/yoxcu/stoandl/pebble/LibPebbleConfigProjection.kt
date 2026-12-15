@@ -35,7 +35,7 @@ import kotlin.time.Duration.Companion.minutes
  * offered in the next connection's handshake, after which the watch reports the notification on screen
  * (WatchActionRouter). The notification catch-up window (`notification.catch_up_minutes`; libpebble3's
  * NotificationCatchUp), the calendar knobs PhoneCalendarSyncer reads live (`calendar.reminders`,
- * `calendar.show_declined`, `calendar.reminder_vibe`), plugins with their permission policy
+ * `calendar.show_declined`, `calendar.pin_colors`, `calendar.reminder_vibe`), plugins with their permission policy
  * (`plugins.*`; `enablePlugins` is the master switch PluginRegistry, LockerPluginLoader and AppPermissions
  * follow live), the locker's face order (`apps.order_faces_by_last_used`) and `music.seek_when_available`
  * (read by Android's music control only; MprisMusicControl applies the same key itself).
@@ -47,6 +47,7 @@ fun libPebbleConfigOf(cfg: StoandlConfig): LibPebbleConfig = LibPebbleConfig(
         proactivelyDownloadAppUpdates = false,
         calendarReminders = cfg.calendarReminders,
         calendarShowDeclinedEvents = cfg.calendarShowDeclined,
+        calendarPinColors = cfg.calendarPinColors,
         overrideCalendarVibePattern = cfg.calendarReminderVibe?.let(::vibePatternName),
         enablePlugins = cfg.pluginsEnabled,
         permissionPolicy = when (cfg.pluginsPermissionPolicy) {

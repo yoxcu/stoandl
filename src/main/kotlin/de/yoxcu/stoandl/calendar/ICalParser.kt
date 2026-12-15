@@ -7,6 +7,7 @@ import io.rebble.libpebblecommon.calendar.CalendarEvent
 import io.rebble.libpebblecommon.calendar.EventAttendee
 import io.rebble.libpebblecommon.calendar.EventReminder
 import net.fortuna.ical4j.data.CalendarBuilder
+import net.fortuna.ical4j.model.Calendar
 import net.fortuna.ical4j.model.Component
 import net.fortuna.ical4j.model.Parameter
 import net.fortuna.ical4j.model.Property
@@ -78,13 +79,40 @@ internal object ICalParser {
         start: Instant,
         end: Instant,
         zone: ZoneId = ZoneId.systemDefault(),
-    ): List<CalendarEvent> {
+    ): List<CalendarEvent> = read(icalText, calendarId, start, end, zone)?.events.orEmpty()
+
+    /** A calendar's events ([parse]) and its own colour ([CalendarColor]; 0: none). */
+    class Parsed(val events: List<CalendarEvent>, val color: Int)
+
+    /** [parse], with the calendar's colour; null when [icalText] isn't iCalendar (logged). */
+    fun read(
+        icalText: String,
+        calendarId: String,
+        start: Instant,
+        end: Instant,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Parsed? {
         val cal = try {
             CalendarBuilder().build(StringReader(icalText))
         } catch (e: Exception) {
             log.warn { "Failed to parse iCalendar for '$calendarId': ${e.message}" }
-            return emptyList()
+            return null
         }
+        return Parsed(events(cal, calendarId, start, end, zone), colorOf(cal))
+    }
+
+    /** The VCALENDAR's colour: `X-APPLE-CALENDAR-COLOR` (hex, Apple's convention, which other servers' feeds
+     *  follow), else RFC 7986's `COLOR` (a CSS colour name). A `COLOR` inside an event is that event's own. */
+    private fun colorOf(cal: Calendar): Int {
+        fun text(name: String) = cal.getProperty<Property>(name).orElse(null)?.value?.takeIf { it.isNotBlank() }
+        return text(X_APPLE_CALENDAR_COLOR)?.let(CalendarColor::parseHex)?.takeIf { it != 0 }
+            ?: CalendarColor.parse(text(COLOR))
+    }
+
+    private const val X_APPLE_CALENDAR_COLOR = "X-APPLE-CALENDAR-COLOR"
+    private const val COLOR = "COLOR"
+
+    private fun events(cal: Calendar, calendarId: String, start: Instant, end: Instant, zone: ZoneId): List<CalendarEvent> {
         // ical4j iterates recurrences in the QUERY PERIOD's temporal type, and that type must match
         // the event's DTSTART resolution or java.time throws "Unsupported unit: …":
         //   - date-time events need a date-time window — java.time.Instant lacks WEEKS/MONTHS/YEARS,

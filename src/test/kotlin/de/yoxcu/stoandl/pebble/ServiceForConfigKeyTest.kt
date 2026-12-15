@@ -8,7 +8,7 @@ import kotlin.test.assertNull
 /** A config write re-applies only what it changes: each calendar re-sync costs a re-read of every calendar. */
 class ServiceForConfigKeyTest {
     private val refresh = listOf("calendar.enabled", "calendar.discover", "calendar.sync_interval")
-    private val projected = listOf("calendar.reminders", "calendar.show_declined", "calendar.reminder_vibe")
+    private val projected = listOf("calendar.reminders", "calendar.show_declined", "calendar.pin_colors", "calendar.reminder_vibe")
 
     @Test
     fun `every calendar key is mapped on purpose`() {

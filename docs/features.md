@@ -334,6 +334,7 @@ stoandl calendar add caldav https://dav.example.com/alice/ alice   # prompts (no
 stoandl calendar passwd <id>          # change a stored CalDAV password
 stoandl calendar remove <id>          # drop a source (and its stored password)
 stoandl calendar disable <id|name>    # stop syncing one calendar (enable to undo)
+stoandl calendar icon <id|name> GenericEmail   # its pins' icon (default: the calendar icon)
 stoandl calendar sync                 # force a re-read now
 stoandl calendar dump <file|url>      # parse + print events offline (no daemon/watch needed)
 ```
@@ -825,6 +826,26 @@ apps install` (and the GUI's install toast) says so after a successful install (
 
 Off-device: `LockerAppsTest`, `OversizedIconNoteTest`; upstream's `LockerEntryLauncherVisibilityTest` runs in the
 fork's jvmTest; the GUI's mock smoke hides an app and shows it again.
+
+### Calendar pin icon and colour
+
+_Implemented — to be tested ([TESTING.md §5.102](../TESTING.md)):_ as in the official app (libpebble3 `231a0b12`,
+`d65a84e9`):
+
+- **Icon:** each calendar's pins can have their own icon instead of the calendar icon: `stoandl calendar icon
+  <id|name> <icon|default>`, or the *Pin icon* row under an enabled calendar on Settings → Calendar → Accounts and
+  feeds (the per-app notification icons). Any icon the watch has a small version of (`stoandl notif styles`). The
+  icon stays with the calendar while its name does: one renamed on its server, or a file moved under a new name,
+  starts on the calendar icon again. `calendar list` shows it.
+- **Colour:** each calendar's pins take the calendar's colour as their background, with black or white text,
+  whichever reads (`calendar.pin_colors`, on by default, as upstream; the GUI's *Calendar colours*). The colour is
+  CalDAV's `calendar-color` (what Nextcloud, Radicale, iCloud and most clients set), or a calendar file's or iCal
+  feed's `X-APPLE-CALENDAR-COLOR` or `COLOR`. A file's or feed's colour is read with its events, so a new or
+  changed one reaches the pins one sync later. The watch shows the nearest of its 64 colours (rounded now, by
+  libpebble3's `toProtocolNumber`).
+
+Off-device: `CalendarChoiceTest`, `CalendarColorTest`, `LibPebbleConfigProjectionTest`; upstream's
+`CalendarPinIconTest` and `CalendarPinColorTest` run in the fork's jvmTest; the GUI's mock smoke picks a pin icon.
 
 ### Watch list: case colour and shape, a firmware install's reboot
 

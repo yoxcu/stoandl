@@ -65,6 +65,12 @@ class LibPebbleConfigProjectionTest {
     }
 
     @Test
+    fun `calendar pin colours are on by default, as upstream has them, and follow the config`() {
+        assertTrue(libPebbleConfigOf(base).watchConfig.calendarPinColors)
+        assertFalse(libPebbleConfigOf(base.copy(calendarPinColors = false)).watchConfig.calendarPinColors)
+    }
+
+    @Test
     fun `face order (off by default) and podcast seek (on by default) follow the config`() {
         assertFalse(libPebbleConfigOf(base).watchConfig.orderWatchfacesByLastUsed)
         assertTrue(libPebbleConfigOf(base).watchConfig.musicSeekWhenAvailable)

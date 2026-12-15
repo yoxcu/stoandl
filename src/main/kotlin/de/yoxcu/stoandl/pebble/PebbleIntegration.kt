@@ -241,6 +241,10 @@ import de.yoxcu.stoandl.calendar.LinuxSystemCalendar
 import de.yoxcu.stoandl.calendar.calendarDiscoveryDirs
 import de.yoxcu.stoandl.calendar.calindoriCalendars
 import de.yoxcu.stoandl.calendar.calindoriSyncLocks
+import de.yoxcu.stoandl.calendar.CalendarIconChoice
+import de.yoxcu.stoandl.calendar.CalendarMatch
+import de.yoxcu.stoandl.calendar.calendarIconChoice
+import de.yoxcu.stoandl.calendar.resolveCalendar
 import de.yoxcu.stoandl.calendar.SourceHealth
 import de.yoxcu.stoandl.calendar.NewTodo
 import de.yoxcu.stoandl.calendar.TodoDue
@@ -1770,6 +1774,7 @@ class PebbleIntegration(
             onSync = { stampSync("calendar") },
             onRefresh = { scope.launch { todoWriter.flush() } },
             wakeups = lateWakeups,
+            storedColors = { libPebbleRef.get()?.calendars()?.first().orEmpty().associate { it.platformId to it.color } },
         )
 
     /** The one path a to-do takes (an extension's `addTodo`, D-Bus `AddTodo`): read its due, then write it. */
@@ -3492,8 +3497,10 @@ private class StoandlControlImpl(
         return try {
             runBlocking { lp.calendars().first() }.map {
                 // The 4th column is the owning source id (accountId) so the GUI can nest calendars under
-                // their CalDAV account / iCal feed / .ics source; empty for an unknown/legacy calendar.
-                "${it.id}\t${it.name}\t${if (it.enabled) "enabled" else "disabled"}\t${cal?.accountIdFor(it.platformId) ?: ""}"
+                // their CalDAV account / iCal feed / .ics source; empty for an unknown/legacy calendar. The
+                // 5th is the pin icon chosen for it (SetCalendarIcon), by name; empty: the calendar icon.
+                "${it.id}\t${it.name}\t${if (it.enabled) "enabled" else "disabled"}\t${cal?.accountIdFor(it.platformId) ?: ""}" +
+                    "\t${TimelineIcon.fromCode(it.iconCode)?.name ?: ""}"
             }
         } catch (e: Exception) {
             log.warn(e) { "ListCalendars failed" }
@@ -3518,24 +3525,38 @@ private class StoandlControlImpl(
     override fun SetCalendarEnabled(query: String, enabled: Boolean): String {
         val lp = libPebbleRef.get() ?: return "notready:libPebble not ready"
         return try {
-            val cals = runBlocking { lp.calendars().first() }
-            // Exact id wins, then an exact (case-insensitive) name — so a calendar whose name is a
-            // substring of another (e.g. "Work" vs "Workout") can be picked in full — then substring.
-            val matches = query.toIntOrNull()?.let { id -> cals.filter { it.id == id } }?.takeIf { it.isNotEmpty() }
-                ?: cals.filter { it.name.equals(query, ignoreCase = true) }.takeIf { it.isNotEmpty() }
-                ?: cals.filter { it.name.contains(query, ignoreCase = true) }
-            when {
-                matches.isEmpty() -> "notfound:No calendar matching '$query'"
-                matches.size > 1 -> "ambiguous:" + matches.joinToString("; ") { "${it.id}:${it.name}" } +
-                    " — type the exact name or the id to pick just one"
-                else -> {
-                    lp.updateCalendarEnabled(matches.first().id, enabled)
+            when (val m = resolveCalendar(runBlocking { lp.calendars().first() }, query)) {
+                is CalendarMatch.Refused -> m.status
+                is CalendarMatch.Found -> {
+                    lp.updateCalendarEnabled(m.calendar.id, enabled)
                     calendarSyncRef.get()?.requestRefresh()
-                    "ok:${if (enabled) "Enabled" else "Disabled"} ${matches.first().name}"
+                    "ok:${if (enabled) "Enabled" else "Disabled"} ${m.calendar.name}"
                 }
             }
         } catch (e: Exception) {
             log.warn(e) { "SetCalendarEnabled failed" }
+            "error:${e.message ?: "failed"}"
+        }
+    }
+
+    override fun SetCalendarIcon(query: String, icon: String): String {
+        val lp = libPebbleRef.get() ?: return "notready:libPebble not ready"
+        val choice = when (val c = calendarIconChoice(icon)) {
+            is CalendarIconChoice.Refused -> return c.status
+            is CalendarIconChoice.Store -> c
+        }
+        return try {
+            when (val m = resolveCalendar(runBlocking { lp.calendars().first() }, query)) {
+                is CalendarMatch.Refused -> m.status
+                is CalendarMatch.Found -> {
+                    // libpebble3 re-syncs the calendar pins itself after storing it.
+                    lp.updateCalendarIcon(m.calendar.id, choice.code)
+                    val name = TimelineIcon.fromCode(choice.code)?.name
+                    "ok:${m.calendar.name}: ${if (name != null) "icon $name" else "the calendar icon"}"
+                }
+            }
+        } catch (e: Exception) {
+            log.warn(e) { "SetCalendarIcon failed" }
             "error:${e.message ?: "failed"}"
         }
     }
@@ -4866,4 +4887,4 @@ internal fun serviceForConfigKey(key: String): String? = when {
 }
 
 /** The calendar keys [libPebbleConfigOf] projects into the WatchConfig PhoneCalendarSyncer follows. */
-private val LIBPEBBLE_CALENDAR_KEYS = setOf("calendar.reminders", "calendar.show_declined", "calendar.reminder_vibe")
+private val LIBPEBBLE_CALENDAR_KEYS = setOf("calendar.reminders", "calendar.show_declined", "calendar.pin_colors", "calendar.reminder_vibe")

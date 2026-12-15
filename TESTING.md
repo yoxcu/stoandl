@@ -3188,3 +3188,27 @@ platform (PebbleOS `71c1aa06a` shows the default icon for it). Off-device: daemo
 | 5.101b | It stays hidden | after 5.101a: a locker refresh (restart stoandl, or reconnect the watch), then `stoandl apps install <the same app>.pbw` again | Still `hidden` in `stoandl apps` and still absent from the launcher after both. |
 | 5.101c | Show again | `stoandl apps show "<app>"` (or the GUI switch *Show in watch launcher* back on); `apps show` again | `ok:<app> is shown in the watch launcher`; it is back in the launcher, the picker and Background App. The second call: `ok:<app> is already shown in the watch launcher`. In the GUI the switch of an app not on the watch yet is greyed out with "It isn't on the watch yet". |
 | 5.101d | Oversized menu icon | a watch on fw ≥ 4.46: `stoandl apps install <big-icon>.pbw` (`unzip -l` shows the pbpack; any app whose menu icon resource is over 8192 bytes); then the same on fw ≤ 4.45 if one is at hand | ≥ 4.46: `Sideloaded <file> (its launcher icon is over 8 KiB: the watch shows the default icon)`, and the launcher shows the default icon. ≤ 4.45: no note. An app with a normal icon: no note on either. |
+
+## 5.102 Calendar pin icon and colour  ⚠️ UNVERIFIED (needs the Time 2 (emery) and the Time Steel (basalt, a colour display), a CalDAV account with a coloured calendar, and a local `.ics` file)
+
+`SetCalendarIcon` (`stoandl calendar icon <id|name> <icon|default>`, the GUI's *Pin icon* row under an enabled
+calendar on Settings → Calendar → Accounts and feeds) stores the icon's `system://` code with the calendar through
+libpebble3's `updateCalendarIcon` (upstream `231a0b12`, Room 55), which re-syncs that calendar's pins; only icons
+with a small version are taken (`timelineIconOf`). `ListCalendars` reports it as a fifth column. libpebble3 carries
+it to a calendar's new row only when the name is the same (stoandl's `ownerId` is empty). Each calendar's colour
+(`CalendarEntity.color`, ARGB) comes from CalDAV's `calendar-color` (Apple's namespace, read from a 200 propstat of
+the discovery and listing PROPFINDs) or, for a file or iCal feed, its `X-APPLE-CALENDAR-COLOR` or RFC 7986 `COLOR`
+from the last parse: a colour new or changed in a file shows one sync later; after a restart the colour stored at
+the last sync stands in until the file is read again. libpebble3 (`d65a84e9`) paints a pin's background with it,
+and its text black or white as the firmware's `gcolor_legible_over` would, while `calendar.pin_colors` is on (the
+default). Off-device: `CalendarChoiceTest`, `CalendarColorTest`, `LibPebbleConfigProjectionTest`,
+`ServiceForConfigKeyTest`, `ConfigSchemaTest`; fork `CalendarPinIconTest`, `CalendarPinColorTest` (upstream's); the
+GUI's mock smoke logs `stoandl-smoke: calendar pin icons …` and a pick.
+
+| # | Test | Steps | Expected |
+|---|------|-------|----------|
+| 5.102a | Pin icon | `stoandl calendar list`; `stoandl calendar icon "<a calendar with an event today>" GenericEmail`; look at its pin in the timeline and the pin's detail; restart stoandl; then remove its source and add it again (`stoandl calendar remove <id>`, `calendar add …` with the same URL or file, so the same name); `calendar icon <it> ThumbsUp`; `calendar icon <it> default` | `ok:<name>: icon GenericEmail`; `calendar list` prints `icon GenericEmail` after it (the GUI's *Pin icon* row: *Email*); within a few seconds the pin shows the envelope in the list and the detail. Still the envelope after the restart and after the source is back. ThumbsUp: `error:Icon 'ThumbsUp' has no small version on the watch …`, nothing changes. `default`: the calendar icon again, and `calendar list` prints no icon. |
+| 5.102b | Pin colour | a CalDAV calendar with a colour set in its web app or client (Nextcloud: the calendar's colour dot), an event today; `stoandl calendar sync`; the pin on the Time 2 and the Time Steel, in the timeline list and opened; then the same for a `.ics` file whose VCALENDAR carries `X-APPLE-CALENDAR-COLOR:#0088CC` (run `calendar sync` twice: its colour is read with its events) | The pin's background is the calendar's colour, rounded to the watch's 64 colours, with black or white text, whichever reads; the same on both watches. The `.ics` calendar's pin turns Tiffany Blue (`#00AAAA`) after the second sync. A calendar without a colour keeps the uncoloured pin. |
+| 5.102c | Orange against the layout | a calendar coloured orange (`#FF5500`): its pin in the list, opened, and its reminder when it fires | The title, time, location and icon stay legible on the orange; nothing of the layout's own sunset-orange accent disappears into it, or note what does (Record:). |
+| 5.102d | Colours off | `stoandl daemon set calendar.pin_colors false` (or the GUI's *Calendar colours* switch); wait ~10 s; then `true` again | Off: every calendar pin is uncoloured within a few seconds, no restart; on: the colours are back. `stoandl daemon get calendar.pin_colors` follows. |
+| 5.102e | Rounding to the palette | a `.ics` file with `X-APPLE-CALENDAR-COLOR:#FF8020`, an event today; `calendar sync` twice; open the pin | The background is Chrome Yellow (`#FFAA00`, rounded: libpebble3's `toProtocolNumber` now rounds each channel), not Orange (`#FF5500`, which the old truncation gave). The notification colours stoandl offers (`notif styles`) are all on the palette and look as before; a watchapp's own off-palette pin colour may move by one step. |

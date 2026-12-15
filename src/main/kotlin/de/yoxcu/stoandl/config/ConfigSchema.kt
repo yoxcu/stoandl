@@ -632,6 +632,10 @@ val GUI_CONFIG_FIELDS: List<ConfigField> = listOf(
             "~/calendars. Nothing leaves this device. Online calendars are added under Accounts and feeds.") {
         it.calendarDiscover
     },
+    toggle("calendar.pin_colors", S_CALENDAR, "Calendar colours",
+        "Colour each calendar's pins with the calendar's colour",
+        help = "The colour comes from the CalDAV server or the calendar file. A colour changed in a file or feed " +
+            "reaches the pins one sync later. Off: pins look like any other.") { it.calendarPinColors },
     toggle("calendar.reminders", S_REMINDERS, "Event reminders",
         "The watch buzzes before events",
         help = "Uses each event's own reminders. Off keeps the pins but the watch stays quiet.") { it.calendarReminders },

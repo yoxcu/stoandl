@@ -206,6 +206,9 @@ data class StoandlConfig(
     val calendarReminders: Boolean,
     /** Events you declined still become pins. Read live. */
     val calendarShowDeclined: Boolean,
+    /** Each calendar's pins take the calendar's colour (from its CalDAV server or its file), libpebble3's
+     *  `calendarPinColors`. Read live. */
+    val calendarPinColors: Boolean,
     /** Vibration for every calendar reminder: a name from libpebble3's vibe-pattern table (`Standard`,
      *  `Pulses`, …); null = the watch's own default. Read live. */
     val calendarReminderVibe: String?,
@@ -557,6 +560,7 @@ data class StoandlConfig(
                     ?.takeIf { it > 0 } ?: DEFAULT_CALENDAR_INTERVAL_MINUTES,
                 calendarReminders = map["calendar.reminders"]?.let { parseBool(it) } ?: true,
                 calendarShowDeclined = parseBool(map["calendar.show_declined"]),
+                calendarPinColors = map["calendar.pin_colors"]?.let { parseBool(it) } ?: true,
                 calendarReminderVibe = map["calendar.reminder_vibe"]?.trim()?.takeIf { it.isNotEmpty() },
                 calendarTodos = map["calendar.todos"]?.trim()?.let(::expandTilde).orEmpty(),
                 voiceBackend = parseVoiceBackend(map["voice.backend"]),

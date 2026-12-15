@@ -52,6 +52,9 @@ internal class RawCalendar(
      *  re-parsing on every change signal. Never throws; null when it can't be read (the next fetch says
      *  why). No fingerprint (CalDAV, iCal URL): the last fetch holds until the next change signal. */
     val fingerprint: (suspend () -> Any?)? = null,
+    /** The calendar's colour (ARGB, [CalendarColor]; 0: it has none), or null while it isn't known: a file or
+     *  feed not parsed since the daemon started ([ParsedColors]), a CalDAV URL that wasn't discovered. */
+    val color: () -> Int? = { null },
 )
 
 /**
@@ -93,8 +96,7 @@ private fun icsFileCalendar(
         fetchEvents = { start, end ->
             try {
                 val text = withContext(Dispatchers.IO) { file.readText() }
-                ICalParser.parse(text, calendarId = path, start = start, end = end)
-                    .also { health?.ok(accountId, path) }
+                parsedEvents(text, path, start, end).also { health?.ok(accountId, path) }
             } catch (e: Exception) {
                 log.warn { "Failed to read calendar file ${file.path}: ${e.message}" }
                 health?.failed(accountId, path, "Can't read ${file.name}: ${e.message ?: e::class.simpleName}")
@@ -111,8 +113,15 @@ private fun icsFileCalendar(
                 null
             }
         },
+        color = { ParsedColors.of(path) },
     )
 }
+
+/** [ICalParser.parse] for a calendar that is one iCalendar text (a file, a feed), keeping its colour for
+ *  [RawCalendar.color]. */
+private fun parsedEvents(text: String, platformId: String, start: Instant, end: Instant): List<CalendarEvent> =
+    ICalParser.read(text, calendarId = platformId, start = start, end = end)
+        ?.also { ParsedColors.put(platformId, it.color) }?.events.orEmpty()
 
 /** A local calendar file's content, for [RawCalendar.fingerprint]. */
 internal data class FileFingerprint(val length: Int, val crc32: Long)
@@ -256,8 +265,7 @@ internal class IcalUrlSource(
                         health.failed(SourceId.ical(url), url, httpProblem(resp.status.value))
                         emptyList()
                     } else {
-                        ICalParser.parse(resp.bodyAsText(), calendarId = url, start = start, end = end)
-                            .also { health.ok(SourceId.ical(url), url) }
+                        parsedEvents(resp.bodyAsText(), url, start, end).also { health.ok(SourceId.ical(url), url) }
                     }
                 } catch (e: Exception) {
                     log.warn { "Failed to fetch iCal feed $url: ${e.message}" }
@@ -265,6 +273,7 @@ internal class IcalUrlSource(
                     emptyList()
                 }
             },
+            color = { ParsedColors.of(url) },
         )
     }
 }
@@ -286,8 +295,9 @@ internal class CalDavSource(
     /** A configured account: an opaque [id] (the source/secret key), its [url] and [username]. The
      *  password is NOT held here — it's resolved per sync from [secretStore] under `caldav:<id>`. */
     data class Entry(val id: String, val url: String, val username: String)
-    /** [todos]: the collection takes VTODO (its supported-calendar-component-set lists it, or it has none). */
-    private data class Collection(val url: String, val name: String, val todos: Boolean = true)
+    /** [todos]: the collection takes VTODO (its supported-calendar-component-set lists it, or it has none).
+     *  [color]: its `calendar-color` ([CalendarColor]; 0: none), null for a URL that wasn't discovered. */
+    private data class Collection(val url: String, val name: String, val todos: Boolean = true, val color: Int? = null)
 
     override suspend fun calendars(): List<RawCalendar> = entries.flatMap { e ->
         val accountId = SourceId.caldav(e.id)
@@ -309,6 +319,7 @@ internal class CalDavSource(
         name = col.name,
         accountId = accountId,
         acceptsTodos = col.todos,
+        color = { col.color },
         fetchEvents = { start, end ->
             try {
                 val resp = client.request(col.url) {
@@ -348,7 +359,7 @@ internal class CalDavSource(
             val xml = propfind(baseUrl, auth, "0", PROPFIND_DISCOVER)
             val info = withContext(Dispatchers.IO) { parseDiscover(xml) }
             when {
-                info.selfIsCalendar -> listOf(Collection(baseUrl, info.selfName ?: urlLabel(baseUrl), info.selfTodos))
+                info.selfIsCalendar -> listOf(Collection(baseUrl, info.selfName ?: urlLabel(baseUrl), info.selfTodos, info.selfColor))
                 info.homeHref != null -> listCalendars(resolveHref(baseUrl, info.homeHref), auth)
                 info.principalHref != null -> {
                     val principalUrl = resolveHref(baseUrl, info.principalHref)
@@ -373,7 +384,10 @@ internal class CalDavSource(
                 val resp = responses.item(i) as? Element ?: return@mapNotNull null
                 if (!resp.isCalendarCollection()) return@mapNotNull null
                 val href = resp.firstTextNS(DAV_NS, "href") ?: return@mapNotNull null
-                Collection(resolveHref(homeUrl, href), resp.firstTextNS(DAV_NS, "displayname") ?: urlLabel(href), resp.takesTodos())
+                Collection(
+                    resolveHref(homeUrl, href), resp.firstTextNS(DAV_NS, "displayname") ?: urlLabel(href),
+                    resp.takesTodos(), resp.calendarColor(),
+                )
             }
         }
     }
@@ -421,8 +435,8 @@ internal class CalDavSource(
     }
 
     private data class DiscoverInfo(
-        val selfIsCalendar: Boolean, val selfName: String?, val selfTodos: Boolean, val principalHref: String?,
-        val homeHref: String?,
+        val selfIsCalendar: Boolean, val selfName: String?, val selfTodos: Boolean, val selfColor: Int,
+        val principalHref: String?, val homeHref: String?,
     )
 
     /** Parse the Depth:0 discovery PROPFIND: is the URL itself a calendar, and what principal/home does
@@ -434,6 +448,7 @@ internal class CalDavSource(
             selfIsCalendar = self?.isCalendarCollection() == true,
             selfName = self?.firstTextNS(DAV_NS, "displayname"),
             selfTodos = self?.takesTodos() ?: true,
+            selfColor = self?.calendarColor() ?: 0,
             principalHref = (doc.getElementsByTagNameNS(DAV_NS, "current-user-principal").item(0) as? Element)
                 ?.firstTextNS(DAV_NS, "href"),
             homeHref = firstHomeHref(doc),
@@ -450,11 +465,13 @@ internal class CalDavSource(
         private val PROPFIND_DISCOVER = """<?xml version="1.0" encoding="utf-8"?>
 <d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop>
 <d:resourcetype/><d:displayname/><d:current-user-principal/><c:calendar-home-set/><c:supported-calendar-component-set/>
+<x1:calendar-color xmlns:x1="$APPLE_ICAL_NS"/>
 </d:prop></d:propfind>"""
         private val PROPFIND_HOME_SET = """<?xml version="1.0" encoding="utf-8"?>
 <d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><c:calendar-home-set/></d:prop></d:propfind>"""
         private val PROPFIND_LIST = """<?xml version="1.0" encoding="utf-8"?>
-<d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><d:resourcetype/><d:displayname/><c:supported-calendar-component-set/></d:prop></d:propfind>"""
+<d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><d:resourcetype/><d:displayname/><c:supported-calendar-component-set/>
+<x1:calendar-color xmlns:x1="$APPLE_ICAL_NS"/></d:prop></d:propfind>"""
     }
 }
 
@@ -495,6 +512,22 @@ private fun Element.isCalendarCollection(): Boolean {
         if (rt.getElementsByTagNameNS("urn:ietf:params:xml:ns:caldav", "calendar").length > 0) return true
     }
     return false
+}
+
+/** Apple's CalDAV extensions, whose `calendar-color` (`#RRGGBB` or `#RRGGBBAA`) most servers keep. */
+private const val APPLE_ICAL_NS = "http://apple.com/ns/ical/"
+
+/** This response's `calendar-color` ([CalendarColor.parseHex]; 0: none). Read only from a propstat whose
+ *  status is 200: a server that doesn't keep the property lists it, empty, under a 404 one. */
+private fun Element.calendarColor(): Int {
+    val propstats = getElementsByTagNameNS("DAV:", "propstat")
+    for (i in 0 until propstats.length) {
+        val ps = propstats.item(i) as? Element ?: continue
+        val status = ps.getElementsByTagNameNS("DAV:", "status").item(0)?.textContent?.trim().orEmpty()
+        if (status.split(' ').getOrNull(1) != "200") continue
+        ps.firstTextNS(APPLE_ICAL_NS, "calendar-color")?.let { return CalendarColor.parseHex(it) }
+    }
+    return 0
 }
 
 /** Whether this collection takes VTODO: RFC 4791 §5.2.3, a collection without a

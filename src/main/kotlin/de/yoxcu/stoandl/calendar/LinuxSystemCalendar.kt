@@ -82,6 +82,10 @@ internal class LinuxSystemCalendar(
     // Resume signal (SleepGuard.resumed): the ticker counts wall-clock time and re-checks on resume, so
     // the timeline window keeps rolling on a phone that is suspended most of the time.
     private val wakeups: Flow<Unit> = NoWakeups,
+    // The colour libpebble3 stored for each calendar at its last sync, by platformId: the colour of a
+    // calendar whose own isn't known yet ([RawCalendar.color] null: a file not parsed since the daemon
+    // started), so a restart doesn't sync every pin without its colour and then with it again.
+    private val storedColors: suspend () -> Map<String, Int> = { emptyMap() },
 ) : SystemCalendar {
     @Volatile private var byPlatformId: Map<String, RawCalendar> = emptyMap()
     private val manualTrigger = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -140,13 +144,14 @@ internal class LinuxSystemCalendar(
         eventCache.keys.retainAll(unique.keys) // a removed calendar's events go with it
         log.infoWhenChanged(summaries, "calendars",
             "Calendar: ${unique.size} calendar(s)${if (unique.isEmpty()) "" else " [" + unique.values.joinToString { it.name } + "]"}")
+        var stored: Map<String, Int>? = null
         return unique.values.map { rc ->
             CalendarEntity(
                 platformId = rc.platformId,
                 name = rc.name,
                 ownerName = "",
                 ownerId = "",
-                color = 0,            // no Linux calendar source exposes a usable colour; leave unset
+                color = rc.color() ?: (stored ?: storedColors().also { stored = it })[rc.platformId] ?: 0,
                 enabled = true,       // default new calendars on; libpebble3 persists the user's choice after
                 syncEvents = true,
             )
