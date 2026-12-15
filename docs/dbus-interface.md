@@ -30,7 +30,7 @@ document is the contract between the daemon and any out-of-process front-end.
 | **Bus name** | `de.yoxcu.stoandl` |
 | **Object path** | `/de/yoxcu/stoandl` |
 | **Interface** | `de.yoxcu.stoandl.Control` |
-| **Methods** | 128 |
+| **Methods** | 134 |
 | **Signals** | **12** — `WatchesChanged`, `FirmwareProgress`, `LockerChanged`, `LanguageProgress`, `ExtensionsChanged`, `ExtensionStateChanged`, `PluginsChanged`, `PermissionRequestsChanged`, `CalendarsChanged`, `WatchPrefsChanged`, `ConfigChanged`, `TaskChanged` (reactive layer on top of the poll methods) |
 | **Properties** | **0** |
 | **Activation** | **not** D-Bus-activated — a systemd **user** service ([`packaging/stoandl.service`](../packaging/stoandl.service); also OpenRC via `packaging/stoandl.openrc`). There is no `dbus-1/services/*.service` activation file — a caller that finds the name unowned must start/`enable` the service itself. |
@@ -400,7 +400,7 @@ daemon comes back.
 | `AddChatFavourite` | `(s,s) → s` | Add `(name, number)` at the end; an empty name uses the number. A number needs a digit and only digits, a leading `+` and ` -()./`; a name no tab or line break. Answers once the list shows it: `ok:Added <name>` / `error:` / `notready:`. | `chat add <number> [name]` |
 | `RemoveChatFavourite` | `(s) → s` | Remove the favourite `id`. `ok:Removed <name>` / `notfound:` / `notready:`. | `chat remove <favourite>` |
 | `MoveChatFavourite` | `(s,i) → s` | Move the favourite `id` to `position` (0 = first, clamped to the list); the whole order goes to libpebble3's `reorderChatFavourites`. `ok:Moved <name> to <n>` / `notfound:` / `notready:`. | `chat move <favourite> <position>` (1-based) |
-| `ChatStatus` | `() → s` | Whether the Send Text app can send: `ready:` (a modem with the Messaging interface is enabled, followed through ModemManager's signals), `unsupported:<why>` (none: the replies record is withdrawn and the app leaves the watch), `needs-permission:<why>` (polkit refused a message; until the modem changes or stoandl restarts), `off:` (`chat.enabled` was off when the daemon started) or `notready:`. | `chat status` (and the first line of `chat list`) |
+| `ChatStatus` | `() → s` | Whether the Send Text app can send: `ready:` (a modem with the Messaging interface is enabled, followed through ModemManager's signals), `unsupported:<why>` (none: the replies record is withdrawn and the app leaves the watch), `needs-permission:<why>` (polkit refused a message; for 10 minutes, or until the modem changes, then the next message tries again), `off:` (`chat.enabled` was off when the daemon started) or `notready:`. | `chat status` (and the first line of `chat list`) |
 | `SendChat` | `(s,s) → s` | Send `(number, text)` now, as the watch's app would: `ok:Sent`, `error:<msg>` (the modem refused or didn't confirm within 60 s), `notready:<why>` unless `ChatStatus` is `ready:`. | `chat send <number\|favourite> <text>` |
 
 `<favourite>` on the CLI is its position in `chat list` (1 = first), its name or its id.

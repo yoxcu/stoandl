@@ -104,8 +104,16 @@ internal class ChatControl(
             return rest.toMutableList().apply { add(position.coerceIn(0, rest.size), id) }
         }
 
+        /** What a phone number may hold besides its digits and leading `+`: kept as written in a favourite (the
+         *  watch shows it), dropped by [smsNumber]. */
+        private const val SEPARATORS = " -()./"
+
         /** Digits with an optional leading `+` and the usual separators, at least one digit. */
         fun isPhoneNumber(s: String): Boolean =
-            s.any(Char::isDigit) && s.withIndex().all { (i, ch) -> ch.isDigit() || ch in " -()./" || (ch == '+' && i == 0) }
+            s.any(Char::isDigit) && s.withIndex().all { (i, ch) -> ch.isDigit() || ch in SEPARATORS || (ch == '+' && i == 0) }
+
+        /** [s] as a message's destination: without the separators, which ModemManager would encode as digits of
+         *  the address (`+49 170 123-4567` → `+491701234567`). */
+        fun smsNumber(s: String): String = s.trim().filterNot { it in SEPARATORS }
     }
 }

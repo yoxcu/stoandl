@@ -16,11 +16,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.freedesktop.dbus.DBusPath
 import org.freedesktop.dbus.connections.impl.DBusConnection
+import org.freedesktop.dbus.exceptions.DBusExecutionException
 import org.freedesktop.dbus.interfaces.ObjectManager
 import org.freedesktop.dbus.interfaces.Properties
 import org.freedesktop.dbus.types.Variant
@@ -42,17 +44,24 @@ private const val MODEM = "/org/freedesktop/ModemManager1/Modem/0"
 class ModemChatPlatformTest {
     private class FakeModemManager : ObjectManager {
         @Volatile var objects: Map<DBusPath, Map<String, Map<String, Variant<*>>>> = emptyMap()
-        override fun GetManagedObjects() = objects
+        val reads = AtomicInteger()
+        override fun GetManagedObjects() = objects.also { reads.incrementAndGet() }
         override fun getObjectPath() = MM_OBJECT_PATH
     }
 
+    /** polkit's refusal as ModemManager answers it: an error whose name ends in `.Unauthorized`, which dbus-java
+     *  on the other end can't map back to this class by that name (as with ModemManager's own). */
+    class Unauthorized(message: String) : DBusExecutionException(message)
+
     private class FakeMessaging(private val bus: DBusConnection, private val sendDelayMs: Long) : ModemMessaging {
+        @Volatile var refuse = false
         val created = CopyOnWriteArrayList<Map<String, Any?>>()
         val sent = CopyOnWriteArrayList<String>()
         val deleted = CopyOnWriteArrayList<String>()
         private val next = AtomicInteger()
 
         override fun Create(properties: Map<String, Variant<*>>): DBusPath {
+            if (refuse) throw Unauthorized("PolicyKit authorization failed: not authorized for 'org.freedesktop.ModemManager1.Messaging'")
             created += properties.mapValues { unwrapVariant(it.value) }
             val path = "/org/freedesktop/ModemManager1/SMS/${next.getAndIncrement()}"
             bus.exportObject(path, object : ModemSms {
@@ -85,6 +94,7 @@ class ModemChatPlatformTest {
         state: Int = 8,
         sendDelayMs: Long = 0,
         sendTimeout: Duration = 10.seconds,
+        refusalHold: Duration = 10.seconds,
         body: suspend (mm: FakeModemManager, messaging: FakeMessaging, bus: DBusConnection, chat: ModemChatPlatform) -> Unit,
     ) = withPrivateBus { address ->
         val bus = connect(address)
@@ -96,7 +106,8 @@ class ModemChatPlatformTest {
             bus.exportObject(MM_OBJECT_PATH, mm)
             bus.exportObject(MODEM, messaging)
             bus.requestBusName(MM_BUS_NAME)
-            val chat = ModemChatPlatform(scope, openBus = { WatchedBus(client, CompletableDeferred()) }, sendTimeout = sendTimeout)
+            val chat = ModemChatPlatform(scope, openBus = { WatchedBus(client, CompletableDeferred()) },
+                sendTimeout = sendTimeout, refusalHold = refusalHold)
             chat.start()
             runBlocking { body(mm, messaging, bus, chat) }
         } finally {
@@ -114,7 +125,8 @@ class ModemChatPlatformTest {
     fun `a message is created with its number and text, sent, and deleted from the modem`() =
         withModemManager { _, messaging, _, chat ->
             chat.awaitAvailability(ChatAvailability.Ready)
-            assertTrue(chat.send("+491701234567", "On the way!"))
+            // The separators a favourite keeps are not digits of the address.
+            assertTrue(chat.send("+49 (170) 123-4567", "On the way!"))
             assertEquals(listOf(mapOf<String, Any?>("number" to "+491701234567", "text" to "On the way!")), messaging.created.toList())
             assertEquals(listOf("/org/freedesktop/ModemManager1/SMS/0"), messaging.sent.toList())
             assertEquals(listOf("/org/freedesktop/ModemManager1/SMS/0"), messaging.deleted.toList())
@@ -156,6 +168,38 @@ class ModemChatPlatformTest {
 
             // ModemManager stops (NameOwnerChanged).
             bus.releaseBusName(MM_BUS_NAME)
+            chat.awaitAvailability(ChatAvailability.Unsupported)
+        }
+
+    @Test
+    fun `a polkit refusal takes the app off the watch for a while, not for good`() =
+        withModemManager(refusalHold = 1.seconds) { _, messaging, _, chat ->
+            chat.awaitAvailability(ChatAvailability.Ready)
+            messaging.refuse = true
+            assertFalse(chat.send("+491701234567", "Ready?"))
+            assertEquals(ChatAvailability.NeedsPermission, chat.availability.value)
+
+            // polkit is fixed meanwhile: once the hold is over the next message goes out.
+            messaging.refuse = false
+            chat.awaitAvailability(ChatAvailability.Ready)
+            assertTrue(chat.send("+491701234567", "Ready?"))
+            assertEquals(1, messaging.sent.size)
+        }
+
+    @Test
+    fun `only a modem's State re-reads the modems, not its other properties`() =
+        withModemManager(state = 8) { mm, _, bus, chat ->
+            chat.awaitAvailability(ChatAvailability.Ready)
+            withTimeout(10_000) { while (mm.reads.get() == 0) delay(20) }
+            val reads = mm.reads.get()
+
+            mm.objects = modem(state = 3)
+            bus.sendMessage(Properties.PropertiesChanged(MODEM, MM_MODEM_IFACE, mapOf("SignalQuality" to Variant(70)), emptyList()))
+            delay(500)
+            assertEquals(reads, mm.reads.get(), "a SignalQuality change re-read the modems")
+            assertEquals(ChatAvailability.Ready, chat.availability.value)
+
+            bus.sendMessage(Properties.PropertiesChanged(MODEM, MM_MODEM_IFACE, emptyMap(), listOf("State")))
             chat.awaitAvailability(ChatAvailability.Unsupported)
         }
 

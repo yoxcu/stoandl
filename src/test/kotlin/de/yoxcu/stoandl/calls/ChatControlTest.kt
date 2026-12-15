@@ -74,6 +74,13 @@ class ChatControlTest {
     }
 
     @Test
+    fun `a message goes to the number without its separators`() {
+        assertEquals("+491701234567", ChatControl.smsNumber(" +49 170 123-4567 "))
+        assertEquals("+491701234567", ChatControl.smsNumber("+49 (170) 123.45/67"))
+        assertEquals("112", ChatControl.smsNumber("112"))
+    }
+
+    @Test
     fun `status names the availability, and a send is refused unless enabled and ready`() {
         assertEquals("ready:", control.status())
         assertEquals("ok:Sent", control.send("+491701234567", "On the way!"))
