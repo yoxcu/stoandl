@@ -33,7 +33,7 @@ battery-block shift empirically from stored raw blobs — the record's `build_id
 ## Layout versioning — read this before adding offsets
 
 The record is **not** fixed. Adding a metric to `analytics.def` shifts every field after it, and for
-four layouts the version byte did not change. Every decoded layout, as `HeartbeatLayout.kt` has them:
+five layouts the version byte did not change. Every decoded layout, as `HeartbeatLayout.kt` has them:
 
 | size | version | first release | metrics | change |
 | ---- | ------- | ------------- | ------: | ------ |
