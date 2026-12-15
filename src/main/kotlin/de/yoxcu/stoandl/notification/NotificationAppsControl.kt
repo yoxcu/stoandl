@@ -2,6 +2,7 @@ package de.yoxcu.stoandl.notification
 
 import de.yoxcu.stoandl.pebble.CustomVibes
 import de.yoxcu.stoandl.pebble.STYLE_RESET_WORDS
+import de.yoxcu.stoandl.pebble.iconWithoutTinyVariant
 import de.yoxcu.stoandl.pebble.normalizeColor
 import de.yoxcu.stoandl.pebble.normalizeIcon
 import de.yoxcu.stoandl.pebble.normalizeVibe
@@ -79,15 +80,17 @@ class NotificationAppsControl internal constructor(
      * Set a per-app background [color] name, [icon] (a TimelineIcon enum name like
      * `NotificationSlack`), and/or [vibe] (a DefaultVibePattern name like `Double`, or a CSV of on/off
      * ms). Applied to the app's outgoing notifications host-side. For each value: an empty string
-     * leaves it unchanged; `default`/`none`/`clear` resets it. A name the watch can't show is refused,
-     * and nothing is changed.
+     * leaves it unchanged; `default`/`none`/`clear` resets it. A name the watch can't show is refused
+     * (an icon also when the watch has no small version of it), and nothing is changed.
      */
     fun setStyle(query: String, color: String, icon: String, vibe: String): String = try {
         resolveSingle(query) { app ->
             val newColor = resolveStyle(color, app.colorName, ::normalizeColor)
                 ?: return@resolveSingle unknown("colour", color)
             val newIcon = resolveStyle(icon, app.iconCode, ::normalizeIcon)
-                ?: return@resolveSingle unknown("icon", icon)
+                ?: return@resolveSingle iconWithoutTinyVariant(icon)
+                    ?.let { "error:Icon '${it.name}' has no small version on the watch (stoandl notif styles lists those that do)" }
+                    ?: unknown("icon", icon)
             val custom = runBlocking { customVibes() }
             val newVibe = resolveStyle(vibe, app.vibePatternName) { normalizeVibe(it, custom) }
                 ?: return@resolveSingle unknown("vibration", vibe)
@@ -100,14 +103,14 @@ class NotificationAppsControl internal constructor(
     }
 
     /**
-     * Set where the app matching [query] shows its name on the watch: `small`, `subtitle` or `off` (see
+     * Set where the app matching [query] shows its name on the watch: `small`, `subtitle`, `header` or `off` (see
      * [AppNamePlacement]). `default` (or empty, `none`, `clear`) drops the override, so the app follows
      * `notification.app_name` again. Applies from the app's next notification.
      */
     fun setAppName(query: String, placement: String): String = try {
         val reset = placement.trim().lowercase() in setOf("", "default", "none", "clear")
         val parsed = if (reset) null else AppNamePlacement.parse(placement)
-            ?: return "error:Unknown app-name placement '$placement' (use small|subtitle|off|default)"
+            ?: return "error:Unknown app-name placement '$placement' (use ${AppNamePlacement.TOKENS}|default)"
         resolveSingle(query) { app ->
             appNames.set(app.packageName, parsed)
             if (parsed == null) "ok:App name for ${app.name} follows notification.app_name"

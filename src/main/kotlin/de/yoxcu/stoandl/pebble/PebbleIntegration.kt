@@ -30,6 +30,7 @@ import de.yoxcu.stoandl.notification.AppNamePlacements
 import de.yoxcu.stoandl.notification.GlobalMute
 import de.yoxcu.stoandl.notification.NotificationFilters
 import de.yoxcu.stoandl.notification.NotificationImageStore
+import de.yoxcu.stoandl.notification.hasBannerTitle
 import de.yoxcu.stoandl.power.DisplayState
 import de.yoxcu.stoandl.power.NoWakeups
 import de.yoxcu.stoandl.power.QuietTimeLink
@@ -713,6 +714,10 @@ class PebbleIntegration(
             notificationImages, vibePatterns::custom, deviceInUse = SessionLock::inUse,
             mutedUntil = { globalMute.mutedUntil() },
             hostSilenced = { hostDnd.isOn() },
+            bannerTitle = {
+                libPebble.watchesIfLoaded()?.filterIsInstance<ConnectedPebbleDevice>()?.firstOrNull()?.watchInfo
+                    ?.let { hasBannerTitle(it.platform.watchType, it.runningFwVersion) } == true
+            },
         )
         wristActions.attach(WatchActionRouter(routeTable, notifOwners, notifDao, timelineNotifDao, scope, notificationImages))
         // Extension supervisor: constructed now (so the control service can reach it); started below.

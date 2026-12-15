@@ -5,6 +5,7 @@ import io.rebble.libpebblecommon.packets.blobdb.TimelineIcon
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * The per-app style vocabulary. A name the send path can't resolve used to be stored anyway and buzz
@@ -40,6 +41,23 @@ class NotificationStyleTest {
         assertNull(normalizeIcon("Bell"))
         assertEquals("ChromeYellow", normalizeColor("chromeyellow"))
         assertNull(normalizeColor("Mauve"))
+    }
+
+    @Test
+    fun iconsWithoutASmallVersionAreRefusedAndFallBack() {
+        // ThumbsUp has no 25x25 variant (upstream d38da9ef): as a tiny icon the watch would show another one.
+        assertNull(normalizeIcon("ThumbsUp"))
+        assertNull(normalizeIcon(TimelineIcon.ThumbsUp.code))
+        assertNull(timelineIconOf("thumbsup"))
+        assertEquals(TimelineIcon.ThumbsUp, iconWithoutTinyVariant("thumbsup"))
+        assertNull(iconWithoutTinyVariant("NotificationGeneric"))
+        assertNull(iconWithoutTinyVariant("Bell"))
+        // A stored style or an extension's iconCode naming one falls back to the app's own icon.
+        assertEquals(TimelineIcon.GenericEmail, perAppIcon("ThumbsUp", "Evolution"))
+        assertEquals(TimelineIcon.NotificationGeneric, perAppIcon("NotificationGeneric", "Evolution"))
+        assertEquals("NotificationGeneric", normalizeIcon("notificationgeneric"))
+        assertEquals(13, TimelineIcon.entries.count { !it.hasTinyVariant })
+        assertTrue(ICON_CHOICES.all { (_, icon) -> icon.hasTinyVariant })
     }
 
     @Test

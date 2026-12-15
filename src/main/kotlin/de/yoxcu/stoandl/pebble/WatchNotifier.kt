@@ -8,6 +8,8 @@ import de.yoxcu.stoandl.imaging.ImageSource
 import de.yoxcu.stoandl.notification.AppNamePlacements
 import de.yoxcu.stoandl.notification.NotificationFilters
 import de.yoxcu.stoandl.notification.NotificationImageStore
+import de.yoxcu.stoandl.notification.foldStyledLatin
+import de.yoxcu.stoandl.notification.isMessagingOrEmail
 import de.yoxcu.stoandl.notification.watchFields
 import de.yoxcu.stoandl.notification.watchText
 import de.yoxcu.stoandl.notification.withMute
@@ -55,6 +57,46 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Dismiss still works (it needs no route); other actions on an older item answer "Not supported".
  */
 data class NotifAction(val id: String, val label: String)
+
+/**
+ * What the watch shows once a named action ran, as upstream's Android handler shows a semantic action's
+ * result (`NotificationActionHandler.android.kt`): the icon and text libpebble3's English strings give it. A
+ * desktop action carries no semantics, so [of] guesses from its key and label at send time; anything else is
+ * [Done] (not "Sent": an Open sends nothing).
+ */
+internal enum class ActionResult(val icon: TimelineIcon, val text: String) {
+    MarkedRead(TimelineIcon.NotificationGoogleInbox, "Marked as read"),
+    Deleted(TimelineIcon.ResultDeleted, "Deleted"),
+    Archived(TimelineIcon.GenericConfirmation, "Archived"),
+    Liked(TimelineIcon.ThumbsUp, "Liked"),
+    Done(TimelineIcon.GenericConfirmation, "Done");
+
+    companion object {
+        private val KEYS = mapOf(
+            "mark-read" to MarkedRead, "mark-as-read" to MarkedRead, "read" to MarkedRead,
+            "delete" to Deleted, "trash" to Deleted,
+            "archive" to Archived,
+            "like" to Liked,
+        )
+        private val LABELS = mapOf(
+            "mark as read" to MarkedRead, "mark read" to MarkedRead,
+            "delete" to Deleted, "move to trash" to Deleted, "trash" to Deleted,
+            "archive" to Archived,
+            "like" to Liked,
+        )
+
+        /** [action]'s result: by its key (any case, `_` as `-`), else by its exact English label (any case), else
+         *  [Done]. A label in another language is [Done]. */
+        fun of(action: NotifAction): ActionResult =
+            KEYS[action.id.trim().lowercase().replace('_', '-')]
+                ?: LABELS[action.label.trim().lowercase()]
+                ?: Done
+
+        /** The result a route stored ([NotifRoute.namedResults]); [Done] for none or an unknown name. */
+        fun stored(name: String?): ActionResult = entries.firstOrNull { it.name == name } ?: Done
+    }
+}
+
 /** A Reply (Response) action. An empty [cannedReplies] means `notification.canned_replies`; [label] is the
  *  action's title on the watch (an app's own inline-reply label, e.g. "Reply"). */
 data class ReplySpec(val cannedReplies: List<String> = emptyList(), val label: String = "Reply")
@@ -171,6 +213,9 @@ data class NotifRoute(
     val muteActionId: Int? = null,         // actionId of that Mute action
     val replyActionId: Int? = null,        // actionId of the Reply (Response) action, if any
     val namedActions: Map<Int, String> = emptyMap(),  // actionId → the owner's action id (Generic)
+    // actionId → its [ActionResult] name, for the named actions whose result isn't Done; added later, so a
+    // route saved before it answers Done.
+    val namedResults: Map<Int, String> = emptyMap(),
 )
 
 /** Resolves an owner id (e.g. "desktop", or an extension name) to the live [NotifOwner]. */
@@ -303,6 +348,10 @@ class WatchNotifier internal constructor(
     // meanwhile is marked SILENT, which the watch's Respect Phone Do Not Disturb (or libpebble3, for a watch
     // without watch prefs, under notification.respect_dnd) acts on. Read per notification, false if unreadable.
     private val hostSilenced: suspend () -> Boolean = { false },
+    // Whether the connected watch draws a banner title (a Pebble Time 2 on PebbleOS 4.48+,
+    // [de.yoxcu.stoandl.notification.hasBannerTitle]), which [watchFields] lays the text out for. Read per
+    // notification; false with no watch connected.
+    private val bannerTitle: () -> Boolean = { false },
 ) {
     private val log = KotlinLogging.logger {}
 
@@ -397,7 +446,11 @@ class WatchNotifier internal constructor(
         // Action ids are assigned sequentially by the DSL in declaration order; mirror that here.
         var aid = 0
         val named = LinkedHashMap<Int, String>()
-        req.actions.forEach { named[aid++] = it.id }
+        val results = HashMap<Int, String>()
+        req.actions.forEach { a ->
+            ActionResult.of(a).takeIf { it != ActionResult.Done }?.let { results[aid] = it.name }
+            named[aid++] = a.id
+        }
         val replyActionId = if (req.reply != null) aid++ else null
         val muteActionId = if (app != null) aid++ else null
         // (the Dismiss action takes the next id; it's matched by type, not stored)
@@ -415,7 +468,21 @@ class WatchNotifier internal constructor(
         val imageAspect = req.image?.let { storeImage(itemId, it, sendsImages(cfg.notificationImages, styled)) }
         // Like styles: an app's own placement applies only while per-app settings are on.
         val placement = styled?.let { appNames.get(it.packageName) } ?: cfg.notificationAppName
-        val fields = watchFields(req.appName, req.title, req.subtitle, req.body, placement)
+        // Explicit per-notification style wins, else the per-app store, else the app-name icon.
+        val appIcon = perAppIcon(req.iconCode ?: styled?.iconCode, req.appName)
+        // Styled Latin (𝐛𝐨𝐥𝐝) as plain letters for firmware that draws boxes for it, before any byte cap.
+        val senderText = req.sender?.trim()?.takeIf { it.isNotEmpty() }?.let(::foldStyledLatin)
+        // Decided for the watch connected now: a record re-synced to another watch later keeps this layout.
+        val fields = watchFields(
+            appName = foldStyledLatin(req.appName),
+            title = foldStyledLatin(req.title),
+            subtitle = req.subtitle?.let(::foldStyledLatin),
+            body = foldStyledLatin(req.body),
+            placement = placement,
+            bannerTitle = bannerTitle(),
+            sender = senderText,
+            messagingOrEmail = isMessagingOrEmail(appIcon, senderText),
+        )
         // The custom store is only read for a name that isn't a built-in or a CSV.
         val vibeSpec = req.vibeName ?: styled?.vibePatternName
         val vibe = perAppVibe(vibeSpec) ?: vibeSpec?.let { spec ->
@@ -440,11 +507,10 @@ class WatchNotifier internal constructor(
                 // The watch reserves this band and pulls the picture when the card shows (libpebble3 drops
                 // the attribute for watches without notification images).
                 imageAspect?.let { a -> uByte(TimelineAttribute.ImageAspectRatio) { a } }
-                // Explicit per-notification style wins, else the per-app store, else the app-name icon.
-                tinyIcon { perAppIcon(req.iconCode ?: styled?.iconCode, req.appName) }
+                tinyIcon { appIcon }
                 perAppColor(req.colorName ?: styled?.colorName)?.let { c -> backgroundColor { c.toPebbleColor() } }
                 vibe?.let { v -> vibrationPattern { v } }
-                req.sender?.trim()?.takeIf { it.isNotEmpty() }?.let { s -> sender { trimUtf8(s, MAX_SENDER_BYTES) } }
+                senderText?.let { s -> sender { trimUtf8(s, MAX_SENDER_BYTES) } }
             }
             actions {
                 req.actions.forEach { a ->
@@ -456,7 +522,7 @@ class WatchNotifier internal constructor(
                     }
                 }
                 if (styled != null) {
-                    action(TimelineActionType.Generic) { attributes { title { wristMuteTitle(styled.name) } } }
+                    action(TimelineActionType.Generic) { attributes { title { wristMuteTitle(foldStyledLatin(styled.name)) } } }
                 }
                 action(TimelineActionType.Dismiss) { attributes { title { "Dismiss" } } }
             }
@@ -467,6 +533,7 @@ class WatchNotifier internal constructor(
             NotifRoute(
                 ownerId = ownerId, ownerToken = ownerToken, mutePkg = app?.packageName,
                 muteActionId = muteActionId, replyActionId = replyActionId, namedActions = named,
+                namedResults = results,
             ),
         )
         val lp = libPebbleRef.get()
@@ -536,7 +603,8 @@ internal fun displayedAt(history: List<DisplayedItem>, at: Instant): Uuid? =
  * Looks up the [NotifRoute] for the acted-on item, resolves its owner via [NotifOwnerRegistry], and dispatches: Dismiss → drop the route,
  * then mark the item read (the watch already removed it; its notifDismissalSync pref decides about history) +
  * [NotifOwner.onDismiss]; the Mute action → host-side per-app mute; the Reply action → extract the
- * chosen canned/dictated text and [NotifOwner.onReply]; a named Generic action → [NotifOwner.onAction].
+ * chosen canned/dictated text and [NotifOwner.onReply]; a named Generic action → [NotifOwner.onAction], and the
+ * wrist shows the [ActionResult] its route recorded ("Marked as read", "Deleted", …, else "Done").
  * Per-item overrides registered via `sendNotification(notif, handlers)` (e.g. FirmwareControl's Update
  * button) still take precedence upstream in libpebble3 and never reach here.
  *
@@ -680,7 +748,8 @@ internal class WatchActionRouter(
                 } catch (e: Exception) {
                     return failed("Action", itemId, e)
                 }
-                TimelineActionResult(true, TimelineIcon.ResultSent, "Done")
+                val result = ActionResult.stored(route.namedResults[aid])
+                TimelineActionResult(true, result.icon, result.text)
             }
             else -> {
                 log.info { "Unhandled action id=$aid on $itemId" }

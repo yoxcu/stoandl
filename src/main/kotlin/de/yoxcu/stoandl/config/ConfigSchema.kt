@@ -431,10 +431,15 @@ val GUI_CONFIG_FIELDS: List<ConfigField> = listOf(
     combo("notification.app_name", S_NOTIF_WATCH, "App name",
         "Where the sending app's name appears on a notification",
         help = "Small line puts it in small print under the title; Subtitle uses the large bold line unless the " +
-            "source brings its own subtitle; Off leaves it out. It is never shown twice. Each app can override " +
-            "this on the Alerts tab.", choices = listOf(
+            "source brings its own subtitle; Header / banner puts it in a small line above the title, and on a " +
+            "Pebble Time 2 with PebbleOS 4.48 or later in the banner at the top. There, messaging and email apps " +
+            "and messages that name a sender show the person or chat instead, and no app name (the icon tells " +
+            "the app). On every firmware the watch's notification history then titles a row from an app without " +
+            "an icon of its own with the app name. Off leaves it out. It is never shown twice. Each app can " +
+            "override this on the Alerts tab.", choices = listOf(
         AppNamePlacement.SMALL to "Small line",
         AppNamePlacement.SUBTITLE to "Subtitle",
+        AppNamePlacement.HEADER to "Header / banner",
         AppNamePlacement.OFF to "Off",
     ).map { (p, label) -> ConfigChoice(label, p.token) { it.notificationAppName == p } }),
     toggle("notification.images", S_NOTIF_WATCH, "Pictures",

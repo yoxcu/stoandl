@@ -35,7 +35,7 @@ class AppNamePlacements(private val file: File) {
             val token = raw.substring(tab + 1).trim()
             val placement = AppNamePlacement.parse(token)
             if (placement == null) {
-                log.warn { "Ignoring unknown app-name placement '$token' in ${file.path} (use small|subtitle|off)" }
+                log.warn { "Ignoring unknown app-name placement '$token' in ${file.path} (use ${AppNamePlacement.TOKENS})" }
                 return@forEach
             }
             out[raw.substring(0, tab)] = placement

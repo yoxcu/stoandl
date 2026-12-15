@@ -1232,7 +1232,7 @@ private fun ctlNotif(rest: List<String>) {
             "style" -> {
                 val query = rest.getOrNull(1)
                 if (query.isNullOrBlank()) {
-                    System.err.println("Usage: stoandl notif style <app> [--color <name>] [--icon <name>] [--vibe <preset|ms,ms,…>] [--app-name small|subtitle|off]  (use 'default' to reset; 'stoandl notif styles' lists the choices)"); System.exit(EXIT_USAGE); return
+                    System.err.println("Usage: stoandl notif style <app> [--color <name>] [--icon <name>] [--vibe <preset|ms,ms,…>] [--app-name ${AppNamePlacement.TOKENS}]  (use 'default' to reset; 'stoandl notif styles' lists the choices)"); System.exit(EXIT_USAGE); return
                 }
                 val color = flagValue(rest, "--color") ?: ""
                 val icon = flagValue(rest, "--icon") ?: ""
@@ -1240,7 +1240,7 @@ private fun ctlNotif(rest: List<String>) {
                 // Its own D-Bus method (NotifSetStyle's signature is fixed); null = not asked for.
                 val appName = flagValue(rest, "--app-name")
                 if (color.isEmpty() && icon.isEmpty() && vibe.isEmpty() && appName == null) {
-                    System.err.println("Nothing to set: pass --color <name>, --icon <name>, --vibe <preset|ms,ms,…> and/or --app-name small|subtitle|off"); System.exit(EXIT_USAGE); return
+                    System.err.println("Nothing to set: pass --color <name>, --icon <name>, --vibe <preset|ms,ms,…> and/or --app-name ${AppNamePlacement.TOKENS}"); System.exit(EXIT_USAGE); return
                 }
                 if (color.isNotEmpty() || icon.isNotEmpty() || vibe.isNotEmpty()) {
                     handleStatusResponse(control.NotifSetStyle(query, color, icon, vibe))
@@ -2038,13 +2038,14 @@ private fun flagValue(args: List<String>, flag: String): String? {
  *  can't drift from what the daemon actually accepts. Fully offline — no daemon or watch needed. */
 private fun printNotifStyles() {
     println("Per-app notification styling — set with:")
-    println("  stoandl notif style <app> [--color <name>] [--icon <name>] [--vibe <preset|ms,ms,…>] [--app-name small|subtitle|off]")
+    println("  stoandl notif style <app> [--color <name>] [--icon <name>] [--vibe <preset|ms,ms,…>] [--app-name ${AppNamePlacement.TOKENS}]")
     println("Names are case-insensitive; pass 'default' (or 'none'/'clear') for any flag to reset it.")
     println()
 
     println("App name on the watch (--app-name):")
     println("  " + AppNamePlacement.entries.joinToString("  ") { it.token })
-    println("  (small = a small line under the title, subtitle = the large bold line, off = not shown;")
+    println("  (small = a small line under the title, subtitle = the large bold line, header = a small line")
+    println("   above the title, on a Pebble Time 2 from PebbleOS 4.48 the banner; off = not shown;")
     println("   default = follow notification.app_name)")
     println()
 
@@ -2060,7 +2061,8 @@ private fun printNotifStyles() {
     printColumns(colors)
     println()
 
-    val (appIcons, otherIcons) = TimelineIcon.entries.map { it.name }.sorted()
+    // Only icons the watch has a small version of: the others are refused (timelineIconOf).
+    val (appIcons, otherIcons) = TimelineIcon.entries.filter { it.hasTinyVariant }.map { it.name }.sorted()
         .partition { it.startsWith("Notification") }
     println("Icons (--icon) — app / messaging set (${appIcons.size}):")
     printColumns(appIcons)

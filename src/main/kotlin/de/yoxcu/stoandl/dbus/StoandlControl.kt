@@ -569,7 +569,7 @@ interface StoandlControl : DBusInterface {
     /** List the per-app notification store (apps lazy-tracked as they notify). Each entry is tab-separated:
      *  `name \t muteLabel \t color \t icon \t vibe \t lastNotifiedEpochSeconds \t appNamePlacement`
      *  (muteLabel is one of `never`/`always`/`weekdays`/`weekends` or `muted-until <instant>`; an unset
-     *  style field is empty; appNamePlacement is the app's own `small`/`subtitle`/`off`, empty when it
+     *  style field is empty; appNamePlacement is the app's own `small`/`subtitle`/`header`/`off`, empty when it
      *  follows `notification.app_name`), then `\t images`: `off` when the app's pictures are off ([NotifSetImages]),
      *  empty when it follows `notification.images`. Empty until an app notifies while per-app notifications are on. */
     fun NotifList(): List<String>
@@ -589,16 +589,16 @@ interface StoandlControl : DBusInterface {
     fun NotifMuteAllStatus(): String
 
     /** Set per-app notification styling for the app matching [query], applied host-side to its
-     *  outgoing notifications: [color] (a TimelineColor name), [icon] (a TimelineIcon enum name), and
-     *  [vibe] (a built-in or custom vibration's name, see [NotifStyleChoices], or a CSV of on/off ms). For each
-     *  value: empty = leave unchanged; `default` = reset. An unknown name is refused (`error:`) and
-     *  nothing changes. Status-prefixed return. */
+     *  outgoing notifications: [color] (a TimelineColor name), [icon] (a TimelineIcon enum name the watch
+     *  has a small version of), and [vibe] (a built-in or custom vibration's name, see [NotifStyleChoices], or
+     *  a CSV of on/off ms). For each value: empty = leave unchanged; `default` = reset. An unknown name, or an
+     *  icon without a small version, is refused (`error:`) and nothing changes. Status-prefixed return. */
     fun NotifSetStyle(query: String, color: String, icon: String, vibe: String): String
 
     /** What a per-app style picker offers, one record per choice: `vibe \t value \t label \t ms,ms,… \t
      *  builtin|custom` (every built-in vibration, then the custom ones from [NotifSetVibePattern]) or
-     *  `icon \t value \t label` (a curated set; [NotifSetStyle] takes any TimelineIcon). `value` is what
-     *  [NotifSetStyle] takes and [NotifList] reports. */
+     *  `icon \t value \t label` (a curated set; [NotifSetStyle] takes any TimelineIcon with a small
+     *  version). `value` is what [NotifSetStyle] takes and [NotifList] reports. */
     fun NotifStyleChoices(): List<String>
 
     /** Add or replace the custom vibration [name] with [pattern], a CSV of on/off ms (at most 64 segments,
@@ -616,7 +616,8 @@ interface StoandlControl : DBusInterface {
 
     /** Set where the app matching [query] shows its name on the watch, overriding `notification.app_name`
      *  for it: [placement] `small` (a small line under the title), `subtitle` (the large bold subtitle,
-     *  when the source has none) or `off`; `default` (or empty) drops the override. Applies while per-app
+     *  when the source has none), `header` (a small line above the title, the banner on a Pebble Time 2 from
+     *  PebbleOS 4.48) or `off`; `default` (or empty) drops the override. Applies while per-app
      *  notifications are on. Status-prefixed return (`ok:`/`notfound:`/`ambiguous:`/`error:`). */
     fun NotifSetAppName(query: String, placement: String): String
 

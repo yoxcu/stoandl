@@ -333,9 +333,12 @@ class ConfigSchemaTest {
         assertEquals(AppNamePlacement.SUBTITLE, StoandlConfig.load(conf, logResult = false).notificationAppName)
         conf.writeText("notification.app_name = off\n")
         assertEquals(AppNamePlacement.OFF, StoandlConfig.load(conf, logResult = false).notificationAppName)
+        conf.writeText("notification.app_name = header\n")
+        assertEquals(AppNamePlacement.HEADER, StoandlConfig.load(conf, logResult = false).notificationAppName)
         conf.writeText("notification.app_name = huge\n")
         assertEquals(AppNamePlacement.SMALL, StoandlConfig.load(conf, logResult = false).notificationAppName)
         assertEquals("small", ok(field("notification.app_name"), "Small line"))
+        assertEquals("header", ok(field("notification.app_name"), "Header / banner"))
     }
 
     /** `weather.units` was dropped (the watch's own units decide): a line left in a user's file must

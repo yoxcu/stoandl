@@ -36,8 +36,9 @@ data class StoandlConfig(
     val notificationDefaultMute: String,
     /** Where a notification's app name goes on the watch: [AppNamePlacement.SMALL] a small line under the
      *  title (default), [AppNamePlacement.SUBTITLE] the large bold subtitle (only when the source has no
-     *  subtitle of its own), or [AppNamePlacement.OFF]. An app's own override (`stoandl notif style <app>
-     *  --app-name`) wins while [notificationPerApp] is on. Read per notification. */
+     *  subtitle of its own), [AppNamePlacement.HEADER] the AppName header line above the title (the banner on
+     *  a Pebble Time 2 from PebbleOS 4.48), or [AppNamePlacement.OFF]. An app's own override (`stoandl notif
+     *  style <app> --app-name`) wins while [notificationPerApp] is on. Read per notification. */
     val notificationAppName: AppNamePlacement,
     /** Sync the per-app list + mute states to the watch (libpebble3's `NotificationAppItem` →
      *  BlobDB). **Off by default**: current Core/PebbleOS firmware exposes no per-app notification

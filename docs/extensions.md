@@ -189,7 +189,8 @@ friction without real security, so it was dropped — `extensions.enabled` is th
   "appName":"Matrix",                // THE policy key — feeds the per-app mute/style store
   "title":"Alice","body":"dinner?","subtitle":"#weekend",
   "sender":"#weekend",               // optional: what the watch's history groups by (PebbleOS 4.39+)
-  "iconCode":"NotificationGeneric","color":"Red","vibe":"double",  // optional; per-app override wins
+  "iconCode":"NotificationGeneric","color":"Red","vibe":"double",  // optional; per-app override wins;
+                                     // an icon without a small version (ThumbsUp) falls back to the app's icon
   "actions":[{"id":"archive","label":"Archive"}],
   "reply":{"cannedReplies":["OK","On my way","Later"],"label":"Reply"},
   "image":"data:image/png;base64,iVBOR…",   // optional picture: data: URI, file: URI or absolute path
@@ -319,7 +320,10 @@ No free text crosses the wire. A `reply` block produces a Pebble `Response` (0x0
 `CannedResponse` (0x08) attribute: on the wrist the user opens the notification → SELECT → **Reply** →
 the canned list the extension supplied (plus **Voice** dictation on mic'd watches). The chosen string —
 or the dictated transcript — comes back in the action invocation's attributes; the daemon extracts it
-and delivers `onReply{text}`. Named non-reply actions are `Generic` actions returning `onAction{action}`.
+and delivers `onReply{text}`. Named non-reply actions are `Generic` actions returning `onAction{action}`;
+the wrist then shows a result picked from the action's `id`, else its exact English `label`: `mark-read`,
+`mark-as-read` or `read` ("Mark as read") → *Marked as read*, `delete`/`trash` → *Deleted*, `archive` →
+*Archived*, `like` → *Liked*, anything else *Done*.
 Degrades correctly: mic-less hardware shows only the canned list; voice falls back to canned.
 
 > **Voice:** dictation needs `voice.backend` set in stoandl (a local speech engine or an HTTP service,
@@ -524,8 +528,9 @@ unknown or expired token still answers `{}`. At most 4 holds per extension (a fi
 `keepAwake: too many holds`), and every hold ends when the child exits or is stopped.
 
 The per-notification handler returns an **immediate optimistic** `TimelineActionResult(true, ResultSent,
-"Sent")` to the watch and fires `onReply`/`onAction` to the child **asynchronously** (the child then
-talks to its own service). Honesty seam: the wrist says "Sent" before the service confirms; a downstream
+"Sent")` (a named action: its result above) to the watch and fires `onReply`/`onAction` to the child
+**asynchronously** (the child then talks to its own service). Honesty seam: the wrist says "Sent" before the
+service confirms; a downstream
 failure is surfaced by a follow-up `notify()`, not by the original result screen.
 
 ## The single `pushToWatch` choke point (orthogonality)

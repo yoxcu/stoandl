@@ -65,7 +65,7 @@ back unchanged.
 | Forwarding | `dnd.sync` | combo | live | `applyDnd()` rebuilds the mirror; one of off/to_watch/to_host/both | `Off` |
 | Forwarding | `notification.catch_up_minutes` | int | live | projected into the pinned `LibPebbleConfig` (`NotificationConfigFlow`), which the fork reads at each connection; 0–1440 min | `60` |
 | Forwarding | `notification.respect_dnd` | toggle | live | projected into the pinned `LibPebbleConfig` (`respectDoNotDisturb`) for a watch without watch prefs; the host's Do Not Disturb is read per notification and per call. A watch that takes prefs follows its own Respect Phone Do Not Disturb (`watch.notifRespectPhoneSilence`, PebbleOS 4.44+) instead | `false` |
-| On the watch | `notification.app_name` | combo | live | read per push and per firmware-update notification; an app's own override (`NotifSetAppName`) wins while `notification.per_app` is on; small/subtitle/off | `Small line` |
+| On the watch | `notification.app_name` | combo | live | read per push and per firmware-update notification; an app's own override (`NotifSetAppName`) wins while `notification.per_app` is on; small/subtitle/header/off | `Small line` |
 | On the watch | `notification.images` | toggle | live | read per push; turning it off deletes the stored pictures | `true` |
 | On the watch | `notification.canned_replies` | list | live | read per notification in `WatchNotifier.push` | `Ok,Yes,No,Call me,Call you later` |
 | On the watch | `notification.open_action` | toggle | live | read per desktop notification in `DbusNotificationListenerConnection.forward` | `true` |

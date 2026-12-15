@@ -28,22 +28,32 @@ private fun customVibeOf(name: String, custom: CustomVibes): Map.Entry<String, L
 internal fun perAppVibe(spec: String?, custom: CustomVibes = emptyMap()): List<UInt>? =
     spec?.let { defaultVibeOf(it)?.uIntPattern() ?: customVibeOf(it, custom)?.value ?: vibeCsv(it) }
 
-/** A [TimelineIcon] by enum name (any case) or `system://images/…` code. */
-internal fun timelineIconOf(code: String): TimelineIcon? =
+/** Any [TimelineIcon] by enum name (any case) or `system://images/…` code. */
+private fun anyTimelineIconOf(code: String): TimelineIcon? =
     TimelineIcon.entries.firstOrNull { it.name.equals(code.trim(), ignoreCase = true) } ?: TimelineIcon.fromCode(code.trim())
+
+/** A [TimelineIcon] by enum name (any case) or `system://images/…` code, or null when the watch has no small
+ *  (25×25) version of it ([TimelineIcon.hasTinyVariant], upstream `d38da9ef`): as a notification's tiny icon it
+ *  would show some other icon, so a stored style or an extension's `iconCode` naming one falls back to the
+ *  app's own icon, and `NotifSetStyle` refuses it. */
+internal fun timelineIconOf(code: String): TimelineIcon? = anyTimelineIconOf(code)?.takeIf { it.hasTinyVariant }
+
+/** The icon [code] names when it is one the watch has no small version of, for the refusal's wording. */
+internal fun iconWithoutTinyVariant(code: String): TimelineIcon? = anyTimelineIconOf(code)?.takeUnless { it.hasTinyVariant }
 
 internal fun perAppColor(name: String?): TimelineColor? = name?.let { TimelineColor.findByName(it) }
 
 /**
- * The stored form of a style value, or null when the watch can't show it. Vibes are stored in their
- * display spelling (libpebble3's convention for `vibePatternName`), icons and colours by enum name.
+ * The stored form of a style value, or null when the watch can't show it (an icon without a small version
+ * among them, [timelineIconOf]). Vibes are stored in their display spelling (libpebble3's convention for
+ * `vibePatternName`), icons and colours by enum name.
  */
 internal fun normalizeVibe(spec: String, custom: CustomVibes = emptyMap()): String? =
     defaultVibeOf(spec)?.displayName ?: customVibeOf(spec, custom)?.key ?: vibeCsv(spec)?.joinToString(",")
 internal fun normalizeIcon(code: String): String? = timelineIconOf(code)?.name
 internal fun normalizeColor(name: String): String? = TimelineColor.findByName(name.trim())?.name
 
-/** The icons a picker offers (the CLI lists every [TimelineIcon]): label to icon. */
+/** The icons a picker offers (the CLI lists every [TimelineIcon] with a small version): label to icon. */
 internal val ICON_CHOICES: List<Pair<String, TimelineIcon>> = listOf(
     "Generic" to TimelineIcon.NotificationGeneric,
     "Chat" to TimelineIcon.GenericSms,

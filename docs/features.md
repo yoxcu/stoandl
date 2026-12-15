@@ -778,6 +778,34 @@ first start, one way again, so take a `stoandl backup` first ([TESTING 5.97a](..
   colour on a black-and-white watch ([TESTING 5.98d](../TESTING.md)).
 - Upstream's Chat (the watch's Send Text app) isn't offered yet: no Chat app in the locker.
 
+### Notification cards on PebbleOS 4.48 and older firmware
+
+_Implemented — to be tested ([TESTING.md §5.100](../TESTING.md)):_
+
+- **App name as a header or banner:** `notification.app_name` (and an app's `--app-name`) takes `header`
+  (*Header / banner* in the GUIs), which sends the app name as the watch's AppName attribute. Up to PebbleOS 4.47,
+  and on every watch but the Time 2, it is a small line above the title; on a Time 2 with 4.48 or later it is the
+  banner at the top, for apps that aren't messaging or email ones (those show the person or chat there, and no
+  app name). On every firmware the watch's notification history then titles a row from an app without an icon of
+  its own with the app name. The GUI previews show it as the line above the title. `small` stays the default.
+- **Messages on the Time 2 with 4.48:** the firmware now picks the banner itself (the Sender for a message).
+  A Matrix group message came out reversed, the person in the banner and the room as the card's title, because
+  the extension also sends the room as the subtitle; on that watch stoandl leaves out a subtitle equal to the
+  Sender, and `subtitle` puts a messaging or email app's name on the small line instead of the subtitle. Other
+  watches get the old layout. The choice is made when a notification is sent, for the watch connected then.
+- **Icons:** the 13 timeline icons the watch has no small version of (ThumbsUp, the reward and arrow icons, …)
+  are no longer offered or taken as a notification's icon: `notif style --icon ThumbsUp` is refused, `notif
+  styles` lists only the others, and an extension's `iconCode` naming one falls back to the app's icon.
+- **Action results:** a wrist action named like *Mark as read*, *Delete*, *Archive* or *Like* (by its key, else
+  its English label) shows *Marked as read*, *Deleted*, *Archived* or *Liked* with the firmware's icon for it,
+  as the official app does; any other shows *Done* with a check mark (it showed the "sent" icon).
+- **Styled letters:** 𝐛𝐨𝐥𝐝, 𝓈𝒸𝓇𝒾𝓅𝓉, ℍ or fullwidth Ｌａｔｉｎ letters and digits in a notification go to the watch as
+  plain ones, by PebbleOS 4.44's own table, so a Time Steel or a watch below 4.44 shows text instead of boxes.
+  Symbols (™, №, ℃) and fullwidth punctuation stay.
+
+Off-device: `NotificationLayoutTest`, `NotificationTextAttributesTest`, `NotificationStyleTest`,
+`ActionResultTest`, `TextFoldTest`; the GUI's mock smoke logs the header preview.
+
 ### Watch list: case colour and shape, a firmware install's reboot
 
 As on the official app's watches screen, each known watch on the Watch tab leads with its case: a rounded
@@ -1133,7 +1161,8 @@ The watch draws a notification as the title (bold), the subtitle (the largest bo
 small line, then the body; the phone only chooses which text goes where. stoandl used to put the app
 name in the subtitle, so every NeoChat message carried a large bold "NeoChat" above the text. Now
 `notification.app_name` decides: a small line under the title (`small`, the default), the subtitle
-(`subtitle`, the old look) or nothing (`off`). A source's own subtitle (the Matrix extension's room)
+(`subtitle`, the old look), a header line or the Time 2's banner (`header`, PebbleOS 4.48, under
+[Implemented — to be tested](#notification-cards-on-pebbleos-448-and-older-firmware)) or nothing (`off`). A source's own subtitle (the Matrix extension's room)
 keeps the subtitle, and the app name is left out when it would repeat the title. Each app can override
 it (`stoandl notif style <app> --app-name …`, or the app's notification settings in either GUI), and
 stoandl's own firmware-update notification follows the global setting. Without a subtitle the watch's
