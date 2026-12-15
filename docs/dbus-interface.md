@@ -309,9 +309,11 @@ touch watches on fw 4.39+; `Clear Notifications`: fw 4.38+) is left out while a 
 and `SetWatchPref` refuses it then; with no watch connected it is listed, `description` names its audience
 (`Toggle Touch: touch watches only. Clear Notifications: PebbleOS 4.38 or later.`) and the `ok:` reply ends
 `; touch watches only` (or `; PebbleOS 4.38 or later`)), **`color`** (`current` is `0xRRGGBB`; `allowed` is `RRGGBB|<preset name>|…`), **`time`** (a minute of
-the day: the night-backlight times `lightColorSunriseMinute`/`lightColorSunsetMinute`, `current`/`default` a 24 h
-`HH:MM`, `allowed` the literal `HH:MM`; `SetWatchPref` takes `HH:MM` or a plain minute count such as `450`. While
-weather sync writes them from the forecast, they carry the `fromweather` flag and their `watch.*` pins are skipped),
+the day: the night-backlight times `lightColorSunriseMinute`/`lightColorSunsetMinute` and the daily activity
+summary time `activitySummaryMinute`, `current`/`default` a 24 h `HH:MM`, `allowed` the literal `HH:MM`;
+`SetWatchPref` takes `HH:MM` or a plain minute count such as `450`. While weather sync writes the two
+night-backlight times from the forecast, they alone carry the `fromweather` flag and have their `watch.*` pins
+skipped),
 and
 **`schedule`** (the Quiet Time weekday/weekend hours: `current`/`default` are a 24 h `HH:MM-HH:MM`
 window in the watch's local time, where an end before the start runs overnight; `allowed` is the

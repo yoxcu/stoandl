@@ -14,6 +14,7 @@ import io.rebble.libpebblecommon.database.entity.QuietTimeSlot
 import io.rebble.libpebblecommon.database.entity.QuietTimeSlotWatchPref
 import io.rebble.libpebblecommon.database.entity.ScheduleWatchPref
 import io.rebble.libpebblecommon.database.entity.UnknownWatchPrefEnum
+import io.rebble.libpebblecommon.database.entity.WatchPrefEnum
 import io.rebble.libpebblecommon.database.entity.WindUnits
 import io.rebble.libpebblecommon.metadata.WatchType
 import io.rebble.libpebblecommon.packets.ProtocolCapsFlag
@@ -521,6 +522,48 @@ class WatchPrefsControlTest {
             "lightColorSunsetMinute" to "fromweather"), flags(), "judged by the watch's prefs, as the pins are")
         sunFromWeather = false
         assertEquals(setOf(""), flags().values.toSet(), "the user's while weather doesn't set them")
+    }
+
+    // ---- PebbleOS 4.48: the daily activity summary time (type time, never weather's) and the bigger status bars ----
+
+    @Test
+    fun `the activity summary time lists as a time and is never weather's`() {
+        firmware = fw("v4.48.0")
+        listed = listOf(
+            WatchPreference(BoolWatchPref.BacklightColorDayNightEnabled, true),
+            WatchPreference(NumberWatchPref.ActivitySummaryMinute, null),
+        )
+        val row = control.list().single { it.startsWith("activitySummaryMinute\t") }.split('\t')
+        assertEquals(listOf("activitySummaryMinute", "time", "20:30", "20:30", "HH:MM", ""), row.take(6))
+        assertContains(row[9], "activity insights", message = "its own help, not the sun times' weather one")
+        assertEquals("ok:Set activitySummaryMinute = 21:15 (syncs to the watch on next connect)",
+            control.setOne("activitySummaryMinute", "21:15"))
+        assertEquals(listOf<Any?>(1275L), written.map { it.value })
+
+        written.clear()
+        sunFromWeather = true
+        assertEquals("", control.list().single { it.startsWith("activitySummaryMinute\t") }.split('\t')[5])
+        control.applyConfigured(mapOf("activitySummaryMinute" to "21:15", "lightColorSunsetMinute" to "20:15"))
+        assertEquals(listOf("activitySummaryMinute"), written.map { it.pref.id }, "only the sun times wait for weather")
+        assertEquals(listOf<Any?>(1275L), written.map { it.value })
+    }
+
+    @Test
+    fun `the activity summary time needs 4_48`() {
+        firmware = fw("v4.47.3")
+        listed = listOf(WatchPreference(NumberWatchPref.ActivitySummaryMinute, null))
+        assertEquals("needsfw", control.list().single().split('\t')[5])
+    }
+
+    @Test
+    fun `the bigger status bars of 4_48 are offered and set`() {
+        firmware = fw("v4.48.0")
+        listed = listOf(WatchPreference(EnumWatchPref.NotificationStatusBar, null))
+        val row = control.list().single().split('\t')
+        assertEquals("Default|Bold|Big & Bold|Bigger & Bolder|Huge", row[4])
+        assertEquals("Size of the clock at the top of a notification. Needs PebbleOS 4.48 or later.", row[7])
+        assertTrue(control.setOne("notifStatusBarStyle", "Huge").startsWith("ok:"))
+        assertEquals(listOf<Any?>(4u.toUByte()), written.map { (it.value as WatchPrefEnum).code })
     }
 
     // ---- Quiet Time schedule slots (PebbleOS 4.42; the fork's QuietTimeSlotWatchPref and retiredFrom) -------------

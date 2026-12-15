@@ -765,8 +765,10 @@ first start, one way again, so take a `stoandl backup` first ([TESTING 5.97a](..
 - **Wrist dismiss:** a dismissed notification is marked read, as one dismissed on the desktop; whether it also
   leaves the watch's history is the watch's own *Clear dismissed notifications* setting (PebbleOS 4.46+)
   ([TESTING 5.97c–d](../TESTING.md)).
-- **Watch settings:** *Daily Activity Summary Time* (`activitySummaryMinute`, PebbleOS 4.48+) in the Health
-  section.
+- **Watch settings:** *Daily Activity Summary Time* (`activitySummaryMinute`, PebbleOS 4.48+), a time of day in
+  the Health section; the notification status bar's two bigger clocks of 4.48, *Bigger & Bolder* and *Huge*
+  ([TESTING 5.98](../TESTING.md)). A watch synced before is asked for all its prefs once more, which brings back
+  a summary time another phone app set.
 - Upstream's Chat (the watch's Send Text app) isn't offered yet: no Chat app in the locker.
 
 ### Watch list: case colour and shape, a firmware install's reboot

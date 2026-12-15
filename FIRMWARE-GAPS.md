@@ -31,6 +31,10 @@ itself (§4.5), the `language` watch pref is gone upstream (packs set the langua
 packs `stoandl language use` switches between them and English), and upstream's 4.39 HRM interval rule replaces
 the daemon's copy.
 
+**Review 7 (2026-12-15, v4.41.2 → v4.48.3)** closes review 6's open item 6: v4.48.0 whitelists
+`notifGroupingRange`, with 14 more keys the fork gates at that tag (`FW_4_48`). Its items are in the review
+log ([docs/pebbleos-changelog-review.md](docs/pebbleos-changelog-review.md) § Review 7).
+
 ## Sources and method
 
 - **Changelog.** The Notion changelog carries notes only for **v4.38.1** in this window. v4.37.0, v4.38.0,
@@ -391,7 +395,13 @@ Verified offline for `de47e36f`:
     metrics, the row gets `fwChecked = true` (as 575 B / v3 has). An `UNRELEASED`
     layout at main gets no row: add it only from the first tag that has it, with that tag as `since`/`fw`, and
     keep its size in `unknownLayoutsAreRejectedNotMisdecoded` until then.
-15. **Hardware.** Run the bump's TESTING section, the backup row first. Push the fork branch and the gui
+15. **Watch-pref whitelist.** Also due at every firmware review: diff the settings whitelist between the last
+    reviewed tag and the newest. It is `fw/services/blob_db/settings_blob_db.c` up to v4.45.0 and
+    `pebble/services/blob_db/settings_blob_db.c` from v4.46.0. A new key gets its first tag as `minFirmware` in
+    `WatchPrefEntity.kt` and an entry in `WatchPrefMinFirmwareTest`. A new code in a pref's enum
+    (`pebble/shell/prefs.h`, `alerts_preferences_private.h`) becomes an option, gated by `optionMinFirmware`
+    when the key shipped before it. Upstream adds keys without a gate, so check its new prefs too.
+16. **Hardware.** Run the bump's TESTING section, the backup row first. Push the fork branch and the gui
     branch **before** the stoandl commit that records them. Promote the fork branch to `stoandl` (a fast-forward
     for a merge) once the rows pass. Tag the old tip as the next bisect baseline.
 

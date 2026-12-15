@@ -90,7 +90,7 @@ class WatchPrefsControl(
     private val connectedCapabilities: () -> Set<ProtocolCapsFlag>? = { null },
     /** The connected watch's capabilities, else the most recently connected watch's, as [lastKnownFirmware]. */
     private val lastKnownCapabilities: () -> Set<ProtocolCapsFlag>? = connectedCapabilities,
-    /** Whether weather sync sets the night-backlight times ([WatchPrefText.MINUTE_OF_DAY]) of a watch with these
+    /** Whether weather sync sets the night-backlight times ([WatchPrefText.SUN_TIMES]) of a watch with these
      *  prefs (`WeatherSync.setsBacklightTimes`): [applyConfigured] then leaves their pins alone and [list] flags
      *  them `fromweather`. */
     private val sunTimesFromWeather: (List<WatchPreference<*>>) -> Boolean = { false },
@@ -116,7 +116,7 @@ class WatchPrefsControl(
                 log.warn { "Unknown watch pref '$id' in config — ignoring (try 'stoandl settings')" }
                 return@forEach
             }
-            if (id in WatchPrefText.MINUTE_OF_DAY && sunFromWeather) {
+            if (id in WatchPrefText.SUN_TIMES && sunFromWeather) {
                 val message = "Not applying watch pref $id: Night backlight follows the sun " +
                     "(weather.backlight_sun_times) sets it from the forecast"
                 if (sunPinsReported.add(id)) log.info { message } else log.debug { message }
@@ -217,7 +217,7 @@ class WatchPrefsControl(
                 listOfNotNull(
                     "debug".takeIf { pref.isDebugSetting },
                     "needsfw".takeIf { tooOldFor(pref, firmware) != null },
-                    "fromweather".takeIf { sunFromWeather && pref.id in WatchPrefText.MINUTE_OF_DAY },
+                    "fromweather".takeIf { sunFromWeather && pref.id in WatchPrefText.SUN_TIMES },
                 ).joinToString(","),
                 WatchPrefText.name(pref),
                 describe(pref, quickLaunchNote(pref)),
@@ -463,8 +463,8 @@ class WatchPrefsControl(
 
     // ---- display ---------------------------------------------------------------------------------
 
-    /** A number pref that is a minute of the day ([WatchPrefText.MINUTE_OF_DAY]): listed as type `time`, `HH:MM`. */
-    private fun isTime(pref: WatchPref<*>) = pref is NumberWatchPref && pref.id in WatchPrefText.MINUTE_OF_DAY
+    /** A number pref that is a minute of the day ([WatchPrefText.TIME_OF_DAY]): listed as type `time`, `HH:MM`. */
+    private fun isTime(pref: WatchPref<*>) = pref is NumberWatchPref && pref.id in WatchPrefText.TIME_OF_DAY
 
     private fun typeName(pref: WatchPref<*>): String = when (pref) {
         is BoolWatchPref -> "bool"

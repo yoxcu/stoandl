@@ -11,8 +11,8 @@ import io.rebble.libpebblecommon.database.entity.WatchPref
  * where two prefs would read the same in one list, and the fork's Quiet Time schedules read "Schedule 1" to
  * "Schedule 5" in their section. The descriptions are stoandl's since libpebble3 dropped
  * `WatchPref.description` (upstream 76fc8f4a moved them into its app's string resources): upstream's
- * English `watch_pref_*_desc` texts, upstream's former `language` text, plus three of the fork's own that
- * upstream never had and one for the schedules. A pref this table doesn't know yet (a newer libpebble3) lands in [OTHER]; a diagnostic
+ * English `watch_pref_*_desc` texts, upstream's former `language` text, plus the fork's own for prefs upstream
+ * never described and one for the schedules. A pref this table doesn't know yet (a newer libpebble3) lands in [OTHER]; a diagnostic
  * one in [ADVANCED], which the GUI collapses.
  */
 internal object WatchPrefText {
@@ -60,10 +60,12 @@ internal object WatchPrefText {
     private val QUICK_LAUNCH_HELP = "Choose an app, a system action (${QuickLaunchActions.names.joinToString(", ")}) " +
         "or Off. Actions the connected watch can't run are left out."
     private const val DIAGNOSTIC_HELP = "Diagnostic setting."
-    /** The number prefs that are a minute of the day, listed as type `time` (`HH:MM`): the night-backlight
-     *  times, which weather sync can set from the forecast (`weather.backlight_sun_times`). */
-    val MINUTE_OF_DAY = setOf("lightColorSunriseMinute", "lightColorSunsetMinute")
-    private const val MINUTE_OF_DAY_HELP =
+    /** The night-backlight times, which weather sync can set from the forecast (`weather.backlight_sun_times`). */
+    val SUN_TIMES = setOf("lightColorSunriseMinute", "lightColorSunsetMinute")
+    /** The number prefs that are a minute of the day, listed as type `time` (`HH:MM`): [SUN_TIMES] and PebbleOS
+     *  4.48's daily activity summary time. */
+    val TIME_OF_DAY = SUN_TIMES + "activitySummaryMinute"
+    private const val SUN_TIMES_HELP =
         "With Weather → Night backlight follows the sun on, stoandl sets this from the forecast."
     private const val QUIET_TIME_SLOT_HELP = "A period past midnight belongs to the day it starts: a Wednesday " +
         "22:00-07:00 schedule covers Thursday 02:00. Schedules carried over from older firmware keep the old rule " +
@@ -96,7 +98,7 @@ internal object WatchPrefText {
             "the wrist. A notification re-sent after you dismissed it isn't shown again.")
         put("notifGroupingRange", "Never, the watch's default, groups nothing. An extension can name the " +
             "conversation to group by (the Matrix extension: a group room); otherwise the title groups.")
-        MINUTE_OF_DAY.forEach { put(it, MINUTE_OF_DAY_HELP) }
+        SUN_TIMES.forEach { put(it, SUN_TIMES_HELP) }
         // The description (upstream's) says what Automatic means.
         put("unitsTemperature", "stoandl fetches weather in this unit.")
         put("activitySummaryMinute", "The watch adds it only while activity insights are on " +
@@ -167,8 +169,9 @@ internal object WatchPrefText {
         "systemTextSize" to "Text size for system menus and the launcher",
         "notifTextSize" to "Text size for notifications",
         "lightAmbientThreshold" to "Controls how low ambient light needs to be to enable backlight (if using Ambient Light Sensor)",
-        // The fork's own: upstream (5a9faee6) has no description for it.
+        // The fork's own: upstream (5a9faee6) has no description for them.
         "activitySummaryMinute" to "When the watch adds the day's activity summary to the timeline",
+        "notifStatusBarStyle" to "Size of the clock at the top of a notification",
         // Upstream's own text (b8b9341b) from before b117d9a4 dropped the pref; the fork keeps it for one-pack firmware.
         "language" to "Choose Custom to use the installed language pack.",
     )
