@@ -157,8 +157,10 @@ interface StoandlControl : DBusInterface {
     /** Set the icon of a calendar's pins (calendar by numeric id or name substring, as for
      *  [SetCalendarEnabled]): a TimelineIcon name or `system://images/…` code the watch has a small version
      *  of (the `icon` rows of [NotifStyleChoices]), or `default`/`none` for the calendar icon. libpebble3
-     *  keeps it with the calendar and re-syncs its pins; it follows the calendar to a new id only when the
-     *  name is the same. Status-prefixed return (`ok:`/`notfound:`/`ambiguous:`/`notready:`/`error:`). */
+     *  keeps it with the calendar and re-syncs its pins; stoandl remembers it by the calendar's platformId
+     *  (URL or file path) for when libpebble3 drops the calendar and lists it again (`CalendarMemory`).
+     *  Answers once the calendar shows it (at most 2 s). Status-prefixed return
+     *  (`ok:`/`notfound:`/`ambiguous:`/`notready:`/`error:`). */
     fun SetCalendarIcon(query: String, icon: String): String
 
     /** List the editable calendar *sources* (the things you add/edit/remove, vs the discovered

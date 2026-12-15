@@ -869,8 +869,11 @@ _Implemented — to be tested ([TESTING.md §5.102](../TESTING.md)):_ as in the 
 - **Icon:** each calendar's pins can have their own icon instead of the calendar icon: `stoandl calendar icon
   <id|name> <icon|default>`, or the *Pin icon* row under an enabled calendar on Settings → Calendar → Accounts and
   feeds (the per-app notification icons). Any icon the watch has a small version of (`stoandl notif styles`). The
-  icon stays with the calendar while its name does: one renamed on its server, or a file moved under a new name,
-  starts on the calendar icon again. `calendar list` shows it.
+  icon, like a calendar's on/off choice, stays with the calendar while its address does (the CalDAV calendar's or
+  feed's URL, the file's path), a rename on its server included, and also while the calendar is away for a while:
+  `calendar.enabled` off, a sync that couldn't list it, its source removed and added again, a restart in between
+  (stoandl remembers it in `calendar-memory.json` once libpebble3 has dropped the calendar). A file moved under a
+  new name starts on the calendar icon again. `calendar list` shows it.
 - **Colour:** each calendar's pins take the calendar's colour as their background, with black or white text,
   whichever reads (`calendar.pin_colors`, on by default, as upstream; the GUI's *Calendar colours*). The colour is
   CalDAV's `calendar-color` (what Nextcloud, Radicale, iCloud and most clients set), or a calendar file's or iCal
@@ -878,8 +881,9 @@ _Implemented — to be tested ([TESTING.md §5.102](../TESTING.md)):_ as in the 
   changed one reaches the pins one sync later. The watch shows the nearest of its 64 colours (rounded now, by
   libpebble3's `toProtocolNumber`).
 
-Off-device: `CalendarChoiceTest`, `CalendarColorTest`, `LibPebbleConfigProjectionTest`; upstream's
-`CalendarPinIconTest` and `CalendarPinColorTest` run in the fork's jvmTest; the GUI's mock smoke picks a pin icon.
+Off-device: `CalendarChoiceTest`, `CalendarColorTest`, `CalendarMemoryTest`, `LibPebbleConfigProjectionTest`;
+upstream's `CalendarPinIconTest` and `CalendarPinColorTest` run in the fork's jvmTest, with the fork's
+`CalendarUserColumnsJvmTest` (a choice made during a sync stands); the GUI's mock smoke picks a pin icon.
 
 ### Watch list: case colour and shape, a firmware install's reboot
 

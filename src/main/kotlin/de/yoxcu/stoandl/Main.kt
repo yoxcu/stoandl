@@ -353,8 +353,8 @@ private fun ctl(args: Array<String>) {
                         System.err.println(
                             "Usage: stoandl calendar icon <id|name> <icon|default>\n" +
                                 "  The icon of the calendar's pins on the watch: a name from `stoandl notif styles`, or default\n" +
-                                "  for the calendar icon. It stays with the calendar while its name does: one renamed on its\n" +
-                                "  server, or whose file moved under a new name, is a new calendar.",
+                                "  for the calendar icon. It stays with the calendar while its URL or file path does, also\n" +
+                                "  while the calendar is away for a while (calendar.enabled off, its source re-added).",
                         )
                         System.exit(EXIT_USAGE); return
                     }

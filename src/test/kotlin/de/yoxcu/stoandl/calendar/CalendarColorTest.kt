@@ -3,6 +3,7 @@ package de.yoxcu.stoandl.calendar
 import com.sun.net.httpserver.HttpServer
 import de.yoxcu.stoandl.secret.FileSecretStore
 import de.yoxcu.stoandl.util.stoandlHttpClient
+import io.rebble.libpebblecommon.database.entity.CalendarEntity
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.net.InetSocketAddress
@@ -91,7 +92,9 @@ class CalendarColorTest {
         }
         val reader = LinuxSystemCalendar(
             sources = { listOf(source) }, intervalMinutes = { 30 }, watchDirs = { emptyList() },
-            storedColors = { mapOf("/cal/a.ics" to 0xFF112233.toInt()) },
+            storedCalendars = {
+                listOf(CalendarEntity(platformId = "/cal/a.ics", name = "a", ownerName = "", ownerId = "", color = 0xFF112233.toInt(), enabled = true))
+            },
         )
         assertEquals(0xFF112233.toInt(), reader.getCalendars().single().color)
         color = 0

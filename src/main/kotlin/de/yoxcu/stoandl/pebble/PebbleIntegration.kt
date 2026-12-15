@@ -148,6 +148,7 @@ import io.rebble.libpebblecommon.connection.BleDiscoveredPebbleDevice
 import io.rebble.libpebblecommon.connection.ConnectingPebbleDevice
 import io.rebble.libpebblecommon.connection.KnownPebbleDevice
 import io.rebble.libpebblecommon.connection.LibPebble
+import io.rebble.libpebblecommon.database.entity.CalendarEntity
 import io.rebble.libpebblecommon.connection.UserFacingError
 import io.rebble.libpebblecommon.connection.TokenProvider
 import io.rebble.libpebblecommon.connection.PebbleBtClassicIdentifier
@@ -247,6 +248,7 @@ import de.yoxcu.stoandl.calendar.calindoriCalendars
 import de.yoxcu.stoandl.calendar.calindoriSyncLocks
 import de.yoxcu.stoandl.calendar.CalendarIconChoice
 import de.yoxcu.stoandl.calendar.CalendarMatch
+import de.yoxcu.stoandl.calendar.CalendarMemory
 import de.yoxcu.stoandl.calendar.calendarIconChoice
 import de.yoxcu.stoandl.calendar.resolveCalendar
 import de.yoxcu.stoandl.calendar.SourceHealth
@@ -1786,7 +1788,8 @@ class PebbleIntegration(
             onSync = { stampSync("calendar") },
             onRefresh = { scope.launch { todoWriter.flush() } },
             wakeups = lateWakeups,
-            storedColors = { libPebbleRef.get()?.calendars()?.first().orEmpty().associate { it.platformId to it.color } },
+            storedCalendars = { libPebbleRef.get()?.calendars()?.first().orEmpty() },
+            memory = CalendarMemory(File(StoandlConfig.configDir(), "calendar-memory.json")),
         )
 
     /** The one path a to-do takes (an extension's `addTodo`, D-Bus `AddTodo`): read its due, then write it. */
@@ -3555,6 +3558,7 @@ private class StoandlControlImpl(
                 is CalendarMatch.Refused -> m.status
                 is CalendarMatch.Found -> {
                     lp.updateCalendarEnabled(m.calendar.id, enabled)
+                    awaitStoredCalendar(lp, m.calendar.id) { it.enabled == enabled }
                     calendarSyncRef.get()?.requestRefresh()
                     "ok:${if (enabled) "Enabled" else "Disabled"} ${m.calendar.name}"
                 }
@@ -3563,6 +3567,13 @@ private class StoandlControlImpl(
             log.warn(e) { "SetCalendarEnabled failed" }
             "error:${e.message ?: "failed"}"
         }
+    }
+
+    /** libpebble3's updateCalendarEnabled/updateCalendarIcon only launch the write. Answer once the row shows
+     *  it ([stored]), or after 2 s, so a client re-reading ListCalendars right after (the GUI does; no signal
+     *  follows a choice) sees the new value. */
+    private fun awaitStoredCalendar(lp: LibPebble, id: Int, stored: (CalendarEntity) -> Boolean) {
+        runBlocking { withTimeoutOrNull(2.seconds) { lp.calendars().first { cs -> cs.any { it.id == id && stored(it) } } } }
     }
 
     override fun SetCalendarIcon(query: String, icon: String): String {
@@ -3577,6 +3588,7 @@ private class StoandlControlImpl(
                 is CalendarMatch.Found -> {
                     // libpebble3 re-syncs the calendar pins itself after storing it.
                     lp.updateCalendarIcon(m.calendar.id, choice.code)
+                    awaitStoredCalendar(lp, m.calendar.id) { it.iconCode == choice.code }
                     val name = TimelineIcon.fromCode(choice.code)?.name
                     "ok:${m.calendar.name}: ${if (name != null) "icon $name" else "the calendar icon"}"
                 }

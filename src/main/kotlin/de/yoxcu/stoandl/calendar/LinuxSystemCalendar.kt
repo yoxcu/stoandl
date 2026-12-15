@@ -82,10 +82,13 @@ internal class LinuxSystemCalendar(
     // Resume signal (SleepGuard.resumed): the ticker counts wall-clock time and re-checks on resume, so
     // the timeline window keeps rolling on a phone that is suspended most of the time.
     private val wakeups: Flow<Unit> = NoWakeups,
-    // The colour libpebble3 stored for each calendar at its last sync, by platformId: the colour of a
-    // calendar whose own isn't known yet ([RawCalendar.color] null: a file not parsed since the daemon
-    // started), so a restart doesn't sync every pin without its colour and then with it again.
-    private val storedColors: suspend () -> Map<String, Int> = { emptyMap() },
+    // libpebble3's calendar rows as stored now, read on every enumeration into [memory].
+    private val storedCalendars: suspend () -> List<CalendarEntity> = { emptyList() },
+    // What those rows held, kept past a row's deletion: a returning calendar's new row gets its enabled flag
+    // and pin icon back, and a calendar whose own colour isn't known yet ([RawCalendar.color] null: a file
+    // not parsed since the daemon started) the colour stored at its last sync, so a restart doesn't sync
+    // every pin without its colour and then with it again.
+    private val memory: CalendarMemory = CalendarMemory(null),
 ) : SystemCalendar {
     @Volatile private var byPlatformId: Map<String, RawCalendar> = emptyMap()
     private val manualTrigger = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -122,7 +125,9 @@ internal class LinuxSystemCalendar(
     override suspend fun getCalendars(): List<CalendarEntity> {
         onRefresh?.invoke()
         if (!isEnabled()) {
-            // Disabled at runtime: expose nothing so the syncer drops every calendar (and its pins).
+            // Disabled at runtime: expose nothing so the syncer drops every calendar (and its pins). Their
+            // rows go with them, so what they hold is remembered first.
+            memory.remember(storedCalendars())
             if (byPlatformId.isNotEmpty()) { byPlatformId = emptyMap(); _calendarsChanged.tryEmit(Unit) }
             eventCache.clear()
             log.infoWhenChanged(summaries, "calendars", "Calendar sync disabled (calendar.enabled=false) — no calendars exposed")
@@ -144,16 +149,22 @@ internal class LinuxSystemCalendar(
         eventCache.keys.retainAll(unique.keys) // a removed calendar's events go with it
         log.infoWhenChanged(summaries, "calendars",
             "Calendar: ${unique.size} calendar(s)${if (unique.isEmpty()) "" else " [" + unique.values.joinToString { it.name } + "]"}")
-        var stored: Map<String, Int>? = null
+        // Read after the sources (a CalDAV listing takes seconds), so a choice made meanwhile is in it: this
+        // sync may delete the row of a calendar that didn't list.
+        memory.remember(storedCalendars())
         return unique.values.map { rc ->
+            // enabled and iconCode count only for a new row (libpebble3 keeps an existing row's own): new
+            // calendars default on, one that comes back gets what it had.
+            val was = memory[rc.platformId]
             CalendarEntity(
                 platformId = rc.platformId,
                 name = rc.name,
                 ownerName = "",
                 ownerId = "",
-                color = rc.color() ?: (stored ?: storedColors().also { stored = it })[rc.platformId] ?: 0,
-                enabled = true,       // default new calendars on; libpebble3 persists the user's choice after
+                color = rc.color() ?: was?.color ?: 0,
+                enabled = was?.enabled ?: true,
                 syncEvents = true,
+                iconCode = was?.iconCode,
             )
         }
     }
