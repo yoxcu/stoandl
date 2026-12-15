@@ -768,7 +768,8 @@ first start, one way again, so take a `stoandl backup` first ([TESTING 5.97a](..
   on a watch that takes watch prefs) ([TESTING 5.97b](../TESTING.md)). Minutes dated more than a day ahead are
   dropped ([TESTING 5.97e](../TESTING.md)).
 - **Wrist dismiss:** a dismissed notification is marked read, as one dismissed on the desktop; whether it also
-  leaves the watch's history is the watch's own *Clear dismissed notifications* setting (PebbleOS 4.46+)
+  leaves the watch's history is the watch's own *Sync Notification Dismissals* setting (`notifDismissalSync`, Watch
+  settings, PebbleOS 4.46+)
   ([TESTING 5.97c–d](../TESTING.md)).
 - **Watch settings:** *Daily Activity Summary Time* (`activitySummaryMinute`, PebbleOS 4.48+), a time of day in
   the Health section; the notification status bar's two bigger clocks of 4.48, *Bigger & Bolder* and *Huge*

@@ -671,7 +671,9 @@ without re-push (only if the §"deferred" re-push proves lossy on hardware). (Th
   `initialize` handshake + `notify`/`onAction`/`onReply`/`onDismiss`/`onWatchConnected`/
   `closeNotification`, async dispatch, restart/backoff + quarantine, stderr→logback. Reference
   `stoandl_ext.py` helper.
-- **Phase 2 — Dismiss hygiene + routes. ✅ done.** Dismiss `markForDeletion`s (no resync);
+- **Phase 2 — Dismiss hygiene + routes. ✅ done.** Dismiss `markForDeletion`s (no resync; superseded at the
+  `1117046d` merge: a wrist Dismiss marks the item read again, since upstream `02e8cab9` made `markForDeletion`
+  send real deletions, see [TESTING 5.97c](../TESTING.md));
   owner registry + token-in-route. `onWatchConnected` settle delay. Routes were later persisted (see
   "Actions from the history").
 - **Phase 3 — Watchapp companion (goal c). ✅ done, hardware-verified.** `registerApp`/`sendAppMessage`/
