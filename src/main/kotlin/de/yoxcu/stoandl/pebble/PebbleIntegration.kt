@@ -33,6 +33,8 @@ import de.yoxcu.stoandl.notification.GlobalMute
 import de.yoxcu.stoandl.notification.NotificationFilters
 import de.yoxcu.stoandl.notification.NotificationImageStore
 import de.yoxcu.stoandl.notification.bannerTitleFor
+import de.yoxcu.stoandl.notification.isNeoChat
+import de.yoxcu.stoandl.notification.neoChatTitle
 import de.yoxcu.stoandl.power.DisplayState
 import de.yoxcu.stoandl.power.NoWakeups
 import de.yoxcu.stoandl.power.QuietTimeLink
@@ -2918,10 +2920,17 @@ private class DbusNotificationListenerConnection(
         // image in the body (Chromium on Plasma). Not the sender's avatar.
         val image = (notification.attachment ?: if (markup) firstImageSrc(notification.body) else null)
             ?.let(ImageSource::parse)
+        // A chat message names its conversation as the Sender (the 4.48 banner, the history's group) and, when
+        // its title also names who wrote, that person as the title with the conversation as the subtitle.
+        val chat = if (isNeoChat(notification.appName, notification.appId)) {
+            neoChatTitle(notification.summary, fromPush = notification.actions.none { (key, _) -> key == "default" })
+        } else null
         watchNotifier().push(
             NotifRequest(
                 appName = notification.appName,
-                title = notification.summary,
+                title = chat?.person ?: notification.summary,
+                subtitle = chat?.person?.let { chat.conversation },
+                sender = chat?.conversation,
                 // The watch draws text; a body the desktop draws as markup is converted first.
                 body = if (markup) markupToPlainText(notification.body) else notification.body,
                 actions = actions,

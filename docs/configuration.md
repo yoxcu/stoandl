@@ -253,7 +253,10 @@ app: `small`, `subtitle`, `header` or `off`; `default` drops the override. The w
 header line (or, on a Time 2 with 4.48 or later, the banner), the title (bold), the subtitle (the largest bold
 text), a small line, then the body, and stoandl can only
 choose which text goes where. With `small` (the default) a NeoChat message shows the room, a small
-"NeoChat", then the message; `off` leaves the icon and colour to tell the app. `stoandl notif list`
+"NeoChat", then the message; `off` leaves the icon and colour to tell the app. A NeoChat message names its
+conversation as the sender, so a Time 2 on 4.48 or later lays it out as a message, with the room (a DM's
+person) in the banner whatever the placement. A pushed group message, titled "Person (Room)" by NeoChat, has
+the person as the title and the room as the subtitle; a bridge's tag such as "(WA)" stays part of a name. `stoandl notif list`
 shows an app's own setting in the APP NAME column (— = it follows `notification.app_name`). The
 overrides live in `<configDir>/notification-app-name`, one `app⇥place` line each, and apply only while
 `notification.per_app` is on, like the styles.
