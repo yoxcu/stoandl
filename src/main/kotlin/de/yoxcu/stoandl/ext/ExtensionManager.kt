@@ -845,6 +845,7 @@ private class ExtensionProcess(
             method == "addReminder" -> scope.launch { handleAddReminder(id, params) }
             // Off the read loop: the owner's reply may be another extension's queue or a D-Bus call.
             method == "replyToDisplayed" -> scope.launch { handleReplyToDisplayed(id, params) }
+            method == "canReplyToDisplayed" -> handleCanReplyToDisplayed(id, params)
             method == "synthesize" -> {
                 val before = synthesizing
                 val answered = AtomicBoolean(false)
@@ -933,15 +934,29 @@ private class ExtensionProcess(
      *  `notification.window_state`; without it nothing is ever on screen (`none`). */
     private suspend fun handleReplyToDisplayed(id: JsonElement?, params: JsonObject?) {
         val text = params?.str("text")?.takeIf { it.isNotBlank() } ?: run { replyError(id, "replyToDisplayed: missing text"); return }
-        val at = params?.str("at")?.let { a ->
-            runCatching { Instant.parse(a) }.getOrNull() ?: run { replyError(id, "replyToDisplayed: at '$a' is not an ISO-8601 instant"); return }
-        } ?: Clock.System.now()
+        val at = displayedAt("replyToDisplayed", id, params) ?: return
         val lp = libPebbleRef.get() ?: run { replyError(id, "replyToDisplayed: libpebble3 not started"); return }
         val result = lp.replyToDisplayedNotification(text, at)
         reply(id) {
             put("result", replyToDisplayedResult(result))
             (result as? DisplayedNotificationReplyResult.Sent)?.title?.let { put("title", it) }
         }
+    }
+
+    /** `canReplyToDisplayed {at?}` → `{replyable}`: whether [handleReplyToDisplayed] at `at` would reach an
+     *  owner (a routed notification with a Reply action, its owner still there), asking nothing of it. Always
+     *  false unless `notification.window_state` is on: only then does the watch report what it shows. */
+    private fun handleCanReplyToDisplayed(id: JsonElement?, params: JsonObject?) {
+        val at = displayedAt("canReplyToDisplayed", id, params) ?: return
+        val lp = libPebbleRef.get() ?: run { replyError(id, "canReplyToDisplayed: libpebble3 not started"); return }
+        reply(id) { put("replyable", lp.canReplyToDisplayedNotification(at)) }
+    }
+
+    /** The `at` of a displayed-notification request (an ISO-8601 instant, default now), or null after
+     *  answering a malformed one with an error. */
+    private fun displayedAt(method: String, id: JsonElement?, params: JsonObject?): Instant? {
+        val a = params?.str("at") ?: return Clock.System.now()
+        return runCatching { Instant.parse(a) }.getOrNull() ?: run { replyError(id, "$method: at '$a' is not an ISO-8601 instant"); null }
     }
 
     /** `listPlugins` / `readPlugin` / `invokePlugin` ([pluginCallAnswer]): the plugins as the host reaches them.

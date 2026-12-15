@@ -334,6 +334,25 @@ func (e *Ext) ReplyToDisplayed(text string, at time.Time, cb func(result, title,
 	}, true)
 }
 
+// CanReplyToDisplayed says whether ReplyToDisplayed at `at` (zero: now) would reach the notification's
+// owner: one is on screen then and has a Reply action. It asks nothing of the owner. Always false unless the
+// host's notification.window_state is on. cb gets replyable, or err; a host older than it answers
+// "method not found: canReplyToDisplayed" (its ReplyToDisplayed still answers "none" or "not_replyable").
+func (e *Ext) CanReplyToDisplayed(at time.Time, cb func(replyable bool, err string)) {
+	params := map[string]any{}
+	if !at.IsZero() {
+		params["at"] = at.UTC().Format(time.RFC3339Nano)
+	}
+	e.requestE("canReplyToDisplayed", params, func(res map[string]any) {
+		if msg := errorMessage(res, "canReplyToDisplayed failed"); msg != "" {
+			cb(false, msg)
+			return
+		}
+		replyable, _ := res["replyable"].(bool)
+		cb(replyable, "")
+	}, true)
+}
+
 // errorMessage is the message of an error reply, or "" for a result.
 func errorMessage(res map[string]any, fallback string) string {
 	failure, failed := res["error"]

@@ -791,7 +791,8 @@ private fun healthProfile(args: List<String>) {
             System.err.println("Usage: stoandl health profile set <key> <value>\n" +
                 "  keys: tracking, activity_insights, sleep_insights, hrm (on/off), hrm_interval (5min/10min/30min/1h/off; 5min needs fw 4.39.0+), hrm_activity (on/off),\n" +
                 "        spo2 (on/off; Time 2 on fw 4.42.0+), spo2_interval (10min/30min/1h/off),\n" +
-                "        units (metric/imperial), height_cm, weight_kg, age (sets birth_year), birth_year (sets age), gender (female/male/other), resting_hr\n" +
+                "        units (metric/imperial), height_cm, weight_kg, age (sets birth_year), birth_year (sets age), gender (female/male/other),\n" +
+                "        resting_hr (30 up to the elevated heart rate, 100 bpm by default)\n" +
                 "  max_hr (220 - age) and hr_zones (50/70/85 % of the heart rate reserve, max_hr - resting_hr) are derived and read-only")
             System.exit(EXIT_USAGE); return
         }

@@ -49,7 +49,7 @@
      "help": "A timeline pin with a reminder, on the watch only (stoandl's addReminder). Without a time, \"remind me to…\" stays a to-do."},
     {"key": "tools.reply", "type": "bool", "label": "Reply to the notification on screen",
      "description": "Open the Assistant app over a message and say \"reply on my way\"",
-     "help": "Needs PebbleOS 4.40 or later and stoandl's Settings → Notifications → Tell stoandl what's on screen. The reply goes through the notification's own app, as a wrist reply does, and the answer says whose notification it was. The title of that notification goes to Anthropic."},
+     "help": "Needs PebbleOS 4.40 or later and stoandl's Settings → Notifications → Tell stoandl what's on screen. Claude is offered it only when the notification on screen has a Reply. The reply goes through the notification's own app, as a wrist reply does, and the answer says whose notification it was. The title of that notification goes to Anthropic."},
     {"key": "notes_dir", "type": "string", "label": "Notes folder (empty = no notes)",
      "description": "\"Note: …\" is appended to a Markdown file per day here, such as ~/Notes",
      "help": "Each note goes under a ## HH:MM heading in YYYY-MM-DD.md, on this device only."},

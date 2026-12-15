@@ -377,7 +377,8 @@ interface StoandlControl : DBusInterface {
      *  PebbleOS 4.42`), empty when it will (an older daemon sends no fourth field; read that as empty). The
      *  value is stored either way and reaches the watch once it can take it. `units` (`metric`/`imperial`; also the unit weather is sent in),
      *  `height_cm`, `weight_kg`, `age`, `birth_year` (setting either one sets both), `gender`
-     *  (`female`/`male`/`other`), `resting_hr`, `max_hr` (derived, read-only: 220 − age; [SetHealthProfile] refuses
+     *  (`female`/`male`/`other`), `resting_hr` (30 up to the elevated heart rate; [SetHealthProfile] refuses
+     *  any other), `max_hr` (derived, read-only: 220 − age; [SetHealthProfile] refuses
      *  any other value), `hr_zones` (derived, read-only: `<z1>,<z2>,<z3>`, the bpm where the watch's Fat Burn,
      *  Endurance and Performance zones start, at 50/70/85 % of the heart rate reserve max_hr − resting_hr, so
      *  the age and `resting_hr` move them). Empty if libPebble isn't ready. */

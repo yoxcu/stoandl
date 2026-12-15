@@ -104,6 +104,10 @@ internal fun healthProfileRecords(
     )
 }
 
+/** The lowest `resting_hr` taken: a plausibility floor of stoandl's (the firmware only needs it at most the
+ *  elevated heart rate). */
+internal const val RESTING_HR_MIN = 30
+
 /**
  * [cur] with one `SetHealthProfile` key applied, or an error message for the caller to report.
  *
@@ -160,7 +164,10 @@ internal fun applyHealthProfileKey(
             "other", "o" -> HealthGender.Other
             else -> return err("Expected female/male/other")
         })
-        "resting_hr" -> cur.copy(restingHr = (v.toIntOrNull() ?: return err("Expected a number (bpm)")).toShort())
+        // The watch needs resting <= elevated (else the zones invert), and the record carries a byte.
+        "resting_hr" -> cur.copy(restingHr = (v.toIntOrNull()?.takeIf { it in RESTING_HR_MIN..cur.elevatedHr }
+            ?: return err("Expected a whole number of bpm from $RESTING_HR_MIN to ${cur.elevatedHr} (the elevated heart rate)"))
+            .toShort())
         "max_hr" -> {
             val bpm = v.toIntOrNull() ?: return err("Expected a number (bpm)")
             if (bpm != cur.maxHr.toInt()) {

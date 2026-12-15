@@ -1068,7 +1068,8 @@ stoandl edits them with `stoandl health profile set <key> <value>` (GUI: Setting
 `age` and `birth_year` set each other. `max_hr` follows from the age (220 − age, at least the elevated heart
 rate): libpebble3 sends the watch that value whatever was set, so it is read-only. So is `hr_zones`, where
 the watch's Fat Burn, Endurance and Performance zones start: 50, 70 and 85 % of the heart rate reserve
-(`max_hr` − `resting_hr`), so a new age or resting heart rate moves them.
+(`max_hr` − `resting_hr`), so a new age or resting heart rate moves them. `resting_hr` takes 30 up to the
+elevated heart rate (100 bpm by default): the watch needs it no higher than that.
 `hrm_interval` takes `5min`, `10min`, `30min`, `1h` or `off`. `5min` arrived in PebbleOS 4.39.0, so
 stoandl refuses it unless every connected watch runs 4.39.0 or newer, and asks you to connect the
 watch first when none is; older firmware would treat it as invalid and show and measure 10 minutes. A

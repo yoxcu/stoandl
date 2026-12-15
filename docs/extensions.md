@@ -279,8 +279,22 @@ notification, another extension's), through its owner as a wrist Reply would (`o
 The daemon keeps the last 16 reports, so `at` can lie a little in the past: an app that opens over a
 notification passes the time it opened, and the reply goes to what was on screen just before. Echo `title`
 back to the user, so a reply that went somewhere unexpected shows. libpebble3's
-`LibPebble.replyToDisplayedNotification` takes the same path. Go helpers: `Ext.OnDisplayed(itemID)`,
-`Ext.ReplyToDisplayed(text, at, cb)`; Python: `ext.on_displayed`, `ext.reply_to_displayed(text, at, on_result)`.
+`LibPebble.replyToDisplayedNotification` takes the same path.
+
+```jsonc
+// ext -> host (request); at as for replyToDisplayed
+{"jsonrpc":"2.0","id":62,"method":"canReplyToDisplayed","params":{"at":"2026-11-27T09:14:05Z"}}
+// host -> ext
+{"jsonrpc":"2.0","id":62,"result":{"replyable":true}}
+```
+
+`canReplyToDisplayed` says beforehand whether `replyToDisplayed` at the same `at` would reach an owner: a
+notification stoandl routes was on screen then, it has a Reply action and its owner is still there. It asks
+nothing of the owner (`LibPebble.canReplyToDisplayedNotification`), so an extension can offer a reply only when
+one would land. Always `false` unless `notification.window_state` is on. A host older than it answers
+`method not found: canReplyToDisplayed`. Go helpers: `Ext.OnDisplayed(itemID)`,
+`Ext.ReplyToDisplayed(text, at, cb)`, `Ext.CanReplyToDisplayed(at, cb)`; Python: `ext.on_displayed`,
+`ext.reply_to_displayed(text, at, on_result)`, `ext.can_reply_to_displayed(on_result, at)`.
 
 ### AppMessage / watchapp companion
 

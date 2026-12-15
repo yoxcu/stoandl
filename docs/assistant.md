@@ -89,9 +89,11 @@ into the call, the tool runs here, and the answer says what was done. The turn i
   Launch while the notification is open) and say "reply on my way". The reply goes to the notification the
   watch showed when the app opened, through its own app as a wrist Reply would (the daemon's
   `replyToDisplayed`), and the answer names it: "Replied to Alice: On my way". Offered only in the app (on an
-  answer card the card itself is what's on screen); a reply that lands on one of Claude's own cards is dropped
-  and said so. Needs PebbleOS 4.40 or later and stoandl's **Settings → Notifications → Tell stoandl what's on
-  screen** (`notification.window_state`); without it the answer is "No notification was on the watch …".
+  answer card the card itself is what's on screen), and only when the daemon says the notification on screen
+  then takes a reply (`canReplyToDisplayed`, asked with each question); a reply that lands on one of Claude's
+  own cards is dropped and said so. Needs PebbleOS 4.40 or later and stoandl's **Settings → Notifications →
+  Tell stoandl what's on screen** (`notification.window_state`); without it the tool is never offered (a
+  stoandl too old to answer `canReplyToDisplayed` still gets it, and then "No notification was on the watch …").
 
 Each tool on adds its definition to every question's input tokens (about a hundred each; the sources and
 actions lists a few hundred more, depending on the plugins).

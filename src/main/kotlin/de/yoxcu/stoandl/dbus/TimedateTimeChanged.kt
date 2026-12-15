@@ -17,19 +17,21 @@ private val log = KotlinLogging.logger {}
  *
  * libpebble3's `LibPebble3.init()` registers a callback here and, when it fires, pushes a fresh
  * `TimeMessage.SetUTC` (unix time + UTC offset + timezone name) to every connected watch. The JVM
- * default (`TimeChanged.jvm.kt`) is a no-op, so without this the watch only ever learns the time at
- * connect time (the negotiator's `updateTime()`): change the host timezone while the watch stays
- * connected and it keeps the stale offset until the next reconnect.
+ * default (`TimeChanged.jvm.kt`) is a no-op. Without this the watch learns a new host timezone only at the
+ * next connect (the negotiator's `updateTime()`) or at libpebble3's hourly check (`SystemService`, since
+ * `1feecdf0`: a `GetTime` with a 10 s timeout once per awake hour, then a `SetUTC` only on ≥ 2 s drift or a
+ * changed zone id or offset) — and that check reads the JVM's cached default zone, which only the
+ * invalidation below refreshes.
  *
  * We watch systemd-timedated: `org.freedesktop.DBus.Properties.PropertiesChanged` on
  * `/org/freedesktop/timedate1`. timedated emits it when the timezone changes (`timedatectl
  * set-timezone`, a DE timezone toggle) and on NTP enable/sync, which covers the common "I travelled /
  * fixed the clock" cases. Re-pushing the time is cheap, so any timedate1 change triggers a resend.
  *
- * Caveat: timedated does NOT signal a plain DST rollover (the `Timezone` property is unchanged — only
- * the offset moves) nor a bare `timedatectl set-time` wall-clock step. Those still wait for the next
- * reconnect or a watch-initiated `GetTimeUtcRequest`. Covering them would need a CLOCK_REALTIME
- * discontinuity watch (timerfd `TFD_TIMER_CANCEL_ON_SET`), which is out of scope here.
+ * timedated does NOT signal a plain DST rollover (the `Timezone` property is unchanged — only the offset
+ * moves) nor a bare `timedatectl set-time` wall-clock step. Those reach the watch within an awake hour
+ * through libpebble3's hourly check (the offset or the drift differs), or at the next reconnect or a
+ * watch-initiated `GetTimeUtcRequest`; this follower makes a zone change immediate.
  *
  * If the system bus or timedated is unavailable, this degrades silently: connect-time sync still works.
  */

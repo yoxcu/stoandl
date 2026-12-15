@@ -253,8 +253,9 @@ func (a *assistant) pluginCatalog() []PluginInfo {
 }
 
 // tools is the tool set for a question from o.
-func (a *assistant) tools(o origin) toolSet {
-	ts := toolSet{Reminders: a.cfg.Reminders, Notes: a.cfg.NotesDir != "", Reply: a.cfg.Reply && o == originApp}
+func (a *assistant) tools(ctx context.Context, o origin) toolSet {
+	ts := toolSet{Reminders: a.cfg.Reminders, Notes: a.cfg.NotesDir != ""}
+	ts.Reply = a.cfg.Reply && o == originApp && a.replyable(ctx)
 	if a.cfg.WatchData || a.cfg.WatchActions {
 		ps := a.pluginCatalog()
 		if a.cfg.WatchData {
@@ -265,6 +266,31 @@ func (a *assistant) tools(o origin) toolSet {
 		}
 	}
 	return ts
+}
+
+// replyable says whether reply_to_notification would reach a notification: the daemon's
+// canReplyToDisplayed at the same `at` the reply passes (the app's latest HELLO). A daemon older than that
+// call keeps the tool offered (its replyToDisplayed still says when nothing was on screen); no answer within
+// hostWait, or another error, leaves it out.
+func (a *assistant) replyable(ctx context.Context) bool {
+	a.mu.Lock()
+	at := a.appOpenedAt
+	a.mu.Unlock()
+	type outcome struct {
+		ok  bool
+		err string
+	}
+	ch := make(chan outcome, 1)
+	a.ext.CanReplyToDisplayed(at, func(ok bool, err string) { ch <- outcome{ok, err} })
+	o, werr := waitHost(ctx, ch, hostWait)
+	if werr != "" {
+		o.err = werr
+	}
+	a.ext.Logf("reply: canReplyToDisplayed replyable=%t err=%q", o.ok, o.err)
+	if o.err != "" {
+		return strings.HasPrefix(o.err, "method not found")
+	}
+	return o.ok
 }
 
 // runTool runs one call Claude made for j. A todo goes to addTodo; an unknown tool says so.

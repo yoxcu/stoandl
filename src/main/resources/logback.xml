@@ -109,7 +109,10 @@
     <!-- Music control (MPRIS bridge) watch-side protocol detail — follows STOANDL_LOG.
          stoandl's MprisMusicControl logs the user-facing music activity at INFO regardless. -->
     <logger name="MusicControlManager" level="${logLevel}"/>
-    <logger name="SystemService" level="WARN"/>
+    <!-- libpebble3's SystemService (version, firmware status, time) follows STOANDL_LOG: at DEBUG its hourly
+         time check logs one line an hour ("Watch time drift=…, not updating", or "… zoneUnchanged=…" and
+         "updateTime" before a SetUTC). -->
+    <logger name="SystemService" level="${logLevel}"/>
     <logger name="Negotiator" level="WARN"/>
     <logger name="FirmwareUpdateManager" level="WARN"/>
 

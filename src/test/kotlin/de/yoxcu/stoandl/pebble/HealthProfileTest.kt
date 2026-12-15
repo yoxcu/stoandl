@@ -2,6 +2,7 @@ package de.yoxcu.stoandl.pebble
 
 import io.rebble.libpebblecommon.database.entity.HRMonitoringInterval
 import io.rebble.libpebblecommon.database.entity.HealthGender
+import io.rebble.libpebblecommon.database.entity.HeartRatePreferencesValue
 import io.rebble.libpebblecommon.health.HealthSettings
 import io.rebble.libpebblecommon.metadata.WatchColor
 import kotlin.test.Test
@@ -86,6 +87,27 @@ class HealthProfileTest {
         assertContains(refused, "birth_year")
         // resting_hr still reaches the watch (the zones are derived from it and the age).
         assertEquals(64, applyHealthProfileKey(base, "resting_hr", "64", year).getOrThrow().restingHr.toInt())
+    }
+
+    /** The firmware needs resting <= elevated, and the record carries a byte: 30 up to the elevated heart rate. */
+    @Test
+    fun `resting_hr is taken from 30 to the elevated heart rate`() {
+        assertEquals(30, applyHealthProfileKey(base, "resting_hr", "30", year).getOrThrow().restingHr.toInt())
+        assertEquals(100, applyHealthProfileKey(base, "resting_hr", "100", year).getOrThrow().restingHr.toInt())
+        for (bad in listOf("29", "101", "300", "-5", "60.5", "fast")) {
+            assertEquals(
+                "Expected a whole number of bpm from 30 to 100 (the elevated heart rate)",
+                applyHealthProfileKey(base, "resting_hr", bad, year).exceptionOrNull()?.message,
+                bad,
+            )
+        }
+        // Whatever is taken, libpebble3's derived values stay in order and in a byte.
+        for (age in 1..120) for (resting in RESTING_HR_MIN..base.elevatedHr) {
+            val hr = HeartRatePreferencesValue.forAge(age, resting.toShort(), base.elevatedHr)
+            assertTrue(hr.restingHr <= hr.zone1Threshold && hr.zone1Threshold <= hr.zone2Threshold &&
+                hr.zone2Threshold <= hr.zone3Threshold && hr.zone3Threshold <= hr.maxHr, "$age/$resting: $hr")
+            assertTrue(hr.elevatedHr <= hr.maxHr && hr.maxHr <= 255, "$age/$resting: $hr")
+        }
     }
 
     /** The zones are libpebble3's stored thresholds (what the watch gets), zone 1 first; they can't be set. */

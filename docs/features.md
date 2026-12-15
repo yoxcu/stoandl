@@ -423,8 +423,10 @@ UTC offset + timezone name) and on watch request. stoandl additionally re-pushes
 on the system bus (a headless analogue of Android's `ACTION_TIMEZONE_CHANGED`, which libpebble3's JVM
 target left as a no-op). It re-reads the zone on each change (the JVM caches its default timezone at
 startup, so the cache is invalidated first, else the resend would carry the stale offset). Covers
-`timedatectl set-timezone` / a DE timezone toggle and NTP enable/sync; a plain DST rollover or bare
-`set-time` clock step isn't signalled by timedated and still waits for the next reconnect. Automatic,
+`timedatectl set-timezone` / a DE timezone toggle and NTP enable/sync at once. A plain DST rollover or a
+bare `set-time` clock step isn't signalled by timedated; it reaches the watch within an awake hour through
+libpebble3's hourly check (since `1feecdf0`: a `GetTime` with a 10 s timeout, then a `SetUTC` only on ≥ 2 s
+drift or a changed zone id or offset), which reads the same cached zone the follower invalidates. Automatic,
 no command. _Hardware-verified. [TESTING.md §5.9](../TESTING.md)._
 
 ### Health / activity sync
@@ -1176,7 +1178,8 @@ watch to report which notification its window shows. The owner of the one shown 
 the message, leaving it on the watch. A popup counts as soon as it appears on arrival: the watch can't tell
 whether anyone looks at it. An extension's `replyToDisplayed {text, at?}` replies to the
 notification on screen at that time, whatever its source, through its owner as a wrist reply would, and
-answers with its title. GUI: the toggle *Tell stoandl what's on screen* under Settings → Notifications → On
+answers with its title; `canReplyToDisplayed {at?}` says beforehand whether one would land (the assistant
+offers its reply tool only then). GUI: the toggle *Tell stoandl what's on screen* under Settings → Notifications → On
 the watch; the Matrix options are in its extension settings form (now a full form). Off-device:
 `SenderAttributeTest`, `DisplayedItemTest`, `LibPebbleConfigProjectionTest`, the Matrix extension's
 `client_test.go`. See [extensions.md](extensions.md#ondisplayed-and-replytodisplayed). _Implemented — to be

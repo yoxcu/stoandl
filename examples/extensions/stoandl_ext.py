@@ -209,6 +209,19 @@ class Extension:
             params["at"] = at.isoformat()
         self._request_e("replyToDisplayed", params, done)
 
+    def can_reply_to_displayed(self, on_result, at=None):
+        """Whether reply_to_displayed at `at` (a datetime with a zone, default now) would reach the
+        notification's owner: one is on screen then and has a Reply action. It asks nothing of the owner.
+        Always False unless the host's notification.window_state is on. on_result(replyable, err); a host
+        older than it answers err "method not found: canReplyToDisplayed"."""
+        def done(res):
+            err = self._error_of(res, "canReplyToDisplayed failed")
+            on_result(False if err else bool(res.get("replyable")), err)
+        params = {}
+        if at is not None:
+            params["at"] = at.isoformat()
+        self._request_e("canReplyToDisplayed", params, done)
+
     def list_plugins(self, on_result):
         """List the host's plugins: on_result(plugins, err) gets a list of {uuid, kind, name, description,
         sources: [{category, item, properties, multiple}], actions: [{name, description?, parameters?,

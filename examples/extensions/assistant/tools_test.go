@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -102,18 +103,35 @@ func TestRenderForModel(t *testing.T) {
 	}
 }
 
-// Which tools a question carries follows the settings; the reply tool only for a question from the app.
+// Which tools a question carries follows the settings; the reply tool only for a question from the app, and
+// only while the daemon says the notification on screen when the app opened takes a reply.
 func TestToolsFollowTheSettings(t *testing.T) {
 	withCatalogWait(t)
+	old := hostWait
+	t.Cleanup(func() { hostWait = old })
+	hostWait = 50 * time.Millisecond
 	f := newFakeAPI(t)
 	a, out := newTestAssistant(t, f, map[string]string{"tools.watch_actions": "true", "tools.reply": "true", "notes_dir": t.TempDir()})
+	opened := time.Date(2026, 11, 27, 10, 14, 5, 0, time.UTC)
+	a.mu.Lock()
+	a.appOpenedAt = opened
+	a.mu.Unlock()
+	var mu sync.Mutex
+	canReply := map[string]any{"replyable": true}
 	stop := fakeHost(a, out, func(l map[string]any) map[string]any {
-		if l["method"] == "listPlugins" {
+		switch l["method"] {
+		case "listPlugins":
 			return map[string]any{"plugins": testCatalog}
+		case "canReplyToDisplayed":
+			mu.Lock()
+			defer mu.Unlock()
+			return canReply
 		}
 		return nil
 	})
 	defer stop()
+	answer := func(res map[string]any) { mu.Lock(); canReply = res; mu.Unlock() }
+	ctx := context.Background()
 	names := func(ts toolSet) string {
 		b, _ := json.Marshal(askRequest{Model: modelHaiku, MaxTokens: 10, Prompt: "q", Tools: ts}.params().Tools)
 		var got []string
@@ -124,20 +142,47 @@ func TestToolsFollowTheSettings(t *testing.T) {
 		}
 		return strings.Join(got, " ")
 	}
-	if got := names(a.tools(originApp)); got != "add_todo read_watch_data run_watch_action set_timer set_reminder add_note reply_to_notification" {
+	const all = "add_todo read_watch_data run_watch_action set_timer set_reminder add_note"
+	if got := names(a.tools(ctx, originApp)); got != all+" reply_to_notification" {
 		t.Fatalf("app: %s", got)
 	}
-	if got := names(a.tools(originNotif)); got != "add_todo read_watch_data run_watch_action set_timer set_reminder add_note" {
+	if got := requestsOf(out, "canReplyToDisplayed"); len(got) != 1 || got[0]["at"] != "2026-11-27T10:14:05Z" {
+		t.Fatalf("canReplyToDisplayed asks about the app's opening, as the reply does: %v", got)
+	}
+	if got := names(a.tools(ctx, originNotif)); got != all {
 		t.Fatalf("notification: %s", got)
+	}
+	if n := len(requestsOf(out, "canReplyToDisplayed")); n != 1 {
+		t.Fatalf("a question from a card doesn't ask the daemon, got %d requests", n)
 	}
 	if n := len(requestsOf(out, "listPlugins")); n != 1 {
 		t.Fatalf("the plugin list is fetched once a minute, got %d requests", n)
 	}
+	for _, c := range []struct {
+		name   string
+		answer map[string]any
+		offer  bool
+	}{
+		{"nothing replyable on screen", map[string]any{"replyable": false}, false},
+		{"a daemon older than canReplyToDisplayed", map[string]any{"error": map[string]any{"message": "method not found: canReplyToDisplayed"}}, true},
+		{"another error", map[string]any{"error": map[string]any{"message": "canReplyToDisplayed: libpebble3 not started"}}, false},
+		{"no answer", nil, false},
+	} {
+		answer(c.answer)
+		got := names(a.tools(ctx, originApp))
+		if offered := strings.HasSuffix(got, replyTool); offered != c.offer || strings.TrimSuffix(strings.TrimSuffix(got, replyTool), " ") != all {
+			t.Fatalf("%s: %s", c.name, got)
+		}
+	}
 	a.cfg = parseConfig(map[string]string{})
-	if got := names(a.tools(originApp)); got != "add_todo read_watch_data set_timer set_reminder" {
+	before := len(requestsOf(out, "canReplyToDisplayed"))
+	if got := names(a.tools(ctx, originApp)); got != "add_todo read_watch_data set_timer set_reminder" {
 		t.Fatalf("defaults: %s", got)
 	}
-	b, _ := json.Marshal(a.tools(originApp).params())
+	if n := len(requestsOf(out, "canReplyToDisplayed")); n != before {
+		t.Fatalf("with tools.reply off the daemon isn't asked")
+	}
+	b, _ := json.Marshal(a.tools(ctx, originApp).params())
 	if !strings.Contains(string(b), `category \"weather\", item \"location\"`) || !strings.Contains(string(b), "note: ...") {
 		t.Fatalf("read_watch_data lists the sources, add_todo takes notes without add_note: %s", b)
 	}

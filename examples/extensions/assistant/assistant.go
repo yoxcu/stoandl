@@ -323,7 +323,7 @@ func (a *assistant) run(j *job, req askRequest) {
 	if a.cfg.APIKey == "" {
 		res.Err = newAskError(errNoKey, 0, "")
 	} else {
-		req.Tools = a.tools(j.origin)
+		req.Tools = a.tools(j.ctx, j.origin)
 		ts := req.Tools
 		res = runAsk(j.ctx, a.client, req, streamHooks{
 			Text: func(d string) {
