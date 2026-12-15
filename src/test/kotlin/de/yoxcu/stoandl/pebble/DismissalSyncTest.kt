@@ -90,9 +90,11 @@ class DismissalSyncTest {
 
     /** F38: a plugin's showNotification goes straight into libpebble3's notification table, with no route, and
      *  carries the Dismiss the fork adds to every plugin notification: a wrist Dismiss of it must clear it on the
-     *  watch and close nothing on the desktop. */
+     *  watch and close nothing on the desktop. Every wrist Dismiss (and the ANCS one) only marks the item read:
+     *  since upstream 02e8cab9 markForDeletion deletes it from the watch's history, which is the watch's own
+     *  notifDismissalSync choice. */
     @Test
-    fun `a wrist dismiss of a plugin's notification closes nothing on the desktop`() = runBlocking {
+    fun `a wrist dismiss marks the item read and closes only a desktop original`() = runBlocking {
         val dismissed = mutableListOf<Pair<Uuid, String?>>()
         val owners = NotifOwnerRegistry().apply {
             register(object : NotifOwner {
@@ -102,10 +104,12 @@ class DismissalSyncTest {
                 override suspend fun onDismiss(itemId: Uuid, token: String?) { dismissed += itemId to token }
             })
         }
-        val deleted = mutableListOf<Uuid>()
+        val read = mutableListOf<Uuid>()
         val dao = strictStub<TimelineNotificationRealDao> { method, args ->
-            if (method != "markForDeletion") throw UnsupportedOperationException(method)
-            deleted += args!![0] as Uuid
+            // markForDeletion falls through to the strict stub's refusal, which the router swallows: the
+            // `read` list below is what proves it was never the call.
+            if (method != "markNotificationRead") throw UnsupportedOperationException(method)
+            read += args!![0] as Uuid
             Unit
         }
         val router = WatchActionRouter(routes, owners, null, dao, CoroutineScope(Dispatchers.Unconfined))
@@ -114,12 +118,16 @@ class DismissalSyncTest {
         val fromPlugin = Uuid.random()
         val result = router.invoke(fromPlugin, dismiss, emptyList())
         assertTrue(result.success)
-        assertEquals(listOf(fromPlugin), deleted)
+        assertEquals(listOf(fromPlugin), read)
         assertTrue(dismissed.isEmpty(), "no desktop notification behind a plugin's")
 
         val fromDesktop = sent(DesktopNotifRef.Fdo(":1.5", 7))
         router.invoke(fromDesktop, dismiss, emptyList())
         assertEquals(listOf(fromDesktop), dismissed.map { it.first }, "a desktop one is closed through its route")
+
+        val ancs = Uuid.random()
+        router.invoke(ancs, BaseAction(0u, TimelineActionType.AncsDismiss, emptyList()), emptyList())
+        assertEquals(listOf(fromPlugin, fromDesktop, ancs), read, "each dismiss marked read, none deleted")
     }
 
     @Test

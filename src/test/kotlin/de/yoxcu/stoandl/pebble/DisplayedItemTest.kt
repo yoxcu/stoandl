@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
@@ -108,6 +109,29 @@ class DisplayedItemTest {
         show(Uuid.random(), t0 + 3.seconds)
         assertEquals(DisplayedNotificationReplyResult.NoNotificationDisplayed, router.replyToDisplayedNotification("hi", t0 + 3.seconds))
         assertTrue(chat.replies.isEmpty())
+    }
+
+    @Test
+    fun `a reply is possible only to a routed Reply item whose owner is still there`() {
+        val noReply = Uuid.random()
+        val orphan = Uuid.random()
+        routes.put(a, NotifRoute(ownerId = "chat", ownerToken = "!room", replyActionId = 1))
+        routes.put(noReply, NotifRoute(ownerId = "chat"))
+        routes.put(orphan, NotifRoute(ownerId = "gone", replyActionId = 1)) // e.g. an extension since stopped
+        assertFalse(router.canReplyToDisplayedNotification(t0), "nothing on screen")
+        show(a, t0)
+        assertTrue(router.canReplyToDisplayedNotification(t0 + 1.seconds))
+        show(Uuid.random(), t0 + 2.seconds)
+        assertFalse(router.canReplyToDisplayedNotification(t0 + 2.seconds), "no route")
+        show(noReply, t0 + 3.seconds)
+        assertFalse(router.canReplyToDisplayedNotification(t0 + 3.seconds), "no Reply action")
+        show(orphan, t0 + 4.seconds)
+        assertFalse(router.canReplyToDisplayedNotification(t0 + 4.seconds), "owner gone")
+        show(a, t0 + 5.seconds)
+        show(null, t0 + 6.seconds)
+        assertFalse(router.canReplyToDisplayedNotification(t0 + 7.seconds), "the window closed")
+        assertTrue(router.canReplyToDisplayedNotification(t0 + 5.seconds), "still known for the time it was on screen")
+        assertTrue(chat.replies.isEmpty(), "asking replies nothing")
     }
 
     @Test

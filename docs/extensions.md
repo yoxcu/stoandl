@@ -697,10 +697,11 @@ stoandl advertises it (`WatchClaims`), so actions work on old notifications too.
 history item's actions and replies still reach their owner with the original `extToken`. (Before stoandl advertised the bit, the menu appeared only on the
 live popup, which these docs once called a firmware limit.)
 
-A wrist Dismiss uses `markForDeletion`: the watch already removed the item, so it only leaves our sync set.
-A dismissal *elsewhere* (the desktop closed it, `closeNotification`) uses `markNotificationRead` instead,
-whose STATE_READ flag is the firmware's dismissed status bit; the firmware applies that status-only update
-to an item it has and ignores it for one it doesn't, so nothing bounces back. A messaging extension can
+A wrist Dismiss and a dismissal *elsewhere* (the desktop closed it, `closeNotification`) both use
+`markNotificationRead`, whose STATE_READ flag is the firmware's dismissed status bit; the firmware applies that
+status-only update to an item it has and ignores it for one it doesn't, so nothing bounces back. Whether a
+dismissed item also leaves the watch's history is the watch's `notifDismissalSync` pref; `markForDeletion` would
+delete it there outright (libpebble3 sends notification deletions asked for explicitly since `02e8cab9`). A messaging extension can
 pass a stable `replace_id` so re-sends replace the same item.
 
 Mid-session, a `notify()` issued before the BlobDB finishes negotiating is dropped

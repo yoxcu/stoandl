@@ -2876,6 +2876,10 @@ private class LateNotificationActions : JvmNotificationActions {
 
     override suspend fun replyToDisplayedNotification(text: String, at: kotlin.time.Instant): DisplayedNotificationReplyResult =
         target().replyToDisplayedNotification(text, at)
+
+    /** False before the router is attached: nothing can be on the watch's screen yet. */
+    override fun canReplyToDisplayedNotification(at: kotlin.time.Instant): Boolean =
+        router?.canReplyToDisplayedNotification(at) ?: false
 }
 
 /** App actions offered on the wrist besides Reply, Open, Mute and Dismiss. */

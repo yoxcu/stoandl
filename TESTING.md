@@ -2961,10 +2961,11 @@ log's layout and cleaning); GUI smoke (`stoandl-smoke: data usage …`, `perms n
 ## 5.91 Blood oxygen (SpO2)  ⚠️ UNVERIFIED (needs the Time 2 on PebbleOS ≥ 4.42, then a watch below 4.42 or the Time Steel)
 
 The fork reads and writes the watch's 3-byte `spo2Preferences` record (`Spo2PreferencesValue`, held back below
-4.42.0), stores the v14 minute record's `spo2_percent`/`spo2_quality` (Room version 55), and the daemon reports
+4.42.0), stores the v14 minute record's `spo2_percent`/`spo2_quality` (Room version 58 since the 1117046d merge,
+55 before), and the daemon reports
 `spo2`/`spo2_interval` in `GetHealthProfile` (fourth field: `needs a Time 2`, `needs PebbleOS 4.42`), the
 `spo2` series of `GetHealthSeries` and the `spo2*` export fields. Off-device: `HealthProfileTest`,
-`HealthSeriesTest`, fork `Spo2PreferencesValueTest`, `HealthDataParserSpo2Test`, `HealthDataMigrationTest`;
+`HealthSeriesTest`, fork `Spo2PreferencesValueTest`, `HealthDataParserSpo2Test`, `Room58MigrationTest`;
 GUI smoke (`stoandl-smoke: health spo2 …`, `health profile spo2 …`).
 
 | # | Test | Steps | Expected |
@@ -3070,3 +3071,24 @@ bonded LE devices (op6 bluez 5.88-r100). Off-device: `WakeOnWatchTest`.
 | 5.96c | A re-pair keeps it | `stoandl watch repair <name>` and pair again | 5.96a's log line once the new pairing connects; the flag is `b true`. |
 | 5.96d | Mode A leaves it alone | boot with `qca_keep_links_on_suspend=0` (or on a laptop) | No `WakeAllowed` line; with `STOANDL_LOG=DEBUG` one `Not letting the watch wake the phone: the kernel drops Bluetooth links at suspend` line at start; the flag keeps whatever value it had. |
 | 5.96e | Stock BlueZ refuses | Mode B with a BlueZ without op6-0003 | One WARN `Can't let the watch wake the phone: BlueZ refused WakeAllowed …` per run; the connection itself is unaffected. |
+
+## 5.97 libpebble3 1117046d merge  ⚠️ UNVERIFIED (needs the OnePlus 6 with its current database and a watch; for 5.97c the Time 2 on fw ≥ 4.46)
+
+The fork merged upstream `1117046d` (45 commits past `de47e36f`). Room goes to **58** = upstream 57 + the fork's
+SpO2 columns; the phone's database is the fork's old 55 (upstream 54 + SpO2), which clashed with upstream's 55, so
+`MIGRATION_55_58` lifts it in one step. Upstream `aa974e3c` ends the health-settings echo loop (the watch's copy of
+`activityPreferences` came back without the birth year, which re-dirtied it), and inserts the health settings on
+the watch-prefs database (12) for a watch that takes watch prefs. Upstream `02e8cab9` made notification deletions
+explicit, so the wrist Dismiss now marks the item read (`markNotificationRead`) instead of `markForDeletion`, which
+would delete it from the watch's history whatever `notifDismissalSync` says. Upstream `a71337fb` drops health
+minutes dated more than a day ahead. Off-device: fork `Room58MigrationTest`, `HealthSettingsEchoJvmTest`,
+`BlobDbHealthRoutingTest`, `HealthFutureDataJvmTest`, `KoinGraphTest`; daemon `DismissalSyncTest`,
+`DisplayedItemTest`.
+
+| # | Test | Steps | Expected |
+|---|------|-------|----------|
+| 5.97a | Upgrade in place | before the new jar's first start: `stoandl backup ~/stoandl-pre-1117046d.tar.gz`; with the daemon stopped, `cp ~/.config/stoandl/libpebble3.db ~/libpebble3-v55.db` (`sqlite3 ~/libpebble3-v55.db 'PRAGMA user_version'` → `55`, and note `SELECT COUNT(*) FROM health_data WHERE spo2Percent > 0`); install the new jar and start it; then the same two queries on `~/.config/stoandl/libpebble3.db`, `stoandl watch list`, the GUI's SpO2 chart | `58` and at least the noted count; no `Migration didn't properly handle` in the log; the known watches, locker and mutes are all there; the SpO2 minutes from before the upgrade are still charted. Rolling back to the old jar wipes the database (`fallbackToDestructiveMigrationOnDowngrade`): roll back the jar and `~/libpebble3-v55.db` together. |
+| 5.97b | Health settings sync once | `STOANDL_LOG=DEBUG`; pair the watch, or `stoandl health profile set height_cm 181`; watch the log for 2 minutes | One `insert: WatchPrefs activityPreferences` (on the Time 2; `HealthParams` on a watch without BlobDB v1) and its result; no repeating `Health settings handleWrite: activityPreferences` / `insert:` pairs. `stoandl health profile` keeps `birth_year`. |
+| 5.97c | Wrist dismiss and the history | `settings set notifDismissalSync false`; `stoandl notif test`; dismiss it on the wrist; open the watch's notification history. Then the same after `settings set notifDismissalSync true` | Off: the item stays in the history. On: it is gone from the history. Either way it isn't shown again after a reconnect (`stoandl watch disconnect`, `watch connect`). |
+| 5.97d | Dismiss All and a plugin's Dismiss | two notifications, then Dismiss All on the wrist; a plugin notification (5.77t) dismissed on the wrist | Both behave as 5.97c for the setting in force; the plugin's dismiss closes nothing on the desktop. |
+| 5.97e | No future health rows | after a `stoandl health sync`: `sqlite3 ~/.config/stoandl/libpebble3.db "SELECT COUNT(*) FROM health_data WHERE timestamp > strftime('%s','now') + 86400"` | `0`. |

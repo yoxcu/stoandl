@@ -503,7 +503,9 @@ class WatchNotifier internal constructor(
      * extension's `closeNotification`). Sets the item's STATE_READ flag, which libpebble3 re-syncs: on the
      * wire that flag is the firmware's *dismissed* status bit, and the firmware applies a status-only
      * insert to an item it has (removing it from the notification list) and ignores it for one it doesn't.
-     * markForDeletion would do nothing here: notifications never send BlobDB deletions.
+     * The item is only marked read: whether it also leaves the watch's history is the watch's
+     * notifDismissalSync pref. markForDeletion would delete it there outright (since upstream 02e8cab9
+     * notifications send the deletions asked for explicitly).
      */
     suspend fun retract(itemId: Uuid) {
         routeTable.remove(itemId)
@@ -532,7 +534,8 @@ internal fun displayedAt(history: List<DisplayedItem>, at: Instant): Uuid? =
  * The single [PlatformNotificationActionHandler] for the daemon, and its
  * [io.rebble.libpebblecommon.connection.NotificationReplies] (one object, `JvmHost.notificationActions`).
  * Looks up the [NotifRoute] for the acted-on item, resolves its owner via [NotifOwnerRegistry], and dispatches: Dismiss → drop the route,
- * then take the item out of our sync set (the watch already removed it) + [NotifOwner.onDismiss]; the Mute action → host-side per-app mute; the Reply action → extract the
+ * then mark the item read (the watch already removed it; its notifDismissalSync pref decides about history) +
+ * [NotifOwner.onDismiss]; the Mute action → host-side per-app mute; the Reply action → extract the
  * chosen canned/dictated text and [NotifOwner.onReply]; a named Generic action → [NotifOwner.onAction].
  * Per-item overrides registered via `sendNotification(notif, handlers)` (e.g. FirmwareControl's Update
  * button) still take precedence upstream in libpebble3 and never reach here.
@@ -540,7 +543,7 @@ internal fun displayedAt(history: List<DisplayedItem>, at: Instant): Uuid? =
  * With `notification.window_state` on (PebbleOS 4.40+) the watch also reports which notification its window
  * shows: [onDisplayedItem] keeps the last [MAX_DISPLAYED_ITEMS] reports and tells the item's owner
  * ([NotifOwner.onDisplayed], launched on [scope]), and [replyToDisplayedNotification] replies to the one on
- * screen at a given time.
+ * screen at a given time ([canReplyToDisplayedNotification] says beforehand whether it would).
  */
 internal class WatchActionRouter(
     private val routeTable: NotifRouteTable,
@@ -596,6 +599,15 @@ internal class WatchActionRouter(
         return DisplayedNotificationReplyResult.Sent(title = titleOf(itemId))
     }
 
+    /** Whether [replyToDisplayedNotification] at [at] would reach an owner (`LibPebble.canReplyToDisplayedNotification`):
+     *  the item on screen then has a route with a Reply action and its owner is still registered. Always false
+     *  unless `notification.window_state` is on, since only then does the watch report what it shows. */
+    override fun canReplyToDisplayedNotification(at: Instant): Boolean {
+        val itemId = displayedAt(displayed.get(), at) ?: return false
+        val route = routeTable.get(itemId) ?: return false
+        return route.replyActionId != null && owners.get(route.ownerId) != null
+    }
+
     private suspend fun titleOf(itemId: Uuid): String? = runCatching {
         timelineNotifDao.getEntry(itemId)?.content?.attributes
             ?.firstNotNullOfOrNull { (it as? BaseAttribute.TextAttribute)?.takeIf { a -> a.attribute == TimelineAttribute.Title } }
@@ -613,12 +625,15 @@ internal class WatchActionRouter(
         if (action.type == TimelineActionType.Dismiss ||
             action.type == TimelineActionType.AncsDismiss
         ) {
-            // The watch has removed the item already; take it out of our sync set so nothing re-sends it.
-            // The route goes first: closing the desktop original makes the server report the close, and
-            // with no route left that report finds nothing to retract (no echo back to the watch).
+            // The watch has removed the item already; mark it read so a re-sync carries the dismissed status
+            // instead of showing it again. Whether it also leaves the watch's history is the watch's
+            // notifDismissalSync pref; markForDeletion would delete it there on every firmware (upstream
+            // 02e8cab9 made notification deletions explicit). The route goes first: closing the desktop
+            // original makes the server report the close, and with no route left that report finds nothing
+            // to retract (no echo back to the watch).
             routeTable.remove(itemId)
             images?.remove(itemId)
-            runCatching { timelineNotifDao.markForDeletion(itemId) }
+            runCatching { timelineNotifDao.markNotificationRead(itemId) }
             try {
                 route?.let { owners.get(it.ownerId)?.onDismiss(itemId, it.ownerToken) }
             } catch (e: Exception) {

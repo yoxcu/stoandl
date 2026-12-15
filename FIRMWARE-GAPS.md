@@ -228,6 +228,7 @@ These are commonMain, self-contained, and a safer interim than the 517-commit bu
 | `e6b5138e` (`433fef18` plus the ar_SA pack; 518 commits past `e4180ffc`) | 2026-09-29 | merged once, rebuilt as a linear history on `stoandl-bump`; old tip tagged `stoandl-e4180ffc` | [TESTING §5.33](TESTING.md), signed off by daily use; tip tagged `stoandl-bump-e6b5138e` |
 | `ec2156cc` (plugins, app permissions) | 2026-10-15 | rebased; promoted to `stoandl` on 2026-10-20 | [TESTING §5.44](TESTING.md), daily use; tip `a17e32d5` (tag it `stoandl-ec2156cc` when the next bump is promoted) |
 | `de47e36f` (362 commits) | 2026-11-26 | merged as `dd37ec6a` on `stoandl-bump-de47e36f`, plus the port's fork commit; a merge, so `stoandl` fast-forwarded to it (2026-11-30, with the feature run; the old tip is tagged `stoandl-ec2156cc`) | [TESTING §5.77](TESTING.md) |
+| `1117046d` (45 commits: Chat, hidden apps, calendar icons, `LibPebbleStrings`, the health-settings loop fix) | 2026-12-15 | merged on `stoandl-bump-1117046d`, the Room renumbering (58) and the JVM seams (strings, Chat, the router's `canReplyToDisplayedNotification`) in the merge commit | [TESTING §5.97](TESTING.md) |
 
 The runbook for `433fef18` (its file-by-file conflict table, the silent breaks, the daemon drift) is this
 section in `git show d71897b:FIRMWARE-GAPS.md`.
@@ -274,14 +275,20 @@ a `Flow`. Rather than re-publicise upstream declarations on every bump, stoandl 
   daemon's `WatchPrefsControl`; upstream's app module, which stoandl never builds, would need one too). If upstream
   adds its own slots, take its type and keep the daemon's `quietslot` text on top.
 - **Fork-only Room version.** SpO2 (PebbleOS 4.42's 3-byte `spo2Preferences` record and the v14 minute
-  record's `spo2_percent`/`spo2_quality`) is the fork's alone: `Spo2PreferencesValue` in `HealthSettings.kt`,
-  `HealthDataEntity.spo2Percent`/`spo2Quality` and **Room version 55** (`AutoMigration(54, 55)`,
-  `schema/…/55.json`), checked by `HealthDataMigrationTest`. If upstream's next bump brings its own 55, renumber:
-  take upstream's 55 (and its JSON), move the fork's two columns to the next version with a new
-  `AutoMigration(55, 56)`, regenerate that schema, and point `HealthDataMigrationTest` at upstream's 55 as the
-  start. A database that already ran the fork's 55 then has the columns upstream's 55 lacks, so Room's
-  validation fails on it: give that step a manual migration that adds only what is missing, and run the test
-  from a fork-55 database as well. If upstream adds SpO2 itself, take its columns and record and keep the
+  record's `spo2_percent`/`spo2_quality`) is the fork's alone: `Spo2PreferencesValue` in `HealthSettings.kt` and
+  `HealthDataEntity.spo2Percent`/`spo2Quality`. The rule: **fork Room version = upstream's latest + 1**, an
+  `AutoMigration(upstreamLatest, fork) // stoandl` that adds the two columns, plus a manual
+  `Migration(oldFork, newFork)` whenever upstream moves. Since the `1117046d` merge that is **58** = upstream 57
+  + SpO2 (`AutoMigration(57, 58)`, `schema/…/58.json`) and `MIGRATION_55_58` (`Database.kt`, listed in
+  `ROOM_MIGRATIONS`): the fork's old 55 (upstream 54 + SpO2, on phones before the merge) clashed with upstream's
+  55 (`CalendarEntity.iconCode`), so the manual step adds upstream 55–57's columns and tables, and the SpO2
+  columns only where missing. Room takes the furthest-reaching migration from a version, so it wins over
+  upstream's `AutoMigration(55, 56)`. The old fork 55 schema is kept as `src/jvmTest/resources/room/fork-55.json`.
+  `Room58MigrationTest` opens a fork-55 database (SpO2 kept), upstream's 54 and 55, and checks that 58.json is
+  57.json plus exactly the two columns. At the next upstream version N: take upstream's schemas, set
+  `version = N + 1`, move the `// stoandl` auto migration to `(N, N + 1)`, export the schema, add
+  `Migration(58, N + 1)` (upstream 58..N's changes plus nothing for SpO2) to `ROOM_MIGRATIONS`, keep 58.json as a
+  test fixture and extend the test. If upstream adds SpO2 itself, take its columns and record and keep the
   daemon's `spo2` profile rows on top.
 - **No longer refreshed by a bump.** The language-pack catalog. Upstream deleted the in-tree list (`7cf80230`),
   and the daemon's `src/main/resources/language-packs.json` is a frozen copy whose `_origin` key names the
@@ -299,7 +306,7 @@ Verified offline for `de47e36f`:
 
 ### The steps
 
-`OLD` is the previous upstream base (`de47e36f` for the next bump), `NEW` the target.
+`OLD` is the previous upstream base (`1117046d` for the next bump), `NEW` the target.
 
 1. **Back up first.** Run `stoandl backup` on every machine that will run the new jar, before it first starts.
    Room migrates one way: an older jar wipes `libpebble3.db` (`fallbackToDestructiveMigrationOnDowngrade`), and
@@ -326,7 +333,9 @@ Verified offline for `de47e36f`:
    something the host owns. `KoinGraphTest` stays red until then, naming the type.
 5. **`create()`.** Run `git diff OLD NEW -- '*/connection/LibPebble.kt'`. If `LibPebble3.create` changed,
    mirror it in `createJvmLibPebble`. Keep the holder update before anything resolves `LibPebble`;
-   `KoinGraphTest.hostConfigWinsOverPersistedPreferences` fails if it moves.
+   `KoinGraphTest.hostConfigWinsOverPersistedPreferences` fails if it moves. Since `1117046d` `create()` (and
+   `initKoin`) also take `strings` (`LibPebbleStrings`, the watch-side text); `createJvmLibPebble` passes
+   create()'s English default.
 6. **Double bindings.** Run `git grep -n "single\|factory\|scoped" NEW -- '*/commonMain/**/di/LibPebbleModule.kt'`.
    Check that no type bound in `LibPebbleModule.jvm.kt` is now also bound in commonMain: that would be a
    silent Koin override. If one is, delete the jvm binding, or route it through an actual as `createTimeChanged`

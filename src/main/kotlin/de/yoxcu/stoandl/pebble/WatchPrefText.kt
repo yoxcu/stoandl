@@ -52,7 +52,7 @@ internal object WatchPrefText {
         section("Speaker", "speakerMuted", "speakerVolume")
         section("Music", "musicShowVolumeControls", "musicShowProgressBar", "musicShowAlbumArt")
         section("Time, units & language", "clock24h", "timezoneSource", "unitsWind", "unitsTemperature", "language")
-        section("Health", "activityInsightsStyle")
+        section("Health", "activityInsightsStyle", "activitySummaryMinute")
         section("Motion & menus", "stationaryMode", "menuScrollWrapAround", "menuScrollVibeBehavior")
     }
 
@@ -99,6 +99,8 @@ internal object WatchPrefText {
         MINUTE_OF_DAY.forEach { put(it, MINUTE_OF_DAY_HELP) }
         // The description (upstream's) says what Automatic means.
         put("unitsTemperature", "stoandl fetches weather in this unit.")
+        put("activitySummaryMinute", "The watch adds it only while activity insights are on " +
+            "(stoandl health profile set activity_insights on).")
         put("motionSensitivity", DIAGNOSTIC_HELP)
         put("lightAmbientThreshold", DIAGNOSTIC_HELP)
     }
@@ -165,6 +167,8 @@ internal object WatchPrefText {
         "systemTextSize" to "Text size for system menus and the launcher",
         "notifTextSize" to "Text size for notifications",
         "lightAmbientThreshold" to "Controls how low ambient light needs to be to enable backlight (if using Ambient Light Sensor)",
+        // The fork's own: upstream (5a9faee6) has no description for it.
+        "activitySummaryMinute" to "When the watch adds the day's activity summary to the timeline",
         // Upstream's own text (b8b9341b) from before b117d9a4 dropped the pref; the fork keeps it for one-pack firmware.
         "language" to "Choose Custom to use the installed language pack.",
     )

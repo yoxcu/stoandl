@@ -167,7 +167,8 @@ own source handler, at most 8), `Pebble.refreshSources(…)`, and sources served
 fixed step from a start time) with the subscriber's **limit** on how many instances it wants. A plugin's
 notification goes straight into the watch's notification list, not through the desktop bridge. The fork gives
 every plugin notification a Dismiss action (upstream gives none, and PebbleOS offers Dismiss only when the
-notification carries it); dismissing it on the wrist clears it there and closes nothing on the desktop.
+notification carries it); dismissing it on the wrist marks the item read, as for any notification, and closes
+nothing on the desktop.
 Off-device: fork `JsEngineTest`, `JsPluginHostTest`, `RemoteTimelineEmulatorTest`; daemon `DismissalSyncTest`. _Implemented — to be tested ([TESTING.md 5.77t](../TESTING.md))._
 
 ## OAuth sign-in (bring your own app)

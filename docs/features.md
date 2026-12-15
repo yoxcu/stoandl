@@ -753,6 +753,21 @@ tested_ ([TESTING.md §5.77](../TESTING.md)). What changes for a user:
 - **Startup:** if libpebble3 never lists the known watches, the daemon exits after 2 minutes so systemd
   restarts it ([TESTING 5.77w](../TESTING.md)).
 
+_Implemented — to be tested ([TESTING.md §5.97](../TESTING.md)):_ the fork then merged upstream `1117046d`
+(2026-12-15, branch `stoandl-bump-1117046d`, 45 commits past `de47e36f`). The database moves to schema 58 on the
+first start, one way again, so take a `stoandl backup` first ([TESTING 5.97a](../TESTING.md)). What changes:
+
+- **Health settings sync once:** the watch echoed every health-profile write back, the echo dropped the birth year,
+  and the re-derived record went out again on every connection; it now goes out once (to the watch-prefs database
+  on a watch that takes watch prefs) ([TESTING 5.97b](../TESTING.md)). Minutes dated more than a day ahead are
+  dropped ([TESTING 5.97e](../TESTING.md)).
+- **Wrist dismiss:** a dismissed notification is marked read, as one dismissed on the desktop; whether it also
+  leaves the watch's history is the watch's own *Clear dismissed notifications* setting (PebbleOS 4.46+)
+  ([TESTING 5.97c–d](../TESTING.md)).
+- **Watch settings:** *Daily Activity Summary Time* (`activitySummaryMinute`, PebbleOS 4.48+) in the Health
+  section.
+- Upstream's Chat (the watch's Send Text app) isn't offered yet: no Chat app in the locker.
+
 ### Watch list: case colour and shape, a firmware install's reboot
 
 As on the official app's watches screen, each known watch on the Watch tab leads with its case: a rounded
@@ -801,7 +816,7 @@ earlier minutes keep 0). They reach `samples/<date>.ndjson` (`spo2`, `spo2_q`), 
 `spo2_min`), `GetHealthSeries("spo2")`, and the GUI: a *Blood oxygen* card on the Health tab (a day's readings
 as dots with the average and lowest, daily average bars for a week or month) and on the Health profile page.
 Off-device: `HealthProfileTest`, `HealthSeriesTest`, fork `Spo2PreferencesValueTest`,
-`HealthDataParserSpo2Test`, `HealthDataMigrationTest`; GUI smoke (`stoandl-smoke: health spo2 …`, `health
+`HealthDataParserSpo2Test`, `Room58MigrationTest`; GUI smoke (`stoandl-smoke: health spo2 …`, `health
 profile spo2 …`, `MOCK_FW=v4.41.1` for the locked rows). _Implemented — to be tested ([TESTING.md §5.91](../TESTING.md))._
 
 ### Do Not Disturb on the watch: quiet notifications, calls that ring, answer on speaker
