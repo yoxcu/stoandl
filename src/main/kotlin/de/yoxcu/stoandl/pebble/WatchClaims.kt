@@ -10,8 +10,9 @@ import io.rebble.libpebblecommon.packets.ProtocolCapsFlag
  *
  * Capability bits are claimed unconditionally, never from config: the watch reads them once per session
  * and latches what it learns (an image type answered UNSUPPORTED stays unasked until reconnect). Users
- * switch features with their own keys or watch prefs instead. The one exception is libpebble3's own:
- * it sends SupportsNotificationWindowState only while its config asks for it (below).
+ * switch features with their own keys or watch prefs instead. Two exceptions: libpebble3 sends
+ * SupportsNotificationWindowState only while its config asks for it (below), and SupportsSendTextApp
+ * follows `chat.enabled`, restart-scoped like the JvmHost claim it goes with ([phoneCapabilities]).
  */
 object WatchClaims {
     /** The capability bits of the PhoneAppVersion handshake. On top of libpebble3's common set:
@@ -30,6 +31,11 @@ object WatchClaims {
         ProtocolCapsFlag.SupportsImageFetch,
         ProtocolCapsFlag.SupportsNotificationWindowState,
     )
+
+    /** [phoneCapabilities], plus SupportsSendTextApp while `chat.enabled` is on: the firmware shows its Send Text
+     *  app only with this bit and the replies record libpebble3's ChatManager keeps while the modem is ready. */
+    fun phoneCapabilities(chatEnabled: Boolean): Set<ProtocolCapsFlag> =
+        if (chatEnabled) phoneCapabilities + ProtocolCapsFlag.SupportsSendTextApp else phoneCapabilities
 
     /** The OS type is Android. The firmware rejects OSType.Unknown on its music endpoint, before 4.37 it
      *  served music only to Android, and notification dismissal and images are Android-gated. stoandl

@@ -380,6 +380,27 @@ forwarding switch (`notification.forward`), *and* per-app mute; `block` drops th
 are stored in a dedicated file `<configDir>/notification-filters` (one `action⇥pattern` line each) and
 are **live-mutable** — `NotifAddFilter`/`NotifRemoveFilter` take effect immediately, no restart.
 
+### Send Text — the watch's Chat app over ModemManager (`stoandl chat`)
+
+With `chat.enabled` on (restart-scoped) the phone claims `SupportsSendTextApp`, libpebble3 puts its Chat system
+app in the locker and keeps the replies record (`chat.replies`) while a modem can send; the firmware shows its
+Send Text app only with both. A message picked on the wrist goes out through `ModemChatPlatform`:
+`org.freedesktop.ModemManager1.Modem.Messaging.Create({number, text})`, `Sms.Send()` (up to 60 s), then
+`Messaging.Delete`, on the system bus. The favourites are libpebble3's (`ChatContact`, synced to the watch's
+contacts); they can be edited while chat is off. No signal: a client re-reads after its own calls and when the
+daemon comes back.
+
+| Method | In → Out | Purpose | CLI |
+|---|---|---|---|
+| `ListChatFavourites` | `() → as` | The favourites in the watch's order, one record each: `id \t name \t number`. | `chat list` |
+| `AddChatFavourite` | `(s,s) → s` | Add `(name, number)` at the end; an empty name uses the number. A number needs a digit and only digits, a leading `+` and ` -()./`; a name no tab or line break. Answers once the list shows it: `ok:Added <name>` / `error:` / `notready:`. | `chat add <number> [name]` |
+| `RemoveChatFavourite` | `(s) → s` | Remove the favourite `id`. `ok:Removed <name>` / `notfound:` / `notready:`. | `chat remove <favourite>` |
+| `MoveChatFavourite` | `(s,i) → s` | Move the favourite `id` to `position` (0 = first, clamped to the list); the whole order goes to libpebble3's `reorderChatFavourites`. `ok:Moved <name> to <n>` / `notfound:` / `notready:`. | `chat move <favourite> <position>` (1-based) |
+| `ChatStatus` | `() → s` | Whether the Send Text app can send: `ready:` (a modem with the Messaging interface is enabled, followed through ModemManager's signals), `unsupported:<why>` (none: the replies record is withdrawn and the app leaves the watch), `needs-permission:<why>` (polkit refused a message; until the modem changes or stoandl restarts), `off:` (`chat.enabled` was off when the daemon started) or `notready:`. | `chat status` (and the first line of `chat list`) |
+| `SendChat` | `(s,s) → s` | Send `(number, text)` now, as the watch's app would: `ok:Sent`, `error:<msg>` (the modem refused or didn't confirm within 60 s), `notready:<why>` unless `ChatStatus` is `ready:`. | `chat send <number\|favourite> <text>` |
+
+`<favourite>` on the CLI is its position in `chat list` (1 = first), its name or its id.
+
 ### Sync — service on/off + force-sync triggers, weather city search (`stoandl sync`/`weather`/`calendar`/`health`)
 
 | Method | In → Out | Purpose | CLI |
@@ -564,7 +585,7 @@ declares its domains carries a `Content-Security-Policy` naming them and the pag
 |---|---|---|---|
 | `GetConfigSchema` | `() → as` | Schema for the GUI-exposed config keys, one row each, in display order (16 columns, below). | `daemon list` (grouped by page › section), `daemon get <key>` (the metadata on stderr) |
 | `GetConfig` | `() → as` | Current values of those keys, one `key\tvalue` row each (combo value = an options label; toggle = `true`/`false`; a `list` = its items joined by `,`, with `\,` for a comma and `\\` for a backslash inside an item; a `secret` = `set` or empty, never the value). Read from the **live** config store, reloaded on every write and every edit of the file, so a value just written is reflected. | `daemon list` / `daemon get <key>` |
-| `SetConfig` | `(s,s) → s` | Set one curated key `(key, value)` — value is a toggle's `true`/`false`, a combo's option label (or its raw `stoandl.conf` token), or a `list` in the `GetConfig` encoding (blank items dropped, re-escaped); mapped to the raw `stoandl.conf` token and upserted atomically. `ok:<key> = <token>`, `notfound:` (unknown key), or `error:` (bad value / IO). A `secret` key (`voice.api_key`, `tts.api_key`) is stored in the secret store (keyring, else the 0600 `secrets` file, both out of backups), never in `stoandl.conf`; an empty value removes it; `ok:<key> stored\|removed`. Applied **live** for most keys: the write persists to `stoandl.conf`, reloads the config store, re-reconciles the affected subsystem and emits `ConfigChanged`. Five keys decide startup wiring and cannot be re-applied at runtime (`notification.sync_to_watch`, `classic.discover`, `power.sleep_guard`, `power.sleep_guard_max_ms`, `datalog.enabled`; why each, in [settings-parity.md](settings-parity.md)); the schema marks them `apply=restart` and their `ok:` tail carries “(restart stoandl to apply)” (`Restart` does that). | `daemon set <key> <value>` |
+| `SetConfig` | `(s,s) → s` | Set one curated key `(key, value)` — value is a toggle's `true`/`false`, a combo's option label (or its raw `stoandl.conf` token), or a `list` in the `GetConfig` encoding (blank items dropped, re-escaped); mapped to the raw `stoandl.conf` token and upserted atomically. `ok:<key> = <token>`, `notfound:` (unknown key), or `error:` (bad value / IO). A `secret` key (`voice.api_key`, `tts.api_key`) is stored in the secret store (keyring, else the 0600 `secrets` file, both out of backups), never in `stoandl.conf`; an empty value removes it; `ok:<key> stored\|removed`. Applied **live** for most keys: the write persists to `stoandl.conf`, reloads the config store, re-reconciles the affected subsystem and emits `ConfigChanged`. Six keys decide startup wiring and cannot be re-applied at runtime (`notification.sync_to_watch`, `chat.enabled`, `classic.discover`, `power.sleep_guard`, `power.sleep_guard_max_ms`, `datalog.enabled`; why each, in [settings-parity.md](settings-parity.md)); the schema marks them `apply=restart` and their `ok:` tail carries “(restart stoandl to apply)” (`Restart` does that). | `daemon set <key> <value>` |
 
 `GetConfigSchema` record (16 columns): `key \t type \t label \t options \t desc \t group \t apply \t min \t
 max \t unit \t placeholder \t page \t help \t requires \t default \t egress`.
@@ -621,6 +642,7 @@ per-service masters (notifications, weather, calendar, music, health, dnd) are o
 | `LanguagePacks` (after `ok:`, one per line) | `slot` · `locale` · `name` · `version` · `active`(yes/no) · `kind`(translation/fonts/unreadable) |
 | `NotifList` | `name` · `muteLabel` · `color` · `icon` · `vibe` · `lastNotifiedEpochSeconds` · `appNamePlacement`(small/subtitle/header/off, empty = global) · `images`(off, empty = global) |
 | `NotifListFilters` | `pattern` · `action`(allow/block) |
+| `ListChatFavourites` | `id` · `name` · `number` (in the watch's order) |
 | `NotifStyleChoices` | `kind`(vibe/icon) · `value` · `label`; a vibe adds `ms,ms,…` · `builtin`/`custom` |
 | `ExtList` | `name` · `installed`/`missing` · `enabled`/`disabled` · `running`/`stopped` · `config`(none/schema) · `description` · `author` · `version` · `lastStderr` |
 | `GetHealthSeries` | steps bars: `label` · `steps` · `typical` · sleep timeline (day): `startFraction` · `widthFraction` · `isDeep`(0/1) · sleep bars: `label` · `totalMin` · `deepMin` · heart (day): `minuteOfDay`(0–1439) · `bpm` · heart bars: `label` · `avgBpm` · activities: `start`(epoch s) · `durationMin` · `type`(Walk/Run/OpenWorkout) · `steps` · `distanceM` · `kcal` · `avgHr` · `maxHr` · `z1` · `z2` · `z3` (minutes in heart-rate zones 1–3; the five HR fields empty when the watch measured none during the workout) · spo2 (day): `minuteOfDay`(0–1439) · `pct` · `quality` (the watch's HeartRateQuality code) · spo2 bars: `label` · `avgPct` · `minPct` |
@@ -735,7 +757,7 @@ or egress concerns).
 > `GetHealthSummary`/`GetHealthSeries` (Health screen), `ExtConfigSchema`/`ExtGetConfig`/`ExtSetConfig`
 > + `config`/`description` on `ExtList` (extension config), the `changelogUrl` on `CheckFirmware`, and
 > the full Settings/Sync write path: `GetConfig`/`GetConfigSchema` + `SetConfig` (live via the
-> `config/ConfigStore.kt` reload + re-reconcile, **except** the five keys the schema marks
+> `config/ConfigStore.kt` reload + re-reconcile, **except** the six keys the schema marks
 > `apply=restart` — see [settings-parity.md](settings-parity.md)), `GetSyncStatus` (now **live** runtime
 > state) + `SetSyncEnabled` (runtime per-service on/off, full start *and* stop; now an alias of
 > `SetConfig`), and the notification
@@ -854,12 +876,14 @@ on its own page, written with `SetConfig`; `GetSyncStatus` adds availability and
 *Sync now* is a page action.
 
 **Satisfied by:** `GetConfigSchema`/`GetConfig`/`SetConfig` + `ConfigChanged` (every key, live; `Restart`
-for the five restart keys); `GetSyncStatus` (live per-service enabled/available/lastSync and the key);
+for the six restart keys); `GetSyncStatus` (live per-service enabled/available/lastSync and the key);
 `SyncWeather`, `SyncCalendar`, `SyncHealth` (force-sync for three of them); `ListCalendars` +
 `SetCalendarEnabled` (per-*calendar* toggle), `SetCalendarIcon` (per-calendar pin icon) and `ListCalendarSources` (per-source problem and last read);
 the notification filters `NotifListFilters`/`NotifAddFilter`/`NotifRemoveFilter` (a global allow/block list,
 live); `NotifList` (per-app `lastNotified` timestamps); `ListWatchPrefs`/`SetWatchPref`/`ResetWatchPrefs`
-(Watch preferences, with *Reset to defaults*; the notification timeout shown in seconds); `VoiceModels` +
+(Watch preferences, with *Reset to defaults*; the notification timeout shown in seconds); `ListChatFavourites`/
+`AddChatFavourite`/`RemoveChatFavourite`/`MoveChatFavourite` + `ChatStatus` (Settings → Notifications › Chat: the
+Send Text favourites card under `chat.enabled`, with its status line); `VoiceModels` +
 `TtsStatus`/`Speak`/`StopSpeaking` (Settings → Voice: a speech-model card, a voices card with *Test voice*
 playing on this computer, and *Try a recording…* through `Transcribe`).
 

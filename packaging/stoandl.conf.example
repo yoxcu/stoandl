@@ -126,6 +126,15 @@ call.dnd_allow =
 # Plasma Dialer use for call audio. Calls answered on the phone stay as they are. Local only.
 call.answer_on_speaker = false
 
+# The watch's Send Text app (PebbleOS): pick a favourite, dictate or pick a reply, and it goes out as a
+# real SMS through ModemManager (Messaging interface; polkit may have to allow it). The favourites are
+# kept by stoandl (`stoandl chat`, the GUI); the app shows on the watch while a modem that can send is
+# enabled. No internet egress, but your carrier may charge per message, and sent messages don't appear in
+# Spacebar's or Chatty's history. Off by default. Applies after a restart.
+chat.enabled = false
+# The replies the Send Text app offers besides dictation. Empty uses this default list.
+chat.replies = What's up?, On the way!, Ready?, I'm here., Where are you?
+
 # vCard files (.vcf, .vcard) or folders, searched recursively, for caller-ID resolution. Numbers are
 # matched digits-only by suffix, so +49… and local 0… forms both resolve. `~` expands to your home.
 # The default is Plasma Mobile's phonebook (KPeopleVCard); a missing folder is simply empty.

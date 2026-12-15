@@ -45,6 +45,12 @@ class ServiceForConfigKeyTest {
     }
 
     @Test
+    fun `the Send Text replies re-project the libpebble3 config, chat_enabled waits for a restart`() {
+        assertEquals("libpebble", serviceForConfigKey("chat.replies"))
+        assertNull(serviceForConfigKey("chat.enabled"))
+    }
+
+    @Test
     fun `window_state re-projects the libpebble3 config, which offers it at the next connect`() {
         assertEquals("libpebble", serviceForConfigKey("notification.window_state"))
     }

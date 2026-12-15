@@ -1,5 +1,7 @@
 package de.yoxcu.stoandl.plugin
 
+import de.yoxcu.stoandl.testutil.connect
+import de.yoxcu.stoandl.testutil.withPrivateBus
 import io.rebble.libpebblecommon.plugin.Connections
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -12,9 +14,6 @@ import org.freedesktop.dbus.connections.impl.DBusConnectionBuilder
 import org.freedesktop.dbus.interfaces.Properties
 import org.freedesktop.dbus.types.UInt32
 import org.freedesktop.dbus.types.Variant
-import org.junit.jupiter.api.Assumptions.assumeTrue
-import java.io.File
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.Test
@@ -39,19 +38,11 @@ class PhoneStateTest {
     }
 
     /** A private bus with [FakeNetworkManager] on it as NetworkManager; [body] gets the fake, its own
-     *  connection and a second, unconnected address for the client. */
-    private fun withFakeNetworkManager(body: (fake: FakeNetworkManager, nm: DBusConnection, address: String) -> Unit) {
-        val daemon = listOf("/usr/bin/dbus-daemon", "/bin/dbus-daemon").map(::File).firstOrNull { it.canExecute() }
-        assumeTrue(daemon != null, "dbus-daemon not installed")
-        val dir = kotlin.io.path.createTempDirectory("stoandl-bus").toFile()
-        val proc = ProcessBuilder(daemon!!.path, "--session", "--nofork", "--print-address=1", "--address=unix:dir=${dir.path}")
-            .redirectError(ProcessBuilder.Redirect.DISCARD)
-            .start()
-        try {
-            val address = proc.inputStream.bufferedReader().readLine()
-            assumeTrue(!address.isNullOrBlank(), "dbus-daemon didn't start")
+     *  connection and the bus address for the client. */
+    private fun withFakeNetworkManager(body: (fake: FakeNetworkManager, nm: DBusConnection, address: String) -> Unit) =
+        withPrivateBus { address ->
             val fake = FakeNetworkManager()
-            val nm = DBusConnectionBuilder.forAddress(address).withShared(false).build() as DBusConnection
+            val nm = connect(address)
             try {
                 nm.exportObject(NM_PATH, fake)
                 nm.requestBusName(NM)
@@ -59,12 +50,7 @@ class PhoneStateTest {
             } finally {
                 nm.disconnect()
             }
-        } finally {
-            proc.destroy()
-            proc.waitFor(5, TimeUnit.SECONDS)
-            dir.deleteRecursively()
         }
-    }
 
     @Test
     fun `the connection follows NetworkManager's signals and resumes, with no timer`() = withFakeNetworkManager { fake, nm, address ->

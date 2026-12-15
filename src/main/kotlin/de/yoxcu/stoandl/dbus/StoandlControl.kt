@@ -666,6 +666,30 @@ interface StoandlControl : DBusInterface {
     /** Remove every filter with this exact [pattern]. Status-prefixed return (`ok:`/`notfound:`). */
     fun NotifRemoveFilter(pattern: String): String
 
+    /** The favourites of the watch's Send Text app (`chat.enabled`), in the watch's order: `id \t name \t number`.
+     *  libpebble3 keeps them and syncs them to the watch; they can be edited while chat is off. */
+    fun ListChatFavourites(): List<String>
+
+    /** Add a Send Text favourite at the end. An empty [name] uses the [number]; a [number] needs a digit and only
+     *  digits, a leading `+` and ` -()./`. Returns once the list shows it: `ok:`, `error:` or `notready:`. */
+    fun AddChatFavourite(name: String, number: String): String
+
+    /** Remove the Send Text favourite [id] (from [ListChatFavourites]): `ok:`, `notfound:` or `notready:`. */
+    fun RemoveChatFavourite(id: String): String
+
+    /** Move the Send Text favourite [id] to [position] (0 = first, clamped to the list): `ok:`, `notfound:` or
+     *  `notready:`. */
+    fun MoveChatFavourite(id: String, position: Int): String
+
+    /** Whether the watch's Send Text app can send: `ready:` (a modem with ModemManager's Messaging interface is
+     *  enabled), `unsupported:<why>` (none: the app is gone from the watch), `needs-permission:<why>` (polkit refused
+     *  a message; until the modem changes), `off:` (`chat.enabled` is off, as the daemon started) or `notready:`. */
+    fun ChatStatus(): String
+
+    /** Send [text] to [number] as an SMS now, as the watch's app would (up to 60 s): `ok:Sent`, `error:<msg>`, or
+     *  `notready:<why>` unless [ChatStatus] is `ready:`. */
+    fun SendChat(number: String, text: String): String
+
     /** Start the developer connection: a LAN WebSocket server (port 9000) that bridges the Pebble SDK
      *  (`pebble install --phone <ip>`) / CloudPebble to the connected watch over BLE for installing and
      *  live-debugging apps. The server binds all interfaces with no auth, so it's started on demand.

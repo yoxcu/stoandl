@@ -352,6 +352,7 @@ private val S_FORWARDING = ConfigSection(P_NOTIF, "Forwarding")
 private val S_NOTIF_WATCH = ConfigSection(P_NOTIF, "On the watch")
 private val S_PER_APP = ConfigSection(P_NOTIF, "Per app")
 private val S_CALLS = ConfigSection(P_NOTIF, "Calls")
+private val S_CHAT = ConfigSection(P_NOTIF, "Chat")
 private val S_MESSAGES = ConfigSection(P_NOTIF, "Messages from stoandl")
 
 private const val P_WEATHER = "Weather"
@@ -506,6 +507,16 @@ val GUI_CONFIG_FIELDS: List<ConfigField> = listOf(
         help = "Numbers are matched on their last digits, so +49… and 0… forms both work; folders are searched " +
             "recursively. The default is Plasma Mobile's address book. Nothing leaves this device.",
         placeholder = "~/.local/share/kpeoplevcard") { it.vcardPaths },
+    toggle("chat.enabled", S_CHAT, "Send Text from the watch",
+        "The watch's Send Text app sends SMS through this device's modem",
+        help = "On the watch, pick a favourite, dictate or pick a reply, and it goes out as a real SMS through " +
+            "ModemManager; your carrier may charge for it. The app shows on the watch while a modem that can send " +
+            "is on. Nothing goes over the internet, and messages sent this way don't appear in Spacebar's or " +
+            "Chatty's history.", apply = ConfigApply.RESTART) { it.chatEnabled },
+    list("chat.replies", S_CHAT, "Replies",
+        "What the Send Text app offers besides dictation",
+        help = "Empty uses the default list. The watch takes 512 bytes in total, so the end of a long list is dropped.",
+        requires = "chat.enabled=true", placeholder = "What's up?,On the way!") { it.chatReplies },
     toggle("alerts.enabled", S_MESSAGES, "Messages from stoandl",
         "stoandl's own warnings and prompts",
         help = "Pairing problems, Bluetooth blocked, an extension to set up, a permission request or a fully " +

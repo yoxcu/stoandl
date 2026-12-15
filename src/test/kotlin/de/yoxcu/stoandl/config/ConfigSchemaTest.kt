@@ -6,10 +6,12 @@ import de.yoxcu.stoandl.voice.ESPEAK_VOICE
 import de.yoxcu.stoandl.voice.ESPEAK_VOICE_NAME
 import de.yoxcu.stoandl.voice.ModelKind
 import de.yoxcu.stoandl.voice.SPEECH_MODELS
+import io.rebble.libpebblecommon.NotificationConfig
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -302,8 +304,8 @@ class ConfigSchemaTest {
         val restartKeys = GUI_CONFIG_FIELDS.filter { it.apply == ConfigApply.RESTART }
         // A key moves in or out of this list only together with docs/settings-parity.md.
         assertEquals(
-            setOf("notification.sync_to_watch", "classic.discover", "power.sleep_guard", "power.sleep_guard_max_ms",
-                "datalog.enabled"),
+            setOf("notification.sync_to_watch", "chat.enabled", "classic.discover", "power.sleep_guard",
+                "power.sleep_guard_max_ms", "datalog.enabled"),
             restartKeys.map { it.key }.toSet(),
         )
         restartKeys.forEach { f ->
@@ -322,6 +324,19 @@ class ConfigSchemaTest {
         assertEquals(DEFAULT_CANNED_REPLIES, StoandlConfig.load(conf, logResult = false).notificationCannedReplies)
         conf.writeText("notification.canned_replies = On my way, Later ,\n")
         assertEquals(listOf("On my way", "Later"), StoandlConfig.load(conf, logResult = false).notificationCannedReplies)
+    }
+
+    @Test
+    fun `chat is off by default and its replies default to libpebble3's list, also when set empty`(): Unit = withTempConf { conf ->
+        val defaults = StoandlConfig.load(conf, logResult = false)
+        assertFalse(defaults.chatEnabled)
+        assertEquals(NotificationConfig().chatCannedResponses, defaults.chatReplies)
+        assertEquals("restart", guiConfigField("chat.enabled")!!.apply.token)
+        conf.writeText("chat.enabled = true\nchat.replies =\n")
+        assertTrue(StoandlConfig.load(conf, logResult = false).chatEnabled)
+        assertEquals(DEFAULT_CHAT_REPLIES, StoandlConfig.load(conf, logResult = false).chatReplies)
+        conf.writeText("chat.replies = Home soon, Call me\n")
+        assertEquals(listOf("Home soon", "Call me"), StoandlConfig.load(conf, logResult = false).chatReplies)
     }
 
     /** A mistyped `notification.app_name` must not hide the app name or fail the load: it falls back to the

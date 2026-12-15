@@ -7,6 +7,7 @@ import de.yoxcu.stoandl.plugin.ComplicationSlot
 import de.yoxcu.stoandl.plugin.PreferredSources
 import de.yoxcu.stoandl.util.ConfFile
 import io.github.oshai.kotlinlogging.KotlinLogging
+import io.rebble.libpebblecommon.NotificationConfig
 import java.io.File
 import kotlin.uuid.Uuid
 
@@ -24,6 +25,9 @@ private val log = KotlinLogging.logger {}
  */
 /** The firmware's own canned-reply list: `notification.canned_replies` when that is empty. */
 val DEFAULT_CANNED_REPLIES = listOf("Ok", "Yes", "No", "Call me", "Call you later")
+
+/** The Send Text app's replies libpebble3 offers by default: `chat.replies` when that is empty. */
+val DEFAULT_CHAT_REPLIES: List<String> = NotificationConfig().chatCannedResponses
 
 data class StoandlConfig(
     /** Track every observed desktop app in a per-app store and enforce per-app mute state host-side
@@ -121,6 +125,11 @@ data class StoandlConfig(
     /** Move a call answered on the watch to the loudspeaker through callaudiod, unless a headset or Bluetooth
      *  audio is in use. Off by default. Read per call ([de.yoxcu.stoandl.dbus.CallSpeaker]). */
     val callAnswerOnSpeaker: Boolean,
+    /** The watch's Send Text app sends SMS through ModemManager ([de.yoxcu.stoandl.calls.ModemChatPlatform]): the
+     *  SupportsSendTextApp capability and libpebble3's chat support. Off by default; restart-scoped. */
+    val chatEnabled: Boolean,
+    /** The replies the Send Text app offers besides dictation (libpebble3's chatCannedResponses). */
+    val chatReplies: List<String>,
     /** vCard files or directories (walked recursively) scanned for caller-ID resolution. */
     val vcardPaths: List<String>,
     /** Master switch for weather sync. On by default; a settings row like any
@@ -525,6 +534,8 @@ data class StoandlConfig(
                 dialerApps = list("call.dialer_apps", DEFAULT_DIALER_APPS),
                 callDndAllow = list("call.dnd_allow"),
                 callAnswerOnSpeaker = parseBool(map["call.answer_on_speaker"]),
+                chatEnabled = parseBool(map["chat.enabled"]),
+                chatReplies = list("chat.replies", DEFAULT_CHAT_REPLIES).ifEmpty { DEFAULT_CHAT_REPLIES },
                 vcardPaths = list("contacts.vcard_paths", DEFAULT_VCARD_PATHS).map(::expandTilde),
                 weatherEnabled = map["weather.enabled"]?.let { parseBool(it) } ?: true,
                 weatherLocations = parseWeatherLocations(list("weather.locations")),
@@ -670,6 +681,7 @@ data class StoandlConfig(
                     (if (cfg.notificationWindowState) ", windowState=true" else "") +
                     (if (cfg.callDndAllow.isNotEmpty()) ", callDndAllow=${cfg.callDndAllow.size}" else "") +
                     (if (cfg.callAnswerOnSpeaker) ", answerOnSpeaker=true" else "") +
+                    (if (cfg.chatEnabled) ", chat=true" else "") +
                     (if (!cfg.alertsEnabled) ", alerts=off"
                      else listOfNotNull(
                          if (!cfg.alertsPairing) "pairing" else null,

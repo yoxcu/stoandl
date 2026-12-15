@@ -827,6 +827,29 @@ apps install` (and the GUI's install toast) says so after a successful install (
 Off-device: `LockerAppsTest`, `OversizedIconNoteTest`; upstream's `LockerEntryLauncherVisibilityTest` runs in the
 fork's jvmTest; the GUI's mock smoke hides an app and shows it again.
 
+### Send Text from the watch (SMS through ModemManager)
+
+_Implemented — to be tested ([TESTING.md §5.104](../TESTING.md)):_ the watch's own Send Text app (PebbleOS, the
+official app's "Chat"), as upstream libpebble3 `1117046d` added it for Android and iOS: pick a favourite on the
+wrist, dictate or pick a reply, and it goes out as a real SMS through ModemManager's `Messaging` interface (the
+message is created on the modem, sent, and deleted from it again). Off by default: `chat.enabled = true` (applies
+after a restart) makes the phone claim the Send Text capability and puts the Chat system app in the locker; the
+app then shows on the watch while a modem that can send is enabled, followed through ModemManager's signals, and
+leaves it when the modem goes or is turned off. The replies are `chat.replies` (libpebble3's list by default).
+The favourites, the contacts the app lists, are kept with `stoandl chat add|remove|move|list` or the *Send Text
+favourites* card under Settings → Notifications › Chat; `stoandl chat status` and the card say whether it can
+send, and `stoandl chat send` sends one by hand. A send the modem hasn't confirmed after 4 s shows "Sending…" on the
+wrist and its outcome arrives later as a notification. No internet egress, but the carrier may charge, and the
+messages don't appear in Spacebar's or Chatty's history (they never pass through an SMS app). Turning it off again
+removes the Chat app from the locker and withdraws the replies record. Linux has no starred contacts, so nothing
+seeds the list. Reading and replying to received SMS is not part of it.
+
+Off-device: `ModemChatPlatformTest` (a mock ModemManager on a private bus: the message's properties, Send, Delete,
+a slow Send given up, availability as the modem and its Messaging interface come and go), `ChatControlTest`,
+`ConfigSchemaTest`, `LibPebbleConfigProjectionTest` (the replies, the capability only while enabled); the fork's
+`ChatJvmTest` (the Chat locker row only while the host sends, a Send Text reply reaching the host's platform, no
+replies record unless Ready); the GUI's mock smoke adds, moves and removes a favourite.
+
 ### Calendar pin icon and colour
 
 _Implemented — to be tested ([TESTING.md §5.102](../TESTING.md)):_ as in the official app (libpebble3 `231a0b12`,
@@ -1726,7 +1749,7 @@ Every setting applies the same way whichever way it is changed: the GUI, `stoand
 **a hand edit of `stoandl.conf`**, which the daemon picks up half a second after the file settles (an
 editor's save, `sed -i`, a restore). Each changed key is logged and announced with the D-Bus signal
 `ConfigChanged`, so an open GUI page updates at once. `notification.catch_up_minutes` is live now too
-(from the next connection), which leaves five keys that need a restart; for those the GUI says "(after
+(from the next connection), which leaves six keys that need a restart (`chat.enabled` joined them); for those the GUI says "(after
 restart)" and offers *Restart now*, which restarts stoandl through systemd's user manager (D-Bus `Restart`,
 also `stoandl daemon restart`; it works from the Flatpak, and refuses during a pairing window or an
 update). _Implemented — to be tested ([TESTING.md §5.66, §5.73](../TESTING.md))._
@@ -1805,8 +1828,8 @@ notification bus is still impossible ([why](#why-generic-notification-reply-isnt
 works everywhere, GNOME included, is **per-channel, bypassing the notification bus**: **Matrix** already ships as an extension
 ([`examples/extensions/matrix`](../examples/extensions/matrix), mautrix-go + pure-Go goolm; long-poll
 `/sync` → watch, canned reply → same room, E2EE handled) — built + smoke-tested, not yet run on a real
-account/watch — and **SMS** via the ModemManager Messaging interface (reusing the telephony
-integration) is still to build. The watch side is shared by every channel (a `Response` action
+account/watch. Sending **SMS** from the watch's own Send Text app now works through ModemManager
+([above](#send-text-from-the-watch-sms-through-modemmanager)); replying to a received SMS is still to build. The watch side is shared by every channel (a `Response` action
 carrying canned text). _(The reply *mechanism* — the Extensions umbrella — is done, above.)_
 
 ### Per-chat notification settings

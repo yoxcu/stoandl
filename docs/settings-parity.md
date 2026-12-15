@@ -77,6 +77,8 @@ back unchanged.
 | Calls | `call.dnd_allow` | list | live | read per incoming call by `DndCallFilter` while the host is in Do Not Disturb; numbers match exactly, names against the vCard contacts | _(empty)_ |
 | Calls | `call.answer_on_speaker` | toggle | live | read as each watch-answered call starts (`CallSpeaker`, callaudiod; not with a headset or Bluetooth audio, told by pactl) | `false` |
 | Calls | `contacts.vcard_paths` | list | live | `ContactResolver` re-reads on its file-signature check | `~/.local/share/kpeoplevcard` |
+| Chat | `chat.enabled` | toggle | **restart** | a `JvmHost` claim (`chatSupported`, with the `ModemChatPlatform` it builds) and the `SupportsSendTextApp` capability, read once when `init()` builds libpebble3 | `false` |
+| Chat | `chat.replies` | list | live | projected (`chatCannedResponses`); ChatManager rewrites the Send Text app's replies record | `What's up?,On the way!,Ready?,I'm here.,Where are you?` |
 | Messages from stoandl | `alerts.enabled` and `alerts.pairing`, `alerts.bluetooth`, `alerts.extensions`, `alerts.permissions`, `alerts.battery_full`, `alerts.scan_failed` | toggle | live | read per alert via `alertsAllow` | `true` |
 | Advanced notifications | `notification.sync_to_watch` | toggle | **restart** | a `JvmHost` parameter (`syncNotificationApps` → libpebble3's `PlatformConfig`) read once when `init()` builds libpebble3 | `false` |
 
@@ -234,7 +236,7 @@ Shown on Settings → Diagnostics & developer, above the support bundle.
 | Developer | `developer.autostart` | toggle | live | the on-connect hook is always registered and the switch checked inside it | `false` |
 | Developer | `datalog.enabled` | toggle | **restart** | `DatalogStore` is started (or not) once in `init()` | `false` |
 
-**Five keys are restart-required** — `notification.sync_to_watch`, `classic.discover`,
+**Six keys are restart-required** — `notification.sync_to_watch`, `chat.enabled`, `classic.discover`,
 `datalog.enabled`, `power.sleep_guard`, `power.sleep_guard_max_ms`. All of them decide startup wiring (a
 DI binding, a transport, a subscriber, the logind lock) that cannot be rebuilt safely at runtime.
 (`notification.catch_up_minutes` used to be one; it is now projected live and applies from the next

@@ -8,6 +8,8 @@ import de.yoxcu.stoandl.dbus.IncomingNotification
 import de.yoxcu.stoandl.dbus.firstImageSrc
 import de.yoxcu.stoandl.dbus.markupToPlainText
 import de.yoxcu.stoandl.imaging.ImageSource
+import de.yoxcu.stoandl.calls.ChatControl
+import de.yoxcu.stoandl.calls.ModemChatPlatform
 import de.yoxcu.stoandl.dbus.ModemManagerCallMonitor
 import de.yoxcu.stoandl.dbus.MprisMusicControl
 import de.yoxcu.stoandl.dbus.TimedateTimeChanged
@@ -73,6 +75,7 @@ import de.yoxcu.stoandl.dnd.DndSync
 import de.yoxcu.stoandl.dnd.HostDndReader
 import de.yoxcu.stoandl.dnd.detectHostDnd
 import de.yoxcu.stoandl.ext.ExtensionManager
+import io.rebble.libpebblecommon.chat.UnsupportedChatPlatform
 import io.rebble.libpebblecommon.database.entity.BoolWatchPref
 import io.rebble.libpebblecommon.database.entity.EnumWatchPref
 import de.yoxcu.stoandl.firmware.FirmwareControl
@@ -462,6 +465,8 @@ class PebbleIntegration(
     }
     // libpebble3's internal services (its DAOs, the plugin registry's instances, …), set in init().
     private lateinit var jvm: JvmLibPebble
+    /** The Send Text app's D-Bus surface, with `chat.enabled` as libpebble3 was built with it. */
+    private lateinit var chatControl: ChatControl
     private fun jvmOrNull(): JvmLibPebble? = if (::jvm.isInitialized) jvm else null
     private val pluginControl = PluginControl(
         libPebble = { libPebbleRef.get() },
@@ -621,6 +626,8 @@ class PebbleIntegration(
         // libPebbleConfigOf), written over whatever an earlier run persisted before the graph is built;
         // [reconcile] re-projects it after every config change (libPebble.updateConfig). Each service below
         // is built when libpebble3 first asks for it.
+        // chat.enabled is restart-scoped: the capability, the JvmHost claim and the platform read it once, here.
+        val chatEnabled = config.chatEnabled
         val jvm = createJvmLibPebble(JvmHost(
             config = libPebbleConfigOf(configStore.current()),
             webServices = StoandlWebServices(heartbeatStoreRef, batteryFullAlert::onHeartbeat),
@@ -639,11 +646,14 @@ class PebbleIntegration(
             // What the phone claims to the watch in the PhoneAppVersion handshake: capability bits and OS
             // type (Android: on OSType.Unknown the firmware never engages its music endpoint, confirmed by
             // a btmon capture against the Android app).
-            capabilities = PhoneCapabilities(WatchClaims.phoneCapabilities),
+            capabilities = PhoneCapabilities(WatchClaims.phoneCapabilities(chatEnabled)),
             platformFlags = PlatformFlags(WatchClaims.platformFlags),
             // Sync the per-app list + mute states to the watch (Notifications settings menu + wrist
             // write-back); off keeps notificationAppRealDao out of the BlobDB sync set. BLE-only.
             syncNotificationApps = config.notificationSyncToWatch,
+            // chat.enabled: the watch's Send Text app (its locker row and libpebble3's replies record). Restart-scoped,
+            // like the SupportsSendTextApp bit claimed with it above.
+            chatSupported = chatEnabled,
             notificationSource = {
                 DbusNotificationListenerConnection(
                     notificationFlow, scope,
@@ -684,6 +694,8 @@ class PebbleIntegration(
             geolocation = { LiveGeolocation(enabled = { config.geolocation }, provider = geoClue::current) },
             phoneBattery = { PhoneBatteryMonitor(phoneState.batteryLevel) },
             phoneNetwork = { PhoneNetworkMonitor(phoneState.cellGeneration, phoneState.connection) },
+            // The Send Text app's SMS through ModemManager, ready while a modem that can send is enabled.
+            chat = { if (chatEnabled) ModemChatPlatform(scope).also { it.start() } else UnsupportedChatPlatform },
             // A watchapp's audio stream to its companion JS, on the libspeex dictation decodes with.
             audioDecoder = { LibspeexFrameDecoder },
             // Find my phone (libpebble3's FindMyPhone plugin): the freedesktop alarm sound, with a Stop button.
@@ -697,6 +709,7 @@ class PebbleIntegration(
             pluginSecrets = PluginSecretStore(secretStore)::forPlugin,
         ))
         this.jvm = jvm
+        chatControl = ChatControl(libPebbleRef::get, chatEnabled)
         linkActivity = jvm.linkActivity
         sleepGuard = SleepGuard(
             scope = scope,
@@ -2579,7 +2592,7 @@ class PebbleIntegration(
     private fun registerControlService() {
         try {
             // Exported through timeSlowCalls, which logs any method that takes SLOW_DBUS_CALL_MS or longer.
-            val control = StoandlControlImpl(libPebbleRef, weatherSyncRef, watchPrefsControlRef, calendarSyncRef, firmwareControl, languageControl, screenshotControl, logsControl, watchTasks, debugControl, developerControl, notificationAppsControl, globalMute, healthExporterRef, batteryStoreRef, heartbeatStoreRef, extensionManager, scope, pairingGate, pairingState, pairingConfirmation, requireConfirm, pairingResult, bondCache, syncControl, notificationFilters, watchNotifier, { mprisMusicControl }, ::wakeups, voiceControl, ttsService, pluginControl, vibePatterns, manualDisconnect, { quietTimeLink?.held == true }, ::watchUpdateRunning) { libPebble.bluetoothEnabled.value.enabled() }
+            val control = StoandlControlImpl(libPebbleRef, weatherSyncRef, watchPrefsControlRef, calendarSyncRef, firmwareControl, languageControl, screenshotControl, logsControl, watchTasks, debugControl, developerControl, notificationAppsControl, globalMute, healthExporterRef, batteryStoreRef, heartbeatStoreRef, extensionManager, scope, pairingGate, pairingState, pairingConfirmation, requireConfirm, pairingResult, bondCache, syncControl, notificationFilters, watchNotifier, { mprisMusicControl }, ::wakeups, voiceControl, ttsService, pluginControl, vibePatterns, manualDisconnect, { quietTimeLink?.held == true }, ::watchUpdateRunning, chatControl) { libPebble.bluetoothEnabled.value.enabled() }
             serviceConn.exportObject(STOANDL_OBJECT_PATH, timeSlowCalls(StoandlControl::class.java, control))
             log.info { "D-Bus control service registered at $STOANDL_OBJECT_PATH" }
         } catch (e: Exception) {
@@ -3453,6 +3466,8 @@ private class StoandlControlImpl(
     private val quietTimeHeld: () -> Boolean,
     // A firmware or language update (and its reboot) needs the link: Disconnect refuses meanwhile.
     private val watchUpdateRunning: () -> Boolean,
+    // The Send Text app: its favourites, status and a test send (*Chat*).
+    private val chatControl: ChatControl,
     // True only when Bluetooth is usable: libpebble3's state (a BlueZ adapter exists and is powered).
     private val btOn: () -> Boolean,
 ) : StoandlControl {
@@ -4871,6 +4886,18 @@ private class StoandlControlImpl(
 
     override fun NotifRemoveFilter(pattern: String): String =
         notificationFilters.remove(pattern)
+
+    override fun ListChatFavourites(): List<String> = chatControl.list()
+
+    override fun AddChatFavourite(name: String, number: String): String = chatControl.add(name, number)
+
+    override fun RemoveChatFavourite(id: String): String = chatControl.remove(id)
+
+    override fun MoveChatFavourite(id: String, position: Int): String = chatControl.move(id, position)
+
+    override fun ChatStatus(): String = chatControl.status()
+
+    override fun SendChat(number: String, text: String): String = chatControl.send(number, text)
 }
 
 /** Map a GUI config key to the sync subsystem `reconcile` must re-apply for it to take effect live, or
@@ -4881,7 +4908,7 @@ private class StoandlControlImpl(
  *  Preferences plugin). `libpebble` only re-projects the
  *  config libpebble3 reads live: the catch-up window, notification.respect_dnd, notification.window_state
  *  (offered to the watch at its next connect), plugins.preferred (whose weather/location choice also refreshes
- *  the weather), and the calendar knobs, on which PhoneCalendarSyncer
+ *  the weather), chat.replies (ChatManager's replies record), and the calendar knobs, on which PhoneCalendarSyncer
  *  re-syncs by itself (a `calendar` refresh on top would be a second sync). */
 internal fun serviceForConfigKey(key: String): String? = when {
     key.startsWith("weather.") -> "weather"
@@ -4902,6 +4929,7 @@ internal fun serviceForConfigKey(key: String): String? = when {
     key == "notification.catch_up_minutes" -> "libpebble"
     key == "notification.respect_dnd" -> "libpebble"
     key == "notification.window_state" -> "libpebble"
+    key == "chat.replies" -> "libpebble"
     else -> null
 }
 

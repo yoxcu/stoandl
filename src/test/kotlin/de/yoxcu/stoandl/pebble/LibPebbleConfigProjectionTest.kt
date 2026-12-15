@@ -1,6 +1,7 @@
 package de.yoxcu.stoandl.pebble
 
 import de.yoxcu.stoandl.config.StoandlConfig
+import io.rebble.libpebblecommon.NotificationConfig
 import io.rebble.libpebblecommon.packets.ProtocolCapsFlag
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -47,6 +48,20 @@ class LibPebbleConfigProjectionTest {
         // libpebble3 only removes SupportsNotificationWindowState while the key is off (fork
         // SystemServiceCapabilitiesTest); a bit stoandl never claims would never be sent at all.
         assertTrue(ProtocolCapsFlag.SupportsNotificationWindowState in WatchClaims.phoneCapabilities)
+    }
+
+    @Test
+    fun `chat replies are libpebble3's chatCannedResponses, its default when unset`() {
+        assertEquals(NotificationConfig().chatCannedResponses, libPebbleConfigOf(base).notificationConfig.chatCannedResponses)
+        val replies = listOf("Home soon", "Call me")
+        assertEquals(replies, libPebbleConfigOf(base.copy(chatReplies = replies)).notificationConfig.chatCannedResponses)
+    }
+
+    @Test
+    fun `Send Text is claimed only while chat is enabled`() {
+        assertFalse(ProtocolCapsFlag.SupportsSendTextApp in WatchClaims.phoneCapabilities(chatEnabled = false))
+        assertTrue(ProtocolCapsFlag.SupportsSendTextApp in WatchClaims.phoneCapabilities(chatEnabled = true))
+        assertEquals(WatchClaims.phoneCapabilities, WatchClaims.phoneCapabilities(chatEnabled = false))
     }
 
     @Test

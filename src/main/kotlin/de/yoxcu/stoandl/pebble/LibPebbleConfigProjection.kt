@@ -37,8 +37,9 @@ import kotlin.time.Duration.Companion.minutes
  * NotificationCatchUp), the calendar knobs PhoneCalendarSyncer reads live (`calendar.reminders`,
  * `calendar.show_declined`, `calendar.pin_colors`, `calendar.reminder_vibe`), plugins with their permission policy
  * (`plugins.*`; `enablePlugins` is the master switch PluginRegistry, LockerPluginLoader and AppPermissions
- * follow live), the locker's face order (`apps.order_faces_by_last_used`) and `music.seek_when_available`
- * (read by Android's music control only; MprisMusicControl applies the same key itself).
+ * follow live), the locker's face order (`apps.order_faces_by_last_used`), `music.seek_when_available`
+ * (read by Android's music control only; MprisMusicControl applies the same key itself) and the Send Text app's
+ * replies (`chat.replies`, ChatManager's replies record, live).
  */
 fun libPebbleConfigOf(cfg: StoandlConfig): LibPebbleConfig = LibPebbleConfig(
     bleConfig = BleConfig(legacyReversedPPoG = false, useReversedPpogV2 = false),
@@ -63,6 +64,7 @@ fun libPebbleConfigOf(cfg: StoandlConfig): LibPebbleConfig = LibPebbleConfig(
     notificationConfig = NotificationConfig(
         missedNotificationCatchUpMs = cfg.notificationCatchUpMinutes.minutes.inWholeMilliseconds,
         respectDoNotDisturb = cfg.notificationRespectDnd,
+        chatCannedResponses = cfg.chatReplies,
     ),
 )
 

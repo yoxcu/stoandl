@@ -66,7 +66,7 @@ internal const val EXIT_FAILURE = 1
 internal const val EXIT_USAGE = 2
 internal const val EXIT_UNREACHABLE = 3
 
-private val CTL_COMMANDS = setOf("status", "watch", "apps", "settings", "notif", "ext", "weather", "calendar", "health", "datalog", "firmware", "language", "screenshot", "logs", "support", "reset", "developer", "sync", "backup", "restore", "config", "daemon", "fakecall", "voice", "plugins", "perms")
+private val CTL_COMMANDS = setOf("status", "watch", "apps", "settings", "notif", "ext", "weather", "calendar", "health", "datalog", "firmware", "language", "screenshot", "logs", "support", "reset", "developer", "sync", "backup", "restore", "config", "daemon", "fakecall", "voice", "plugins", "perms", "chat")
 
 private const val LOGBACK_CONFIG_PROPERTY = "logback.configurationFile"
 private const val HTTP_KEEPALIVE_PROPERTY = "jdk.httpclient.keepalive.timeout"
@@ -182,6 +182,7 @@ private fun printUsage() {
     row("", "hide show")
     row("settings", "list · set <id> <value> · reset")
     row("notif", "list mute unmute style vibe-test filter")
+    row("chat", "list add remove move status send")
     row("ext", "list install enable disable")
     row("", "restart uninstall config")
     row("config", "[app]   PKJS config page")
@@ -254,6 +255,7 @@ private fun ctl(args: Array<String>) {
         "firmware" -> ctlFirmware(args.drop(1))
         "language" -> ctlLanguage(args.drop(1))
         "notif" -> ctlNotif(args.drop(1))
+        "chat" -> ctlChat(args.drop(1))
         "ext" -> ctlExt(args.drop(1))
         "backup" -> {
             val out = args.drop(1).firstOrNull { !it.startsWith("-") }
@@ -1321,6 +1323,74 @@ private fun ctlNotif(rest: List<String>) {
                 System.err.println("Usage: stoandl notif <list|styles|mute <app> [spec]|unmute <app>|mute-all <30m|1h|2d|today>|unmute-all|style <app> [--color <c>] [--icon <i>] [--vibe <v>] [--app-name <a>]|images <app> on|off|default|vibes|vibe-test <v>|vibe-add <name> <ms,…>|vibe-remove <name>|filter <list|add|remove>>")
                 System.exit(EXIT_USAGE)
             }
+        }
+    }
+}
+
+// ---- chat group (the watch's Send Text app over ModemManager) --------------------------------------
+
+private const val CHAT_USAGE = "Usage: stoandl chat <list | add <number> [name] | remove <favourite> | " +
+    "move <favourite> <position> | status | send <number|favourite> <text>>\n" +
+    "  <favourite>: its position in the list (1 = first), name or id. Sending needs chat.enabled and a modem."
+
+private fun ctlChat(rest: List<String>) {
+    val sub = rest.firstOrNull()
+    // A send waits for the modem (up to 60 s daemon-side).
+    withControl(if (sub == "send") CTL_SLOW_REPLY_TIMEOUT_MS else CTL_REPLY_TIMEOUT_MS) { control ->
+        // id \t name \t number, in the watch's order.
+        fun favourites() = control.ListChatFavourites().map { it.split('\t') }
+        fun pick(ref: String?): List<String>? {
+            if (ref.isNullOrBlank()) return null
+            val all = favourites()
+            all.firstOrNull { it[0] == ref }?.let { return it }
+            ref.toIntOrNull()?.let { return all.getOrNull(it - 1) }
+            return all.filter { it.getOrElse(1) { "" }.equals(ref, ignoreCase = true) }.singleOrNull()
+        }
+        fun statusLine(resp: String): String {
+            val (kind, body) = splitStatus(resp)
+            return when (kind) {
+                "ready" -> "ready"
+                "off" -> "off (chat.enabled is off; it applies after a restart)"
+                "unsupported" -> "unavailable — $body"
+                "needs-permission" -> "not allowed — $body"
+                else -> body.ifEmpty { kind }
+            }
+        }
+        when (sub) {
+            "list" -> {
+                println("Send Text: ${statusLine(control.ChatStatus())}")
+                val rows = favourites()
+                if (rows.isEmpty()) println("No favourites — add one: stoandl chat add <number> [name]")
+                else rows.forEachIndexed { i, f -> println("  %2d  %-24s %s".format(i + 1, f.getOrElse(1) { "" }, f.getOrElse(2) { "" })) }
+            }
+            "status" -> println("Send Text: ${statusLine(control.ChatStatus())}")
+            "add" -> {
+                val number = rest.getOrNull(1)
+                if (number.isNullOrBlank()) { System.err.println(CHAT_USAGE); System.exit(EXIT_USAGE); return }
+                printStatusOrExit(control.AddChatFavourite(rest.drop(2).joinToString(" "), number))
+            }
+            "remove", "rm" -> {
+                val f = pick(rest.drop(1).joinToString(" ").ifBlank { null })
+                    ?: run { System.err.println("No such favourite (see: stoandl chat list)"); System.exit(EXIT_FAILURE); return }
+                printStatusOrExit(control.RemoveChatFavourite(f[0]))
+            }
+            "move" -> {
+                val position = rest.lastOrNull()?.toIntOrNull()
+                if (rest.size < 3 || position == null) { System.err.println(CHAT_USAGE); System.exit(EXIT_USAGE); return }
+                val f = pick(rest.subList(1, rest.size - 1).joinToString(" "))
+                    ?: run { System.err.println("No such favourite (see: stoandl chat list)"); System.exit(EXIT_FAILURE); return }
+                printStatusOrExit(control.MoveChatFavourite(f[0], position - 1))
+            }
+            "send" -> {
+                val to = rest.getOrNull(1)
+                val text = rest.drop(2).joinToString(" ")
+                if (to.isNullOrBlank() || text.isBlank()) { System.err.println(CHAT_USAGE); System.exit(EXIT_USAGE); return }
+                val number = if (to.any(Char::isLetter) || to.toIntOrNull()?.let { it in 1..99 } == true)
+                    pick(to)?.getOrNull(2) ?: run { System.err.println("No such favourite (see: stoandl chat list)"); System.exit(EXIT_FAILURE); return }
+                else to
+                printStatusOrExit(control.SendChat(number, text))
+            }
+            else -> { System.err.println(CHAT_USAGE); System.exit(EXIT_USAGE) }
         }
     }
 }

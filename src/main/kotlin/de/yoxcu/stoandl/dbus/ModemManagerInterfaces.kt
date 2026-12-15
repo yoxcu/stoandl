@@ -5,11 +5,17 @@ import org.freedesktop.dbus.annotations.DBusInterfaceName
 import org.freedesktop.dbus.interfaces.DBusInterface
 import org.freedesktop.dbus.messages.DBusSignal
 import org.freedesktop.dbus.types.UInt32
+import org.freedesktop.dbus.types.Variant
 
 const val MM_BUS_NAME = "org.freedesktop.ModemManager1"
 const val MM_OBJECT_PATH = "/org/freedesktop/ModemManager1"
 const val MM_CALL_IFACE = "org.freedesktop.ModemManager1.Call"
 const val MM_VOICE_IFACE = "org.freedesktop.ModemManager1.Modem.Voice"
+const val MM_MODEM_IFACE = "org.freedesktop.ModemManager1.Modem"
+const val MM_MESSAGING_IFACE = "org.freedesktop.ModemManager1.Modem.Messaging"
+
+/** ModemManager's `MMModemState` from which a modem can send: enabled, searching, registered, connected… */
+const val MM_MODEM_STATE_ENABLED = 6
 
 /** ModemManager call states (MMCallState). */
 object MMCallState {
@@ -50,4 +56,18 @@ interface ModemCall : DBusInterface {
         val oldState: Int = old
         val newState: Int = new
     }
+}
+
+/** org.freedesktop.ModemManager1.Modem.Messaging: a modem's SMS store. [Create] makes a message from `number`
+ *  and `text` and returns its object, which [ModemSms.Send] sends. */
+@DBusInterfaceName(MM_MESSAGING_IFACE)
+interface ModemMessaging : DBusInterface {
+    fun Create(properties: Map<String, Variant<*>>): DBusPath
+    fun Delete(path: DBusPath)
+}
+
+/** org.freedesktop.ModemManager1.Sms: one message. */
+@DBusInterfaceName("org.freedesktop.ModemManager1.Sms")
+interface ModemSms : DBusInterface {
+    fun Send()
 }
