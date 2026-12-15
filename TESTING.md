@@ -3205,16 +3205,17 @@ to plain letters by the firmware's own table (fw `ec240e08a`) before the byte ca
 `1117046d` merge (5.97a: rolling the jar back past it wipes the database). System apps, watchfaces and plugin-only
 `.pbw`s are refused; an app not on the watch yet keeps the flag for its sync. `ListApps` flags it `hidden`, and a
 change emits `LockerChanged`. `apps install` on fw ≥ 4.46 notes a menu icon over 8192 bytes for the watch's
-platform (PebbleOS `71c1aa06a` shows the default icon for it). Off-device: daemon `LockerAppsTest`,
-`OversizedIconNoteTest`; fork `LockerEntryLauncherVisibilityTest` (upstream's); the GUI's mock smoke logs
+platform (PebbleOS `71c1aa06a` shows the default icon for it): the resource the build's binary header names, in the
+build the install picks by the binaries it ships. Off-device: daemon `LockerAppsTest`,
+`OversizedIconNoteTest`, `LauncherIconResourceTest`; fork `LockerEntryLauncherVisibilityTest` (upstream's); the GUI's mock smoke logs
 `stoandl-smoke: launcher <title> hidden=true switch=false`.
 
 | # | Test | Steps | Expected |
 |---|------|-------|----------|
 | 5.101a | Hide | on each watch: assign the app to a Quick Launch button first (`stoandl settings set qlUp "<app>"`); then `stoandl apps hide "<app>"`; open the watch's launcher; `stoandl apps launch "<app>"`; hold Up; on the wrist, Settings → Quick Launch → Up (the picker), and Settings → Background App | `ok:<app> is hidden from the watch launcher`; `stoandl apps` flags it `hidden` (the GUI row: a dimmed `hidden` chip, the GUI updating by itself). The launcher no longer lists it, while `apps launch` still opens it and holding Up still launches it; the picker and Background App don't offer it. `apps hide "<a system app>"` and `apps hide "<a watchface>"` answer `error:` and change nothing. |
 | 5.101b | It stays hidden | after 5.101a: a locker refresh (restart stoandl, or reconnect the watch), then `stoandl apps install <the same app>.pbw` again | Still `hidden` in `stoandl apps` and still absent from the launcher after both. |
-| 5.101c | Show again | `stoandl apps show "<app>"` (or the GUI switch *Show in watch launcher* back on); `apps show` again | `ok:<app> is shown in the watch launcher`; it is back in the launcher, the picker and Background App. The second call: `ok:<app> is already shown in the watch launcher`. In the GUI the switch of an app not on the watch yet is greyed out with "It isn't on the watch yet". |
-| 5.101d | Oversized menu icon | a watch on fw ≥ 4.46: `stoandl apps install <big-icon>.pbw` (`unzip -l` shows the pbpack; any app whose menu icon resource is over 8192 bytes); then the same on fw ≤ 4.45 if one is at hand | ≥ 4.46: `Sideloaded <file> (its launcher icon is over 8 KiB: the watch shows the default icon)`, and the launcher shows the default icon. ≤ 4.45: no note. An app with a normal icon: no note on either. |
+| 5.101c | Show again | `stoandl apps show "<app>"` (or the GUI switch *Show in watch launcher* back on); `apps show` again | `ok:<app> is shown in the watch launcher`; it is back in the launcher, the picker and Background App. The second call: `ok:<app> is already shown in the watch launcher`. In the GUI the switch of an app not on the watch yet is greyed out with "It isn't on the watch yet", unless it is hidden (`apps hide` before it synced): then the switch is off but enabled, with "Hidden: applied once it is on the watch", and turning it on shows the app again. |
+| 5.101d | Oversized menu icon | a watch on fw ≥ 4.46: `stoandl apps install <big-icon>.pbw` (`unzip -l` shows the pbpack; any app whose menu icon resource is over 8192 bytes; best one whose `appinfo.json` media has a `png-trans` entry before the `menuIcon` one, which moves the icon's id off its media position); then the same on fw ≤ 4.45 if one is at hand | ≥ 4.46: `Sideloaded <file> (its launcher icon is over 8 KiB: the watch shows the default icon)`, and the launcher shows the default icon. ≤ 4.45: no note. An app with a normal icon: no note on either. |
 
 ## 5.102 Calendar pin icon and colour  ⚠️ UNVERIFIED (needs the Time 2 (emery) and the Time Steel (basalt, a colour display), a CalDAV account with a coloured calendar, and a local `.ics` file)
 

@@ -10,8 +10,8 @@ package de.yoxcu.stoandl.icons
  * - Data section base is a fixed `0x100C` (= 12 + 256 × 16); a resource's bytes are
  *   `data[0x100C + entry.offset : … + entry.length]`.
  *
- * A resource's id is its 1-based position in `appinfo.json`'s `resources.media[]` list — so the
- * menu-icon's id is `media.indexOf(menuIconEntry) + 1`.
+ * A resource's id is the `file_id` the SDK gave it for that platform; the menu icon's is in the app binary's
+ * header (see [menuIconResource]), not its position in `appinfo.json`'s `resources.media[]`.
  */
 object Pbpack {
     private const val DATA_SECTION_BASE = 0x100C

@@ -5,6 +5,7 @@ import de.yoxcu.stoandl.screenshot.PngEncoder
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.rebble.libpebblecommon.database.entity.WatchPrefMinFirmware
 import io.rebble.libpebblecommon.disk.pbw.PbwApp
+import io.rebble.libpebblecommon.disk.pbw.bestVariantFor
 import io.rebble.libpebblecommon.metadata.WatchType
 import io.rebble.libpebblecommon.services.FirmwareVersion
 import kotlinx.io.buffered
@@ -24,8 +25,8 @@ private val log = KotlinLogging.logger {}
  * Koin would also work, but it's a `protected`/internal cache; reading the well-defined on-disk layout
  * is simpler and keeps us provably offline.)
  *
- * The menu icon is one resource inside the per-platform `app_resources.pbpack`. Its id is the 1-based
- * position in `appinfo.json`'s `resources.media[]` of the entry with `menuIcon = true`. The resource
+ * The menu icon is one resource inside the per-platform `app_resources.pbpack`. Its id is the one the watch
+ * loads, the `icon` field of that platform's binary header (see [menuIconResource]). The resource
  * bytes are EITHER a PNG (passed through unchanged) or a Pebble GBitmap (decoded → RGBA → PNG).
  *
  * Results are cached at `<configDir>/icons/<uuid>.png`; a second request for the same app re-uses it.
@@ -131,11 +132,6 @@ class AppIconExtractor(
     /** Open the `.pbw`, locate the menuIcon resource, extract+decode it, return PNG bytes (or null). */
     private fun extractMenuIconPng(pbwFile: File): ByteArray? {
         val app = PbwApp(kotlinx.io.files.Path(pbwFile.absolutePath))
-        if (menuIconResourceId(app) == null) {
-            log.debug { "${pbwFile.name}: no menuIcon in appinfo media" }
-            return null
-        }
-
         // 1) A PNG menu icon — colour faces ship these; pass it through unchanged (colour-platform order).
         for (watchType in colourOrder) {
             val res = menuIconResource(app, watchType) ?: continue
@@ -152,7 +148,7 @@ class AppIconExtractor(
             log.debug { "${pbwFile.name}: GBitmap menu icon from ${watchType.codename} (1-bit pref)" }
             return PngEncoder.encodeRgba(flattenOnWhite(bmp.argb), bmp.width, bmp.height)
         }
-        log.debug { "${pbwFile.name}: menuIcon resource ${menuIconResourceId(app)} not found/decodable on any platform" }
+        log.debug { "${pbwFile.name}: no menu icon found or decodable on any platform" }
         return null
     }
 
@@ -177,28 +173,31 @@ class AppIconExtractor(
 
     companion object {
         // Bump to invalidate the on-disk icon cache when the output format changes.
-        private const val CACHE_VERSION = "4"
+        private const val CACHE_VERSION = "5"
     }
 }
 
-/** The menu icon's resource id in [app]: the 1-based index of the `appinfo.json` media entry flagged
- *  `menuIcon`, or null when the app declares none. */
-private fun menuIconResourceId(app: PbwApp): Int? =
-    app.info.resources.media.indexOfFirst { it.menuIcon.value }.takeIf { it >= 0 }?.plus(1)
-
-/** The raw bytes of [app]'s menu icon resource in [watchType]'s `app_resources.pbpack` (a PNG or a GBitmap,
- *  as the watch loads it), or null when the app declares no menu icon or doesn't ship that platform. */
+/**
+ * The raw bytes of [app]'s menu icon resource in [watchType]'s `app_resources.pbpack` (a PNG or a GBitmap, as
+ * the watch loads it), or null when that build has no menu icon or the `.pbw` doesn't ship it.
+ *
+ * The id is the `icon` field of that build's binary header (0: none), which libpebble3 puts in AppDB and the
+ * watch loads. It is not the position of the `menuIcon` entry in `appinfo.json`'s media: the SDK numbers each
+ * platform's resources on their own, leaving out entries limited to other platforms, splitting a `png-trans`
+ * in two and giving `TIMELINE_LUT` id 1 when the app has `publishedMedia`.
+ */
 internal fun menuIconResource(app: PbwApp, watchType: WatchType): ByteArray? {
-    val resourceId = menuIconResourceId(app) ?: return null
+    val resourceId = runCatching { app.getBinaryHeaderFor(watchType) }.getOrNull()?.icon?.get()?.toInt()
+        ?.takeIf { it > 0 } ?: return null
     val pbpack = app.getResourcesFor(watchType)?.buffered()?.use { it.readByteArray() } ?: return null
     return Pbpack.resource(pbpack, resourceId)
 }
 
-/** The size in bytes of the menu icon a watch of [watchType] would load from the `.pbw` at [pbw] (its best
- *  platform variant, as an install picks it), or null when it has none. */
+/** The size in bytes of the menu icon a watch of [watchType] would load from the `.pbw` at [pbw] (the build
+ *  an install picks, by the binaries it ships), or null when it has none. */
 internal fun launcherIconSize(pbw: java.io.File, watchType: WatchType): Int? {
     val app = PbwApp(kotlinx.io.files.Path(pbw.absolutePath))
-    val variant = watchType.getBestVariant(app.info.targetPlatforms) ?: return null
+    val variant = app.bestVariantFor(watchType) ?: return null
     return menuIconResource(app, variant)?.size
 }
 

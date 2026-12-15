@@ -41,7 +41,7 @@ interface StoandlControl : DBusInterface {
     /** The menu icon of the installed app/face with [uuid], extracted LOCALLY from its cached `.pbw`
      *  (no network/appstore) and written as a PNG under `<configDir>/icons/<uuid>.png` (cached after
      *  the first call). Returns `ok:<absolute png path>` on success, `none:` (no cached `.pbw`, no
-     *  declared menuIcon, or an undecodable resource), or `notready:` (libPebble not ready). The GUI
+     *  menu icon in its binaries' headers, or an undecodable resource), or `notready:` (libPebble not ready). The GUI
      *  fetches this lazily per row rather than bloating [ListApps]. Icons are tiny (~25×25) and often
      *  monochrome glyphs; a watchFACE's menu icon is a small glyph, not a face preview. */
     fun GetAppIcon(uuid: String): String

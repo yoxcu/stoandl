@@ -835,7 +835,7 @@ jar back past it wipes the database ([TESTING 5.97a](../TESTING.md)).
 On PebbleOS 4.46 or later the watch shows its default icon for an app whose menu icon is over 8 KiB, so `stoandl
 apps install` (and the GUI's install toast) says so after a successful install ([TESTING 5.101d](../TESTING.md)).
 
-Off-device: `LockerAppsTest`, `OversizedIconNoteTest`; upstream's `LockerEntryLauncherVisibilityTest` runs in the
+Off-device: `LockerAppsTest`, `OversizedIconNoteTest`, `LauncherIconResourceTest`; upstream's `LockerEntryLauncherVisibilityTest` runs in the
 fork's jvmTest; the GUI's mock smoke hides an app and shows it again.
 
 ### Send Text from the watch (SMS through ModemManager)
