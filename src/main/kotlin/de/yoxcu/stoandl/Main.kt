@@ -196,7 +196,7 @@ private fun printUsage() {
     row("datalog", "list dump tail")
     println("Maintenance")
     row("firmware", "sideload check update status")
-    row("language", "list install sideload status")
+    row("language", "list install add sideload status")
     row("", "installed use remove")
     row("screenshot", "[path]")
     row("voice", "status · models · download · use · test · say · stop")
@@ -2183,7 +2183,7 @@ private fun ctlLanguage(rest: List<String>) {
                 val resp = control.LanguageStatus()
                 printLanguageStatusOnce(resp)
             }
-            "sideload", "add" -> {
+            "sideload" -> {
                 val path = rest.getOrNull(1)
                 if (path == null) {
                     System.err.println("Usage: stoandl language sideload <file.pbl>"); System.exit(EXIT_USAGE); return
@@ -2199,11 +2199,14 @@ private fun ctlLanguage(rest: List<String>) {
                 println("Installing ${file.name} onto the watch — keep it close.")
                 pollLanguageStatus(control)
             }
-            "install" -> {
+            "install", "add" -> {
                 val query = rest.drop(1).joinToString(" ")
-                val resp = control.InstallLanguage(query)
+                if (sub == "add" && query.isBlank()) {
+                    System.err.println("Usage: stoandl language add <locale|name|id>"); System.exit(EXIT_USAGE); return
+                }
+                val resp = if (sub == "add") control.AddLanguage(query) else control.InstallLanguage(query)
                 if (!resp.startsWith("ok:")) { handleStatusResponse(resp); return }
-                println("Installing ${resp.removePrefix("ok:")} — downloading then transferring to the watch.")
+                println("${if (sub == "add") "Adding" else "Installing"} ${resp.removePrefix("ok:")} — downloading then transferring to the watch.")
                 pollLanguageStatus(control)
             }
             "installed", "packs" -> {
@@ -2221,8 +2224,9 @@ private fun ctlLanguage(rest: List<String>) {
                 handleStatusResponse(if (sub == "use") control.UseLanguage(pack) else control.RemoveLanguage(pack))
             }
             else -> {
-                System.err.println("Usage: stoandl language [list | sideload <file.pbl> | install <locale|name|id> | status |\n" +
-                    "                         installed | use <slot|locale|name|english> | remove <slot|locale|name>]")
+                System.err.println("Usage: stoandl language [list | sideload <file.pbl> | install <locale|name|id> |\n" +
+                    "                         add <locale|name|id> | status | installed |\n" +
+                    "                         use <slot|locale|name|english> | remove <slot|locale|name>]")
                 System.exit(EXIT_USAGE)
             }
         }
@@ -2282,12 +2286,13 @@ private fun printLanguageList(records: List<String>) {
             "github" -> "  [community]"
             "pebbleos" -> "  [published]"  // a PebbleOS translation from the manifest (language.download)
             else -> ""
-        }
+        } + if (f.getOrNull(6) == "fonts") "  [fonts]" else ""
         val onWatch = if (slot.isNotEmpty()) "  [on the watch, slot $slot]" else ""
         println("%s %-7s %s%s%s".format(mark, isoLocal, displayName, src, onWatch))
     }
     println()
     println("  * = currently installed.  Install one with:  stoandl language install <locale>")
+    println("  ([fonts]: characters for another script; PebbleOS 4.42+ adds one without changing the watch's language)")
     println("  (downloads need 'language.download = true' in stoandl.conf; or use 'language sideload <file.pbl>')")
 }
 
@@ -2373,7 +2378,8 @@ private fun pollLanguageStatus(control: StoandlControl) {
             }
             "done" -> {
                 if (barShown) { renderProgressBar("Installing", 100); println() }
-                println("Done — installed ${body.ifEmpty { "the language pack" }}.")
+                // A pack added without switching says so itself (`<name> added (…)`).
+                println(if (" added (" in body) "Done — $body." else "Done — installed ${body.ifEmpty { "the language pack" }}.")
                 return
             }
             "failed" -> {

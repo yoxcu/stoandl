@@ -1,5 +1,5 @@
 {
-  "_origin": "Frozen copy, do not edit by hand. Extracted verbatim (only this _origin key added; LanguagePackCatalog ignores unknown keys) from the LanguagePacksJson literal in libs/libpebble3 pebble/src/commonMain/kotlin/coredevices/pebble/services/LanguagePackRepository.kt at fork commit a17e32d543239aaf6dc4f53c33cca33c7592cc77 (stoandl branch tip before the de47e36f bump; the file last changed in 629455964bd7, 2026-10-01). Upstream removed the literal in 7cf80230 in favour of a downloaded manifest; stoandl keeps this offline copy so browsing the catalog stays egress-free.",
+  "_origin": "Frozen copy, do not edit by hand. Extracted verbatim (only this _origin key added; LanguagePackCatalog ignores unknown keys) from the LanguagePacksJson literal in libs/libpebble3 pebble/src/commonMain/kotlin/coredevices/pebble/services/LanguagePackRepository.kt at fork commit a17e32d543239aaf6dc4f53c33cca33c7592cc77 (stoandl branch tip before the de47e36f bump; the file last changed in 629455964bd7, 2026-10-01). Upstream removed the literal in 7cf80230 in favour of a downloaded manifest; stoandl keeps this offline copy so browsing the catalog stays egress-free. Each row the manifest's legacyLanguages carry (matched by file URL and hardware: all 98 that survive the catalog's dedupe) then got its sha256 and size added, and nothing else changed, from github.com/coredevices/pebbleos-translations release packs-49463004340-1 (sourceCommit 779db090ba3455c53f293c8be221c9cf3332ff02, published 2026-12-15T04:28Z), fetched 2026-12-15.",
   "languages": [
     {
       "ISOLocal": "en_US",
@@ -41,6 +41,8 @@
         "version": "2.6.0"
       },
       "name": "Portuguese",
+      "sha256": "de6d8760e97795f1c24bdb98710a2653386b58eb6bf331e092d118fe66a33980",
+      "size": 38452,
       "version": 13
     },
     {
@@ -83,6 +85,8 @@
         "version": "2.6.0"
       },
       "name": "German",
+      "sha256": "8942f5a5e70070901e2c68c05cac4b2aa6a2635726683ba211582afe1b1f8136",
+      "size": 37157,
       "version": 28
     },
     {
@@ -111,6 +115,8 @@
         "version": "2.6.0"
       },
       "name": "TraditionalChinese",
+      "sha256": "da90f4a0d32bff53503efa91f01f156bb42c5ce867798639e59f607d293e6a5f",
+      "size": 1432690,
       "version": 1
     },
     {
@@ -125,6 +131,8 @@
         "version": "2.6.0"
       },
       "name": "Italian",
+      "sha256": "a8aa02e1acae76a3cb7707e786a1368ed5f25b0982cc7f560101d5c78aa927a0",
+      "size": 37624,
       "version": 15
     },
     {
@@ -139,6 +147,8 @@
         "version": "2.6.0"
       },
       "name": "SimplifiedChinese",
+      "sha256": "1f40e663a7ca349bc1ac2e2f7fb30eecc894a81d12f29e267a3f5ebaafaa4521",
+      "size": 1432690,
       "version": 2
     },
     {
@@ -153,6 +163,8 @@
         "version": "2.6.0"
       },
       "name": "TraditionalChinese",
+      "sha256": "da90f4a0d32bff53503efa91f01f156bb42c5ce867798639e59f607d293e6a5f",
+      "size": 1432690,
       "version": 1
     },
     {
@@ -195,6 +207,8 @@
         "version": "2.6.0"
       },
       "name": "SimplifiedChinese",
+      "sha256": "1f40e663a7ca349bc1ac2e2f7fb30eecc894a81d12f29e267a3f5ebaafaa4521",
+      "size": 1432690,
       "version": 2
     },
     {
@@ -209,6 +223,8 @@
         "version": "2.6.0"
       },
       "name": "English",
+      "sha256": "ab4f4c22e8a73c6769bc55ff78709ab367b2660a2026d427e3cf8202fb786d29",
+      "size": 4108,
       "version": 1
     },
     {
@@ -223,6 +239,8 @@
         "version": "2.6.0"
       },
       "name": "French",
+      "sha256": "69d65b4f6102bec0a05d6e961033322274ac17596168522aa1928401d4ea62eb",
+      "size": 39471,
       "version": 32
     },
     {
@@ -251,6 +269,8 @@
         "version": "2.6.0"
       },
       "name": "Portuguese",
+      "sha256": "de6d8760e97795f1c24bdb98710a2653386b58eb6bf331e092d118fe66a33980",
+      "size": 38452,
       "version": 13
     },
     {
@@ -265,6 +285,8 @@
         "version": "2.6.0"
       },
       "name": "Portuguese",
+      "sha256": "de6d8760e97795f1c24bdb98710a2653386b58eb6bf331e092d118fe66a33980",
+      "size": 38452,
       "version": 13
     },
     {
@@ -279,6 +301,8 @@
         "version": "2.6.0"
       },
       "name": "French",
+      "sha256": "69d65b4f6102bec0a05d6e961033322274ac17596168522aa1928401d4ea62eb",
+      "size": 39471,
       "version": 32
     },
     {
@@ -307,6 +331,8 @@
         "version": "2.6.0"
       },
       "name": "Italian",
+      "sha256": "a8aa02e1acae76a3cb7707e786a1368ed5f25b0982cc7f560101d5c78aa927a0",
+      "size": 37624,
       "version": 15
     },
     {
@@ -335,6 +361,8 @@
         "version": "2.6.0"
       },
       "name": "English",
+      "sha256": "ab4f4c22e8a73c6769bc55ff78709ab367b2660a2026d427e3cf8202fb786d29",
+      "size": 4108,
       "version": 1
     },
     {
@@ -349,6 +377,8 @@
         "version": "2.6.0"
       },
       "name": "Spanish",
+      "sha256": "57556d605641598fee6549d7c4a108ffe29e4e19cdd8d100cb37db969f7a26c9",
+      "size": 39347,
       "version": 28
     },
     {
@@ -363,6 +393,8 @@
         "version": "2.6.0"
       },
       "name": "English",
+      "sha256": "ab4f4c22e8a73c6769bc55ff78709ab367b2660a2026d427e3cf8202fb786d29",
+      "size": 4108,
       "version": 1
     },
     {
@@ -391,6 +423,8 @@
         "version": "2.6.0"
       },
       "name": "German",
+      "sha256": "8942f5a5e70070901e2c68c05cac4b2aa6a2635726683ba211582afe1b1f8136",
+      "size": 37157,
       "version": 28
     },
     {
@@ -405,6 +439,8 @@
         "version": "2.6.0"
       },
       "name": "Russian",
+      "sha256": "c5e6a24178e19888ec6ca91d8816944a24479fc3f303cd8ad6451cec1c5b64c7",
+      "size": 32445,
       "version": 3
     },
     {
@@ -419,6 +455,8 @@
         "version": "2.6.0"
       },
       "name": "Russian",
+      "sha256": "c5e6a24178e19888ec6ca91d8816944a24479fc3f303cd8ad6451cec1c5b64c7",
+      "size": 32445,
       "version": 3
     },
     {
@@ -517,6 +555,8 @@
         "version": "2.6.0"
       },
       "name": "English",
+      "sha256": "69c095f5dd5cd0c31928e66c56846b480e330b178393d9dbe79b4b860971200e",
+      "size": 4108,
       "version": 1
     },
     {
@@ -545,6 +585,8 @@
         "version": "2.6.0"
       },
       "name": "Spanish",
+      "sha256": "57556d605641598fee6549d7c4a108ffe29e4e19cdd8d100cb37db969f7a26c9",
+      "size": 39347,
       "version": 28
     },
     {
@@ -559,6 +601,8 @@
         "version": "2.6.0"
       },
       "name": "TraditionalChinese",
+      "sha256": "da90f4a0d32bff53503efa91f01f156bb42c5ce867798639e59f607d293e6a5f",
+      "size": 1432690,
       "version": 1
     },
     {
@@ -615,6 +659,8 @@
         "version": "2.6.0"
       },
       "name": "Russian",
+      "sha256": "c5e6a24178e19888ec6ca91d8816944a24479fc3f303cd8ad6451cec1c5b64c7",
+      "size": 32445,
       "version": 3
     },
     {
@@ -671,6 +717,8 @@
         "version": "2.6.0"
       },
       "name": "Simplified Chinese",
+      "sha256": "e40d4dba2fd0c5d84a7aae6b8bcd1f41575048ce90e2e116c2ed205fb4e0e74e",
+      "size": 1133437,
       "version": 1
     },
     {
@@ -699,6 +747,8 @@
         "version": "2.6.0"
       },
       "name": "German",
+      "sha256": "8942f5a5e70070901e2c68c05cac4b2aa6a2635726683ba211582afe1b1f8136",
+      "size": 37157,
       "version": 28
     },
     {
@@ -713,6 +763,8 @@
         "version": "2.6.0"
       },
       "name": "Italian",
+      "sha256": "a8aa02e1acae76a3cb7707e786a1368ed5f25b0982cc7f560101d5c78aa927a0",
+      "size": 37624,
       "version": 15
     },
     {
@@ -769,6 +821,8 @@
         "version": "2.6.0"
       },
       "name": "SimplifiedChinese",
+      "sha256": "1f40e663a7ca349bc1ac2e2f7fb30eecc894a81d12f29e267a3f5ebaafaa4521",
+      "size": 1432690,
       "version": 2
     },
     {
@@ -797,6 +851,8 @@
         "version": "2.6.0"
       },
       "name": "Simplified Chinese",
+      "sha256": "e40d4dba2fd0c5d84a7aae6b8bcd1f41575048ce90e2e116c2ed205fb4e0e74e",
+      "size": 1133437,
       "version": 1
     },
     {
@@ -853,6 +909,8 @@
         "version": "2.6.0"
       },
       "name": "Traditional Chinese",
+      "sha256": "58d8e41d5462a32eb161d3f96f379ad0dd547c7e8927c6e0d38ad9ff8f6af567",
+      "size": 1133382,
       "version": 1
     },
     {
@@ -909,6 +967,8 @@
         "version": "2.6.0"
       },
       "name": "Russian",
+      "sha256": "c5e6a24178e19888ec6ca91d8816944a24479fc3f303cd8ad6451cec1c5b64c7",
+      "size": 32445,
       "version": 3
     },
     {
@@ -923,6 +983,8 @@
         "version": "2.6.0"
       },
       "name": "French",
+      "sha256": "69d65b4f6102bec0a05d6e961033322274ac17596168522aa1928401d4ea62eb",
+      "size": 39471,
       "version": 32
     },
     {
@@ -993,6 +1055,8 @@
         "version": "2.6.0"
       },
       "name": "German",
+      "sha256": "508487df76da33b6641a04eff7cf37b275e6b53bc43ad820be34e1c5051797ef",
+      "size": 13814,
       "version": 1
     },
     {
@@ -1007,6 +1071,8 @@
         "version": "2.6.0"
       },
       "name": "French",
+      "sha256": "8e4c074230fc351af71de16a9a2f5d98d1599ff26b1d731f3b796fc5de53d07c",
+      "size": 13874,
       "version": 1
     },
     {
@@ -1021,6 +1087,8 @@
         "version": "2.6.0"
       },
       "name": "Spanish",
+      "sha256": "ef16bf61f5398e6b0ee0f18e553df12a5008a1a27123cdbeb68f4c7fd72b746b",
+      "size": 13856,
       "version": 1
     },
     {
@@ -1035,6 +1103,8 @@
         "version": "2.6.0"
       },
       "name": "Traditional Chinese",
+      "sha256": "58d8e41d5462a32eb161d3f96f379ad0dd547c7e8927c6e0d38ad9ff8f6af567",
+      "size": 1133382,
       "version": 1
     },
     {
@@ -1049,6 +1119,8 @@
         "version": "2.6.0"
       },
       "name": "Spanish",
+      "sha256": "57556d605641598fee6549d7c4a108ffe29e4e19cdd8d100cb37db969f7a26c9",
+      "size": 39347,
       "version": 28
     },
     {
@@ -1063,6 +1135,8 @@
         "version": "2.6.0"
       },
       "name": "Spanish",
+      "sha256": "71e5dde97dc1164c4cfa896d24e6c67218a4f54b938f40a33c8fdaf3357aa6e5",
+      "size": 43750,
       "version": 34
     },
     {
@@ -1077,6 +1151,8 @@
         "version": "2.6.0"
       },
       "name": "Spanish",
+      "sha256": "71e5dde97dc1164c4cfa896d24e6c67218a4f54b938f40a33c8fdaf3357aa6e5",
+      "size": 43750,
       "version": 34
     },
     {
@@ -1091,6 +1167,8 @@
         "version": "2.6.0"
       },
       "name": "Spanish",
+      "sha256": "71e5dde97dc1164c4cfa896d24e6c67218a4f54b938f40a33c8fdaf3357aa6e5",
+      "size": 43750,
       "version": 34
     },
     {
@@ -1105,6 +1183,8 @@
         "version": "2.6.0"
       },
       "name": "Spanish",
+      "sha256": "71e5dde97dc1164c4cfa896d24e6c67218a4f54b938f40a33c8fdaf3357aa6e5",
+      "size": 43750,
       "version": 34
     },
     {
@@ -1119,6 +1199,8 @@
         "version": "2.6.0"
       },
       "name": "Spanish",
+      "sha256": "71e5dde97dc1164c4cfa896d24e6c67218a4f54b938f40a33c8fdaf3357aa6e5",
+      "size": 43750,
       "version": 34
     },
     {
@@ -1133,6 +1215,8 @@
         "version": "2.6.0"
       },
       "name": "English",
+      "sha256": "ab4f4c22e8a73c6769bc55ff78709ab367b2660a2026d427e3cf8202fb786d29",
+      "size": 4108,
       "version": 1
     },
     {
@@ -1147,6 +1231,8 @@
         "version": "2.6.0"
       },
       "name": "English",
+      "sha256": "ab4f4c22e8a73c6769bc55ff78709ab367b2660a2026d427e3cf8202fb786d29",
+      "size": 4108,
       "version": 1
     },
     {
@@ -1161,6 +1247,8 @@
         "version": "2.6.0"
       },
       "name": "English",
+      "sha256": "ab4f4c22e8a73c6769bc55ff78709ab367b2660a2026d427e3cf8202fb786d29",
+      "size": 4108,
       "version": 1
     },
     {
@@ -1175,6 +1263,8 @@
         "version": "2.6.0"
       },
       "name": "English",
+      "sha256": "ab4f4c22e8a73c6769bc55ff78709ab367b2660a2026d427e3cf8202fb786d29",
+      "size": 4108,
       "version": 1
     },
     {
@@ -1189,6 +1279,8 @@
         "version": "2.6.0"
       },
       "name": "English",
+      "sha256": "ab4f4c22e8a73c6769bc55ff78709ab367b2660a2026d427e3cf8202fb786d29",
+      "size": 4108,
       "version": 1
     },
     {
@@ -1203,6 +1295,8 @@
         "version": "2.6.0"
       },
       "name": "French",
+      "sha256": "43f4063950d7b6826b3a92f142dea37fb57f924a759747e745b8b1b26e589ddf",
+      "size": 43983,
       "version": 38
     },
     {
@@ -1217,6 +1311,8 @@
         "version": "2.6.0"
       },
       "name": "French",
+      "sha256": "43f4063950d7b6826b3a92f142dea37fb57f924a759747e745b8b1b26e589ddf",
+      "size": 43983,
       "version": 38
     },
     {
@@ -1231,6 +1327,8 @@
         "version": "2.6.0"
       },
       "name": "French",
+      "sha256": "43f4063950d7b6826b3a92f142dea37fb57f924a759747e745b8b1b26e589ddf",
+      "size": 43983,
       "version": 38
     },
     {
@@ -1245,6 +1343,8 @@
         "version": "2.6.0"
       },
       "name": "French",
+      "sha256": "43f4063950d7b6826b3a92f142dea37fb57f924a759747e745b8b1b26e589ddf",
+      "size": 43983,
       "version": 38
     },
     {
@@ -1259,6 +1359,8 @@
         "version": "2.6.0"
       },
       "name": "French",
+      "sha256": "43f4063950d7b6826b3a92f142dea37fb57f924a759747e745b8b1b26e589ddf",
+      "size": 43983,
       "version": 38
     },
     {
@@ -1273,6 +1375,8 @@
         "version": "2.6.0"
       },
       "name": "German",
+      "sha256": "f8058c547ca763d69b6a29660a446ec1a7fc99f47fa9c75ada692d256945c53f",
+      "size": 41339,
       "version": 34
     },
     {
@@ -1287,6 +1391,8 @@
         "version": "2.6.0"
       },
       "name": "German",
+      "sha256": "f8058c547ca763d69b6a29660a446ec1a7fc99f47fa9c75ada692d256945c53f",
+      "size": 41339,
       "version": 34
     },
     {
@@ -1301,6 +1407,8 @@
         "version": "2.6.0"
       },
       "name": "German",
+      "sha256": "f8058c547ca763d69b6a29660a446ec1a7fc99f47fa9c75ada692d256945c53f",
+      "size": 41339,
       "version": 34
     },
     {
@@ -1315,6 +1423,8 @@
         "version": "2.6.0"
       },
       "name": "German",
+      "sha256": "f8058c547ca763d69b6a29660a446ec1a7fc99f47fa9c75ada692d256945c53f",
+      "size": 41339,
       "version": 34
     },
     {
@@ -1329,6 +1439,8 @@
         "version": "2.6.0"
       },
       "name": "German",
+      "sha256": "f8058c547ca763d69b6a29660a446ec1a7fc99f47fa9c75ada692d256945c53f",
+      "size": 41339,
       "version": 34
     },
     {
@@ -1343,6 +1455,8 @@
         "version": "2.6.0"
       },
       "name": "Italian",
+      "sha256": "e9c307f77797815758934b4c88b29e005cc68b0d9faeb28791399c703a391035",
+      "size": 42126,
       "version": 21
     },
     {
@@ -1357,6 +1471,8 @@
         "version": "2.6.0"
       },
       "name": "Italian",
+      "sha256": "e9c307f77797815758934b4c88b29e005cc68b0d9faeb28791399c703a391035",
+      "size": 42126,
       "version": 21
     },
     {
@@ -1371,6 +1487,8 @@
         "version": "2.6.0"
       },
       "name": "Italian",
+      "sha256": "e9c307f77797815758934b4c88b29e005cc68b0d9faeb28791399c703a391035",
+      "size": 42126,
       "version": 21
     },
     {
@@ -1385,6 +1503,8 @@
         "version": "2.6.0"
       },
       "name": "Italian",
+      "sha256": "e9c307f77797815758934b4c88b29e005cc68b0d9faeb28791399c703a391035",
+      "size": 42126,
       "version": 21
     },
     {
@@ -1399,6 +1519,8 @@
         "version": "2.6.0"
       },
       "name": "Italian",
+      "sha256": "e9c307f77797815758934b4c88b29e005cc68b0d9faeb28791399c703a391035",
+      "size": 42126,
       "version": 21
     },
     {
@@ -1413,6 +1535,8 @@
         "version": "2.6.0"
       },
       "name": "Portuguese",
+      "sha256": "278cb2a2af87998549e18984c4ac98620e1d6c9accae28862016dc3950ecc321",
+      "size": 42792,
       "version": 19
     },
     {
@@ -1427,6 +1551,8 @@
         "version": "2.6.0"
       },
       "name": "Portuguese",
+      "sha256": "278cb2a2af87998549e18984c4ac98620e1d6c9accae28862016dc3950ecc321",
+      "size": 42792,
       "version": 19
     },
     {
@@ -1441,6 +1567,8 @@
         "version": "2.6.0"
       },
       "name": "Portuguese",
+      "sha256": "278cb2a2af87998549e18984c4ac98620e1d6c9accae28862016dc3950ecc321",
+      "size": 42792,
       "version": 19
     },
     {
@@ -1455,6 +1583,8 @@
         "version": "2.6.0"
       },
       "name": "Portuguese",
+      "sha256": "278cb2a2af87998549e18984c4ac98620e1d6c9accae28862016dc3950ecc321",
+      "size": 42792,
       "version": 19
     },
     {
@@ -1469,6 +1599,8 @@
         "version": "2.6.0"
       },
       "name": "Portuguese",
+      "sha256": "278cb2a2af87998549e18984c4ac98620e1d6c9accae28862016dc3950ecc321",
+      "size": 42792,
       "version": 19
     },
     {
@@ -1483,6 +1615,8 @@
         "version": "2.6.0"
       },
       "name": "Russian",
+      "sha256": "c5e6a24178e19888ec6ca91d8816944a24479fc3f303cd8ad6451cec1c5b64c7",
+      "size": 32445,
       "version": 3
     },
     {
@@ -1497,6 +1631,8 @@
         "version": "2.6.0"
       },
       "name": "Russian",
+      "sha256": "c5e6a24178e19888ec6ca91d8816944a24479fc3f303cd8ad6451cec1c5b64c7",
+      "size": 32445,
       "version": 3
     },
     {
@@ -1511,6 +1647,8 @@
         "version": "2.6.0"
       },
       "name": "Russian",
+      "sha256": "c5e6a24178e19888ec6ca91d8816944a24479fc3f303cd8ad6451cec1c5b64c7",
+      "size": 32445,
       "version": 3
     },
     {
@@ -1525,6 +1663,8 @@
         "version": "2.6.0"
       },
       "name": "Russian",
+      "sha256": "c5e6a24178e19888ec6ca91d8816944a24479fc3f303cd8ad6451cec1c5b64c7",
+      "size": 32445,
       "version": 3
     },
     {
@@ -1539,6 +1679,8 @@
         "version": "2.6.0"
       },
       "name": "Russian",
+      "sha256": "c5e6a24178e19888ec6ca91d8816944a24479fc3f303cd8ad6451cec1c5b64c7",
+      "size": 32445,
       "version": 3
     },
     {
@@ -1553,6 +1695,8 @@
         "version": "2.6.0"
       },
       "name": "TraditionalChinese",
+      "sha256": "283c72213eda1955fa994b6fa2f9986d4a92d2d3f5424d2dee118b8fd8984dc1",
+      "size": 1432642,
       "version": 1
     },
     {
@@ -1567,6 +1711,8 @@
         "version": "2.6.0"
       },
       "name": "TraditionalChinese",
+      "sha256": "283c72213eda1955fa994b6fa2f9986d4a92d2d3f5424d2dee118b8fd8984dc1",
+      "size": 1432642,
       "version": 1
     },
     {
@@ -1581,6 +1727,8 @@
         "version": "2.6.0"
       },
       "name": "TraditionalChinese",
+      "sha256": "283c72213eda1955fa994b6fa2f9986d4a92d2d3f5424d2dee118b8fd8984dc1",
+      "size": 1432642,
       "version": 1
     },
     {
@@ -1595,6 +1743,8 @@
         "version": "2.6.0"
       },
       "name": "TraditionalChinese",
+      "sha256": "283c72213eda1955fa994b6fa2f9986d4a92d2d3f5424d2dee118b8fd8984dc1",
+      "size": 1432642,
       "version": 1
     },
     {
@@ -1609,6 +1759,8 @@
         "version": "2.6.0"
       },
       "name": "TraditionalChinese",
+      "sha256": "283c72213eda1955fa994b6fa2f9986d4a92d2d3f5424d2dee118b8fd8984dc1",
+      "size": 1432642,
       "version": 1
     },
     {
@@ -1623,6 +1775,8 @@
         "version": "2.6.0"
       },
       "name": "SimplifiedChinese",
+      "sha256": "4e2e6e59e2a57ebfe0b27506d8ec4daa83958af960158a7313fbdf7475ba6f08",
+      "size": 1432642,
       "version": 2
     },
     {
@@ -1637,6 +1791,8 @@
         "version": "2.6.0"
       },
       "name": "SimplifiedChinese",
+      "sha256": "4e2e6e59e2a57ebfe0b27506d8ec4daa83958af960158a7313fbdf7475ba6f08",
+      "size": 1432642,
       "version": 2
     },
     {
@@ -1651,6 +1807,8 @@
         "version": "2.6.0"
       },
       "name": "SimplifiedChinese",
+      "sha256": "4e2e6e59e2a57ebfe0b27506d8ec4daa83958af960158a7313fbdf7475ba6f08",
+      "size": 1432642,
       "version": 2
     },
     {
@@ -1665,6 +1823,8 @@
         "version": "2.6.0"
       },
       "name": "SimplifiedChinese",
+      "sha256": "4e2e6e59e2a57ebfe0b27506d8ec4daa83958af960158a7313fbdf7475ba6f08",
+      "size": 1432642,
       "version": 2
     },
     {
@@ -1679,6 +1839,8 @@
         "version": "2.6.0"
       },
       "name": "SimplifiedChinese",
+      "sha256": "4e2e6e59e2a57ebfe0b27506d8ec4daa83958af960158a7313fbdf7475ba6f08",
+      "size": 1432642,
       "version": 2
     },
     {
@@ -1693,6 +1855,8 @@
         "version": "2.6.0"
       },
       "name": "Burmese(contrib)",
+      "sha256": "9e3eb2726c7211b4f127d7a392b87c18418d2a4cdaa74b041378c1558ce6a28c",
+      "size": 188996,
       "version": 1
     },
     {
@@ -1707,6 +1871,8 @@
         "version": "2.6.0"
       },
       "name": "Burmese(contrib)",
+      "sha256": "9e3eb2726c7211b4f127d7a392b87c18418d2a4cdaa74b041378c1558ce6a28c",
+      "size": 188996,
       "version": 1
     },
     {
@@ -1721,6 +1887,8 @@
         "version": "2.6.0"
       },
       "name": "Burmese(contrib)",
+      "sha256": "9e3eb2726c7211b4f127d7a392b87c18418d2a4cdaa74b041378c1558ce6a28c",
+      "size": 188996,
       "version": 1
     },
     {
@@ -1735,6 +1903,8 @@
         "version": "2.6.0"
       },
       "name": "Burmese(contrib)",
+      "sha256": "9e3eb2726c7211b4f127d7a392b87c18418d2a4cdaa74b041378c1558ce6a28c",
+      "size": 188996,
       "version": 1
     },
     {
@@ -1749,6 +1919,8 @@
         "version": "2.6.0"
       },
       "name": "Burmese(contrib)",
+      "sha256": "9e3eb2726c7211b4f127d7a392b87c18418d2a4cdaa74b041378c1558ce6a28c",
+      "size": 188996,
       "version": 1
     },
     {
@@ -1759,8 +1931,10 @@
       "id": "marsoft1",
       "localName": "български",
       "name": "Bulgarian - by MarSoft",
+      "sha256": "bf2d0e021ff5b3daf17c01d4cf5343f29d573ca4f043db7193cdb6c52fe90191",
+      "size": 113304,
       "version": 1
-    },  
+    },
     {
       "ISOLocal": "ca",
       "file": "https://github.com/MarSoft/pebble-firmware-utils/raw/builds/langs/Catalan-v1.pbl",
@@ -1769,6 +1943,8 @@
       "id": "marsoft2",
       "localName": "català",
       "name": "Catalan - by MarSoft",
+      "sha256": "703fe25081919741eb9434109f79a527666014f85d271733a7e9ee58d1ca30ea",
+      "size": 111481,
       "version": 1
     },
     {
@@ -1783,6 +1959,8 @@
         "version": "2.6.0"
       },
       "name": "Japanese (by Kuro)",
+      "sha256": "0e76769082a5531cdb6fb755343b5c8cd435779532a6f6f7bb913b826b3040af",
+      "size": 1814149,
       "version": 5
     },
     {
@@ -1797,6 +1975,8 @@
         "version": "2.6.0"
       },
       "name": "Japanese Light (by Kuro)",
+      "sha256": "afce3276132565f143dec25c9aac67d3140e0240043088eca55d3261de5c6420",
+      "size": 1740389,
       "version": 5
     },
     {
@@ -1807,6 +1987,8 @@
       "id": "he_IL_v1",
       "localName": "עברית",
       "name": "Hebrew",
+      "sha256": "fc606f0d32447145ced8bc12b78dbfcb4420d5b5e5da6359b141919087dfd740",
+      "size": 19152,
       "version": 1
     },
     {
@@ -1817,6 +1999,8 @@
       "id": "ar_SA_v2",
       "localName": "العربية",
       "name": "Arabic",
+      "sha256": "d693de7c9e6d8419dc9926027345d1ca366441555af61904ad0d88aaf5bffa50",
+      "size": 80814,
       "version": 2
     },
     {
@@ -1827,6 +2011,8 @@
       "id": "ar_SA_v2",
       "localName": "العربية",
       "name": "Arabic",
+      "sha256": "d693de7c9e6d8419dc9926027345d1ca366441555af61904ad0d88aaf5bffa50",
+      "size": 80814,
       "version": 2
     },
     {
@@ -1837,6 +2023,8 @@
       "id": "ar_SA_v2",
       "localName": "العربية",
       "name": "Arabic",
+      "sha256": "d693de7c9e6d8419dc9926027345d1ca366441555af61904ad0d88aaf5bffa50",
+      "size": 80814,
       "version": 2
     },
     {
@@ -1847,6 +2035,8 @@
       "id": "ar_SA_v2",
       "localName": "العربية",
       "name": "Arabic",
+      "sha256": "d693de7c9e6d8419dc9926027345d1ca366441555af61904ad0d88aaf5bffa50",
+      "size": 80814,
       "version": 2
     },
     {
@@ -1857,6 +2047,8 @@
       "id": "ar_SA_v2",
       "localName": "العربية",
       "name": "Arabic",
+      "sha256": "d693de7c9e6d8419dc9926027345d1ca366441555af61904ad0d88aaf5bffa50",
+      "size": 80814,
       "version": 2
     },
     {
@@ -1867,6 +2059,8 @@
       "id": "ar_SA_v2",
       "localName": "العربية",
       "name": "Arabic",
+      "sha256": "d693de7c9e6d8419dc9926027345d1ca366441555af61904ad0d88aaf5bffa50",
+      "size": 80814,
       "version": 2
     },
     {
@@ -1877,6 +2071,8 @@
       "id": "ar_SA_v2",
       "localName": "العربية",
       "name": "Arabic",
+      "sha256": "d693de7c9e6d8419dc9926027345d1ca366441555af61904ad0d88aaf5bffa50",
+      "size": 80814,
       "version": 2
     }
   ]

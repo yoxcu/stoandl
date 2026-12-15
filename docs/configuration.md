@@ -793,10 +793,10 @@ in `stoandl.conf`:
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `firmware.github` | `false` | **Core devices** (Pebble 2 Duo / Pebble Time 2): allow `check`/`update` to query GitHub releases and download firmware. |
+| `firmware.github` | `false` | **Core devices** (Pebble 2 Duo / Pebble Time 2): allow `check`/`update` to query GitHub releases and download firmware. Contacts `api.github.com`, `github.com` and its download hosts (`*.githubusercontent.com`, where release downloads redirect). |
 | `firmware.github_repo` | `coredevices/PebbleOS` | `owner/repo` whose releases publish `normal_<board>_<version>.pbz` bundles. |
 | `firmware.github_prereleases` | `false` | Consider pre-releases too (otherwise only stable releases). |
-| `firmware.cohorts` | `false` | **Classic / Rebble watches** (Pebble Time / Time Steel / Time Round / Pebble 2): allow `check`/`update` to query Rebble's cohorts service. |
+| `firmware.cohorts` | `false` | **Classic / Rebble watches** (Pebble Time / Time Steel / Time Round / Pebble 2): allow `check`/`update` to query Rebble's cohorts service. Contacts `cohorts.rebble.io` (or `firmware.cohorts_url`) and the download host it names (`binaries.rebble.io`). |
 | `firmware.cohorts_url` | `https://cohorts.rebble.io` | Base URL of the cohorts service — override only for a self-hosted/mirror instance. |
 | `firmware.notify` | `true` | When a source is on, notify you when newer firmware appears — on both the watch and your desktop (see below). |
 | `firmware.auto_update` | `false` | When a source is on, install a newer release by itself instead of asking (see [Automatic install](#automatic-install)). No egress of its own. |
@@ -933,7 +933,36 @@ default because it makes a network call:
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `language.download` | `false` | Allow `language install` to download a `.pbl` from the catalog source and install it. It also merges the published PebbleOS translations into `language list` (their manifest on github.com, `coredevices/pebbleos-translations`, cached 12 h; a failed fetch is retried after a minute, then less often). Off, `language list` and `language sideload` never touch the network. |
+| `language.download` | `false` | Allow `language install` to download a `.pbl` from the catalog source and install it. It also merges the published PebbleOS translations into `language list` (their manifest on github.com, `coredevices/pebbleos-translations`, cached 12 h; a failed fetch is retried after a minute, then less often). Contacts `binaries.rebble.io`, `github.com` and its download hosts (`*.githubusercontent.com`, where the translations and the community packs redirect). Off, `language list` and `language sideload` never touch the network. |
+| `language.auto_update` | `false` | With `language.download` on, keep the watch's packs on the newest published PebbleOS translations (see [Automatic updates](#automatic-language-pack-updates)). No egress of its own. |
+
+stoandl checks a downloaded pack before the watch gets it: a published pack against its manifest's SHA-256
+and size, a bundled one against the checksum the manifest's `legacyLanguages` named for it when the catalog
+was last compared (release `packs-49463004340-1`, 2026-12-15; `_origin` in `language-packs.json`). A pack that
+doesn't match is never installed (`failed:`). A community pack served from a raw `builds/` URL can change
+under its checksum; that pack then fails until the next catalog refresh. A sideloaded `.pbl` is never checked.
+
+**English font packs.** `en_TW`, `en_SA`, `en_IL` (and the older `en_CN`, `en_MY`: any `en_` locale but
+`en_US`) are built-in English plus another script's characters, so a notification in Chinese, Arabic or
+Hebrew renders. `language list` tags them `[fonts]`. On firmware that keeps several packs (4.42 and later) an
+install adds one beside the watch's language without switching to it (`done: … added (characters only; the
+watch's language is unchanged)`), and stoandl remembers its slot (`~/.cache/stoandl/language-font-slots.json`,
+since the watch lists a fonts-only slot without its locale), so `language list`, `language installed` and
+`language remove en_TW` find it. On one-pack firmware it replaces the pack and becomes the watch's language:
+English with those characters.
+
+### Automatic language-pack updates
+
+With `language.auto_update` (and `language.download`) on, stoandl checks a watch 3 minutes after it connects
+(so a firmware update starts first) and then once a day while it stays connected, never during a firmware
+or language install. Each pack on the watch whose locale the catalog has a different published version of is
+replaced by it: a published pack replaces any pack of its language, a Rebble, community or sideloaded one too,
+whatever its version number (the two number theirs separately). On a classic watch, whose catalog prefers the
+bundled packs, nothing is replaced. On firmware with one pack the update replaces it. On 4.42 and later it goes
+into a free slot (the watch's language when the old pack was) and the old pack is removed once the watch is
+idle; with all four slots in use the old pack is removed first, so a failed install leaves the watch on English
+(a WARN in the log). Each (watch, language, version) is tried once (`~/.cache/stoandl/language-autoupdate.json`),
+and a success shows a desktop notification, e.g. *German language pack updated to v22 on Pebble Time 2*.
 
 To revert to English, install the watch's English pack (`stoandl language install en_US`, or sideload it).
 
@@ -944,13 +973,15 @@ an install replaces.
 
 ```sh
 stoandl language installed                 # the packs on the watch: built-in English first, * = active
+stoandl language add fr_FR                 # download and add a pack without switching to it
 stoandl language use de_DE                 # switch to a pack on the watch (slot, locale or name)
 stoandl language use english               # the built-in English; the packs stay
 stoandl language remove 2                  # free a slot (removing the active pack switches to English)
 ```
 
-On such a watch an install adds the pack to a free slot and switches to it; it is refused when all four slots
-are in use, and a catalog install when that locale is already on the watch (remove it first). On one-pack firmware `installed`,
+On such a watch an install adds the pack to a free slot and switches to it (`add` and a font pack don't
+switch); it is refused when all four slots are in use, and a catalog install when that locale is already on
+the watch (remove it first). On one-pack firmware `installed`,
 `use` and `remove` answer that the watch holds one pack. There the `language` watch pref (English/Custom,
 `stoandl settings set language English`, PebbleOS 4.28 and later) switches between English and the pack;
 upstream dropped it, the fork keeps it for one-pack firmware only. On 4.42 and later it isn't listed or sent

@@ -363,9 +363,17 @@ firmware.auto_update_window =
 
 # ── Language packs ───────────────────────────────────────────────────────────────────────────────
 # `stoandl language list|sideload <file.pbl>` always work offline. This key only enables
-# `stoandl language install <locale|name|id>`, which DOWNLOADS a pack from Rebble's CDN / GitHub, and
-# lists the published PebbleOS translations (their manifest on github.com) — opt-in egress, so off by default.
+# `stoandl language install <locale|name|id>` (and `language add`), which DOWNLOADS a pack from Rebble's CDN /
+# GitHub, and lists the published PebbleOS translations (their manifest on github.com) — opt-in egress, so off
+# by default.
 language.download = false
+
+# Keep the watch's language packs on the newest published PebbleOS translations (needs language.download, no
+# egress of its own): checked 3 minutes after the watch connects, then once a day, never during a firmware or
+# language install. A published pack replaces any pack of its language, a community or sideloaded one too. On
+# PebbleOS 4.42+ it goes into a free slot and the old one is removed after (with all four slots in use, first).
+# Each version once per watch; stoandl says so on the desktop. Off by default.
+language.auto_update = false
 
 # ── Watch appearance ─────────────────────────────────────────────────────────────────────────────
 # Follow this device's light/dark style (the desktop portal's color-scheme, as GNOME, Phosh and Plasma set

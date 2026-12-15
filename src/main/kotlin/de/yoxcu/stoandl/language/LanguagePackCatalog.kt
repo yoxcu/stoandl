@@ -117,10 +117,15 @@ data class LanguagePack(
     val name: String = "",
     val version: Int = 0,
     val id: String = "",
-    /** A published pack's checksum and size, checked before it is installed; null for a bundled one. */
+    /** The pack's checksum and size, checked before it is installed: a published pack's from its manifest, a
+     *  bundled one's added to the frozen catalog from the manifest's `legacyLanguages`; null for a bundled row
+     *  the manifest doesn't carry (libpebble3 then downloads it unchecked). */
     val sha256: String? = null,
     val size: Long = 0,
 ) {
+    /** A PebbleOS translation from the published manifest ([PublishedLanguagePacks]), not a bundled row. */
+    val published: Boolean get() = id.startsWith(PUBLISHED_ID_PREFIX)
+
     /** What the watch shows / what we report, e.g. `Deutsch (German) v34`. */
     fun displayName(): String = "$localName ($name) v$version"
 }

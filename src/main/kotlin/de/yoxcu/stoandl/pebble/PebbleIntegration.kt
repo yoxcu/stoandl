@@ -77,6 +77,7 @@ import io.rebble.libpebblecommon.database.entity.BoolWatchPref
 import io.rebble.libpebblecommon.database.entity.EnumWatchPref
 import de.yoxcu.stoandl.firmware.FirmwareControl
 import de.yoxcu.stoandl.firmware.firmwareCheckLoop
+import de.yoxcu.stoandl.language.LanguageAutoUpdate
 import de.yoxcu.stoandl.language.LanguageControl
 import de.yoxcu.stoandl.notification.NotificationAppsControl
 import de.yoxcu.stoandl.icons.AppIconExtractor
@@ -859,6 +860,7 @@ class PebbleIntegration(
         // A downgrade the watch can't boot directly goes through recovery (PRF); libpebble3 finishes it there
         // on its own (PendingFirmwareInstalls), so there is nothing to resume here.
         startFirmwareNotifier()
+        startLanguageAutoUpdate()
         startDeveloperAutostart()
         // Persist custom-watchapp datalog frames (PebbleKit DataLogging) to NDJSON. libpebble3 emits
         // them on Datalogging.thirdPartyEvents; without a subscriber they're simply dropped (as before).
@@ -2180,6 +2182,18 @@ class PebbleIntegration(
                 }
             }
         }
+    }
+
+    /** `language.auto_update` ([LanguageAutoUpdate]): always armed, gated live on it and `language.download` at
+     *  each check, so turning it on needs no restart (it applies at a watch's next check or connect). */
+    private fun startLanguageAutoUpdate() {
+        log.info {
+            if (config.languageAutoUpdate && config.languageDownload) "Language packs update automatically (3 min after a connect, then daily)"
+            else "Language pack auto-update off (needs language.auto_update and language.download)"
+        }
+        LanguageAutoUpdate(libPebble.watches, languageControl, { config }, ::wakeups, notifyDesktop = { summary, body ->
+            sendDesktopNotification(summary, body, STOANDL_DESKTOP_ONLY_APP)
+        }).start(scope)
     }
 
     /** Auto-start the developer connection (LAN server, port 9000) on a fresh watch connect when
@@ -3636,6 +3650,11 @@ private class StoandlControlImpl(
     override fun InstallLanguage(query: String): String {
         log.info { "InstallLanguage: '$query'" }
         return languageControl.install(query)
+    }
+
+    override fun AddLanguage(query: String): String {
+        log.info { "AddLanguage: '$query'" }
+        return languageControl.add(query)
     }
 
     override fun LanguageStatus(): String = languageControl.status()

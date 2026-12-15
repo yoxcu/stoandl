@@ -918,11 +918,12 @@ val GUI_CONFIG_FIELDS: List<ConfigField> = listOf(
         "Pebble 2 Duo and Time 2 updates, from GitHub",
         help = "Looks for newer PebbleOS releases on GitHub and installs them. Installing a .pbz you already have " +
             "works without it (Diagnostics & developer → Flash firmware).",
-        egress = "api.github.com, github.com") { it.firmwareGithub },
+        egress = "api.github.com, github.com and its download hosts (*.githubusercontent.com)") { it.firmwareGithub },
     toggle("firmware.cohorts", S_UPDATES, "Check for classic firmware",
         "Older Pebble updates, from Rebble",
         help = "The same for classic watches (Pebble, Time, Time Steel, Time Round, Pebble 2).",
-        egress = "cohorts.rebble.io, or the update server set under Advanced") { it.firmwareCohorts },
+        egress = "cohorts.rebble.io (or the server set under Advanced) and the download host it names " +
+            "(binaries.rebble.io)") { it.firmwareCohorts },
     toggle("firmware.notify", S_UPDATES, "Tell me about updates",
         "Show a message here and on the watch when one exists",
         help = "Checks when a watch connects, at most once a day, with an Update button. Off: updates are only " +
@@ -953,7 +954,15 @@ val GUI_CONFIG_FIELDS: List<ConfigField> = listOf(
         help = "Downloads a pack and installs it on the watch. The list then also offers the newest PebbleOS " +
             "translations, read from github.com at most twice a day (a failed read sooner, from a minute on). " +
             "Installing a .pbl you already have always works.",
-        egress = "binaries.rebble.io; github.com (pebbleos-translations, community packs)") { it.languageDownload },
+        egress = "binaries.rebble.io; github.com and its download hosts (*.githubusercontent.com: " +
+            "pebbleos-translations, community packs)") { it.languageDownload },
+    toggle("language.auto_update", S_UPDATES, "Update language packs automatically",
+        "Install newer PebbleOS translations of the watch's languages",
+        help = "Checks 3 minutes after the watch connects, then once a day, never during a firmware or language " +
+            "install. A published pack replaces any pack of its language, a community or sideloaded one too. On " +
+            "PebbleOS 4.42 and later it goes into a free slot and the old one is removed after, so the watch keeps " +
+            "its language; with all four slots in use the old one goes first. Each version once per watch.",
+        requires = "language.download=true") { it.languageAutoUpdate },
     toggle("appearance.follow_desktop", S_APPEARANCE, "Follow desktop appearance",
         "Switch the watch to Dark Mode with this device's dark style",
         help = "Needs PebbleOS 4.48. A dark style turns the watch's Dark Mode on, a light one off, and this " +

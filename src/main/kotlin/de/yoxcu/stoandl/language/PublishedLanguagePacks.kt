@@ -34,7 +34,8 @@ internal const val LANGUAGE_MANIFEST_URL =
  *
  * An entry is checked as upstream checks it (locale, names, version, size, SHA-256, a URL under this release
  * of the repository); a malformed one is left out, not the whole manifest. The manifest's `legacyLanguages`
- * (the Rebble archive) are not read: the frozen copy already holds them.
+ * (the Rebble archive) are not read: the frozen copy already holds them, with the checksums of the release its
+ * `_origin` names.
  */
 internal class PublishedLanguagePacks(
     private val url: String = LANGUAGE_MANIFEST_URL,
@@ -132,15 +133,19 @@ internal class PublishedLanguagePacks(
         }
 
         /**
-         * [pack] (a published one: it names its size and SHA-256) as a checked `<locale>.pbl` in [dir]: the one
-         * kept there when it is still this pack, else downloaded over it. One file per locale, as upstream keeps
-         * one download: libpebble3 never deletes a sideload path, and an attempt that was superseded meanwhile
-         * can't overwrite the file another locale's install reads. Throws [IOException] when the download fails
-         * or the file isn't the one the manifest names.
+         * [pack] (one that names its size and SHA-256: a published pack, or a bundled one the manifest's
+         * `legacyLanguages` gave a checksum) as a checked file in [dir]: the one kept there when it is still this
+         * pack, else downloaded over it. A published pack is `<locale>.pbl`, a bundled one
+         * `<locale>-<hardware|any>.pbl`, so the two of a locale never share a file. One file per pack, as
+         * upstream keeps one download: libpebble3 never deletes a sideload path, and an attempt that was
+         * superseded meanwhile can't overwrite the file another pack's install reads. Throws [IOException] when
+         * the download fails or the file isn't the one the catalog names (it is then never installed). A
+         * community pack's raw `builds/` URL can change under its checksum: that pack then fails until the next
+         * re-freeze of the catalog.
          */
         fun downloadVerified(pack: LanguagePack, dir: File = CacheDirs.dir("language-packs")): File {
             val sha = pack.sha256 ?: throw IOException("${pack.displayName()} names no checksum")
-            val file = File(dir, "${pack.isoLocal}.pbl")
+            val file = File(dir, cacheName(pack))
             val kept = runCatching { file.takeIf { it.length() == pack.size }?.readBytes() }.getOrNull()
             if (kept != null && sha256Hex(kept) == sha) return file
             val bytes = FirmwareHttp.getBytes(pack.file, pack.size)
@@ -153,6 +158,10 @@ internal class PublishedLanguagePacks(
             Files.move(part.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             return file
         }
+
+        /** [downloadVerified]'s file name for [pack]. */
+        internal fun cacheName(pack: LanguagePack): String =
+            if (pack.published) "${pack.isoLocal}.pbl" else "${pack.isoLocal}-${pack.hardware ?: "any"}.pbl"
 
         fun sha256Hex(bytes: ByteArray): String =
             MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
@@ -175,6 +184,12 @@ internal class PublishedLanguagePacks(
 
 /** The catalog id of a published pack: `pebbleos:<locale>`. */
 internal const val PUBLISHED_ID_PREFIX = "pebbleos:"
+
+/** An English font pack (`en_TW`, `en_SA`, `en_IL`, …: built-in English plus another script's characters), as
+ *  upstream's `isEnglishFontPack` tells them: any `en_` locale but `en_US`. Firmware that keeps several packs
+ *  adds one beside the watch's language instead of switching to it. */
+internal fun isEnglishFontPack(locale: String): Boolean =
+    canonicalLocale(locale).let { it.startsWith("en_") && it != "en_us" }
 
 /** A locale as upstream compares them: `-`/`_` and case ignored, plus the renames between the Rebble packs
  *  and the published ones (`bg` is `bg_BG`, `zh_TW` is `zh_Hant`, …). */

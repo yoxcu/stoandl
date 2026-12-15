@@ -1107,6 +1107,36 @@ is still that pack), and installs it only when its size and SHA-256 match the ma
 Off-device: `LanguagePackCatalogTest`, `PublishedLanguagePacksTest`. _Implemented — to be tested
 ([TESTING.md 5.77y–z](../TESTING.md))._
 
+### Font packs, checked catalog packs, automatic language updates
+
+_Implemented — to be tested ([TESTING.md §5.103](../TESTING.md)):_ from review 7 (PebbleOS 4.42–4.48 and
+libpebble3 `6a274a85`).
+
+- **English font packs** (`en_TW`, `en_SA`, `en_IL`, any `en_` locale but `en_US`, upstream's
+  `isEnglishFontPack`) add another script's characters to built-in English. On PebbleOS 4.42+ `language
+  install` now adds one beside the watch's language instead of switching to it, and ends `done: … added
+  (characters only; …)` instead of a false `failed:`. The watch lists a fonts-only slot without its locale, so
+  stoandl records the slot it filled (`~/.cache/stoandl/language-font-slots.json`): `language list` shows it
+  (`[fonts]`, the slot column), `installed` names it, a second install is refused and `language remove en_TW`
+  finds it. On one-pack firmware it replaces the pack and becomes the watch's language, as before, and
+  `done:` says so. `language list` and `ListLanguages` gain a `kind` column (`translation|fonts`).
+- **`language add <locale>`** (D-Bus `AddLanguage`) adds a translation without switching to it (4.42+;
+  `unavailable:` on one-pack firmware). The undocumented `add` alias of `language sideload` is gone.
+- **Checked catalog packs**: the frozen catalog's 98 packs carry the SHA-256 and size the manifest's
+  `legacyLanguages` publish (release `packs-49463004340-1`), so stoandl downloads and checks them as it does
+  the published ones (`~/.cache/stoandl/language-packs/<locale>-<board|any>.pbl`, never the published pack's
+  file) and installs nothing that doesn't match.
+- **`language.auto_update`** (off; needs `language.download`): 3 minutes after a watch connects, then daily,
+  each pack whose locale has a different published version is replaced by it, once per watch and version; on
+  4.42+ into a free slot first, the old one removed after and the active language kept. A desktop notification
+  says so. See [configuration.md](configuration.md#automatic-language-pack-updates).
+- The egress texts of `language.download`, `firmware.github` and `firmware.cohorts` name the download hosts
+  the requests redirect to (`*.githubusercontent.com`, `binaries.rebble.io`).
+
+Off-device: `LanguageControlStatusTest` (the font pack and its slot, `add`, an update's slots),
+`LanguageAutoUpdateTest` (the rule, the plan, once per version, the gates), `LanguagePackCatalogTest`,
+`PublishedLanguagePacksTest`.
+
 ### Notification history groups, the notification on screen
 
 The watch's notification history (PebbleOS 4.39+) groups notifications by their Sender attribute, else by

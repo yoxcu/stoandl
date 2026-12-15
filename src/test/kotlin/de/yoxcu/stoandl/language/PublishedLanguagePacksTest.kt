@@ -173,6 +173,30 @@ class PublishedLanguagePacksTest {
         assertTrue(dir.list()!!.none { it.endsWith(".part") }, "nothing half-written is left")
     }
 
+    /** A bundled pack with a checksum (the manifest's legacyLanguages) is checked the same way, kept under a
+     *  name of its own: a published and a bundled pack of one locale never overwrite each other's file. */
+    @Test
+    fun aBundledPackIsCheckedUnderItsOwnName() {
+        val published = PublishedLanguagePacks.parseManifest(manifest)!!.first().copy(file = "$base/pack.pbl")
+        val bundled = LanguagePack(
+            isoLocal = published.isoLocal, file = "$base/pack.pbl", hardware = "silk", localName = "Deutsch",
+            name = "German", version = 34, id = "57be419c5fe5b7001ab59167", sha256 = LanguagePackCatalogTest.SHA, size = 3,
+        )
+        val community = bundled.copy(hardware = null, id = "community-de")
+        val b = PublishedLanguagePacks.downloadVerified(bundled, dir)
+        val p = PublishedLanguagePacks.downloadVerified(published, dir)
+        val c = PublishedLanguagePacks.downloadVerified(community, dir)
+        assertEquals(File(dir, "de_DE-silk.pbl"), b)
+        assertEquals(File(dir, "de_DE.pbl"), p)
+        assertEquals(File(dir, "de_DE-any.pbl"), c)
+        assertEquals(3, packDownloads.get())
+        assertEquals(b, PublishedLanguagePacks.downloadVerified(bundled, dir))
+        assertEquals(3, packDownloads.get(), "each kept file still is its pack")
+        // A checksum that doesn't match (a raw URL that changed under the frozen catalog) is refused, nothing kept.
+        assertFailsWith<IOException> { PublishedLanguagePacks.downloadVerified(bundled.copy(hardware = "snowy_dvt", sha256 = "1".repeat(64)), dir) }
+        assertTrue(!File(dir, "de_DE-snowy_dvt.pbl").exists() && dir.list()!!.none { it.endsWith(".part") })
+    }
+
     private fun send(ex: HttpExchange, status: Int, body: ByteArray, vararg headers: Pair<String, String>) {
         headers.forEach { (k, v) -> ex.responseHeaders.add(k, v) }
         ex.sendResponseHeaders(status, if (body.isEmpty()) -1 else body.size.toLong())

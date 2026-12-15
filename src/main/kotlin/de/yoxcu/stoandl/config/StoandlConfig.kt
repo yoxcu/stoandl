@@ -307,6 +307,10 @@ data class StoandlConfig(
      *  (Local `stoandl language sideload <file.pbl>` and `stoandl language list` never touch the
      *  network and are always available.) */
     val languageDownload: Boolean,
+    /** Keep the watch's language packs on the newest published PebbleOS translations ([de.yoxcu.stoandl.language.LanguageAutoUpdate]):
+     *  checked 3 minutes after a connect and then daily, each update once per watch. Uses [languageDownload]'s
+     *  sources, so it adds no egress of its own and does nothing without it. Off by default. */
+    val languageAutoUpdate: Boolean,
     /** Auto-start the developer connection (the LAN WebSocket server on port 9000 that lets the Pebble
      *  SDK / CloudPebble install and live-debug apps through stoandl over BLE) on every watch connect.
      *  The server binds all interfaces with no auth, so it's off by default; `stoandl developer
@@ -601,6 +605,7 @@ data class StoandlConfig(
                 firmwareAutoUpdate = parseBool(map["firmware.auto_update"]),
                 firmwareAutoUpdateWindow = map["firmware.auto_update_window"]?.trim().orEmpty(),
                 languageDownload = parseBool(map["language.download"]),
+                languageAutoUpdate = parseBool(map["language.auto_update"]),
                 developerAutostart = parseBool(map["developer.autostart"]),
                 healthSync = map["health.sync"]?.let { parseBool(it) } ?: true,
                 healthExport = map["health.export"]?.let { parseBool(it) } ?: true,
@@ -650,6 +655,7 @@ data class StoandlConfig(
                     (if (cfg.firmwareGithub || cfg.firmwareCohorts) ", firmwareNotify=${cfg.firmwareNotify}, firmwareAutoUpdate=${cfg.firmwareAutoUpdate}" +
                         (if (cfg.firmwareAutoUpdate && cfg.firmwareAutoUpdateWindow.isNotEmpty()) " (${cfg.firmwareAutoUpdateWindow})" else "") else "") +
                     ", languageDownload=${cfg.languageDownload}" +
+                    (if (cfg.languageDownload) ", languageAutoUpdate=${cfg.languageAutoUpdate}" else "") +
                     ", healthSync=${cfg.healthSync}, healthExport=${cfg.healthExport}" +
                     (if (cfg.healthExport) " (samples=${cfg.healthExportSamples}, days=${cfg.healthExportDays})" else "") +
                     ", battery=history:${cfg.batteryHistory}/heartbeat:${cfg.batteryHeartbeat}" +

@@ -6,6 +6,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -14,7 +15,9 @@ import kotlin.test.assertTrue
  * with an empty catalog (the daemon must still start): a bad edit or merge of it would only log at runtime and
  * quietly empty `language list` and every install. This keeps the build failing on it instead, as the old
  * generator task did. With `language.download` on, the published manifest is merged over it: by locale, not
- * version (the two sources number versions separately), the published pack first on a Core watch.
+ * version (the two sources number versions separately), the published pack first on a Core watch. Every pack
+ * that survives the dedupe carries the checksum the manifest's `legacyLanguages` named for it, so a download
+ * of one is checked as a published pack's is.
  */
 class LanguagePackCatalogTest {
     private val raw = LanguagePackCatalog::class.java.getResource("/language-packs.json")!!.readText()
@@ -32,7 +35,17 @@ class LanguagePackCatalogTest {
         packs.forEach {
             assertTrue(it.isoLocal.isNotBlank() && it.name.isNotBlank() && it.version > 0, "incomplete pack $it")
             assertTrue(it.file.startsWith("https://"), "pack ${it.id} has no download URL: ${it.file}")
+            assertTrue(it.sha256?.matches(Regex("[0-9a-f]{64}")) == true && it.size > 0, "pack ${it.id} has no checksum: $it")
+            assertFalse(it.published, "a bundled pack isn't a published one: ${it.id}")
         }
+    }
+
+    @Test
+    fun `an English font pack is any en_ locale but en_US`() {
+        assertTrue(isEnglishFontPack("en_TW") && isEnglishFontPack("en-SA") && isEnglishFontPack("en_IL") && isEnglishFontPack("en_CN"))
+        assertFalse(isEnglishFontPack("en_US") || isEnglishFontPack("en-us") || isEnglishFontPack("de_DE") || isEnglishFontPack("zh_TW"))
+        // The frozen catalog's Rebble en_TW rows are font packs too.
+        assertTrue(LanguagePackCatalog.load().all().filter { it.isoLocal == "en_TW" }.all { isEnglishFontPack(it.isoLocal) })
     }
 
     @Test
@@ -49,6 +62,7 @@ class LanguagePackCatalogTest {
         assertEquals(listOf("de_DE", "uk_UA", "ca_ES"), packs.map { it.isoLocal })
         val de = packs.first()
         assertEquals("pebbleos:de_DE", de.id)
+        assertTrue(de.published)
         assertEquals(2, de.version)
         assertEquals(SHA, de.sha256)
         assertEquals(3L, de.size)
@@ -75,7 +89,8 @@ class LanguagePackCatalogTest {
         // Catalan: the bundled `ca` and the published `ca_ES` are one locale.
         assertEquals(listOf("ca_ES"), packs.filter { canonicalLocale(it.isoLocal) == "ca_es" }.map { it.isoLocal })
         val fr = packs.single { it.isoLocal == "fr_FR" }
-        assertNull(fr.sha256, "a locale the manifest doesn't carry stays bundled")
+        assertFalse(fr.published, "a locale the manifest doesn't carry stays bundled")
+        assertTrue(fr.id.isNotEmpty() && !fr.id.startsWith(PUBLISHED_ID_PREFIX), fr.id)
         // Off (nothing published): the bundled catalog alone, as before.
         assertEquals(
             bundled.forWatch(WatchHardwarePlatform.CORE_ASTERIX, "de_DE"),
@@ -89,7 +104,7 @@ class LanguagePackCatalogTest {
             .forWatch(WatchHardwarePlatform.PEBBLE_SNOWY_DVT, "de_DE")
         val de = packs.single { it.isoLocal == "de_DE" }
         assertEquals("snowy_dvt", de.hardware)
-        assertNull(de.sha256)
+        assertFalse(de.published)
         assertTrue(packs.any { it.id == "pebbleos:uk_UA" })
     }
 

@@ -30,7 +30,7 @@ document is the contract between the daemon and any out-of-process front-end.
 | **Bus name** | `de.yoxcu.stoandl` |
 | **Object path** | `/de/yoxcu/stoandl` |
 | **Interface** | `de.yoxcu.stoandl.Control` |
-| **Methods** | 125 |
+| **Methods** | 128 |
 | **Signals** | **12** — `WatchesChanged`, `FirmwareProgress`, `LockerChanged`, `LanguageProgress`, `ExtensionsChanged`, `ExtensionStateChanged`, `PluginsChanged`, `PermissionRequestsChanged`, `CalendarsChanged`, `WatchPrefsChanged`, `ConfigChanged`, `TaskChanged` (reactive layer on top of the poll methods) |
 | **Properties** | **0** |
 | **Activation** | **not** D-Bus-activated — a systemd **user** service ([`packaging/stoandl.service`](../packaging/stoandl.service); also OpenRC via `packaging/stoandl.openrc`). There is no `dbus-1/services/*.service` activation file — a caller that finds the name unowned must start/`enable` the service itself. |
@@ -449,15 +449,16 @@ tracked timestamp; per-source health for calendars is in `ListCalendarSources`.
 | Method | In → Out | Purpose | CLI |
 |---|---|---|---|
 | `ListLanguages` | `() → as` | Catalog packs for the watch's board, one record each (see below). With `language.download` on, the published PebbleOS translations are merged in (fetched from github.com at most every 12 h, a failed fetch again after a minute and then less often, so this call can take up to 10 s). | `language list` (also bare `language`; soft — falls back to the offline bundled catalog) |
-| `InstallLanguage` | `(s) → s` | Auto-pick (locale/name/id; blank = system locale), download and install. `ok:<displayName>` once started; `notfound:`/`disabled:`/`notready:`/`busy:` (an install runs: libpebble3 would drop a second one)/`error:` (also, on firmware with several packs: every slot in use, or the locale already on the watch). Poll `LanguageStatus`. | `language install <locale\|name\|id>` |
-| `SideloadLanguage` | `(s) → s` | Install a local `.pbl` (absolute daemon-side path), async. Same refusals as `InstallLanguage` (no locale check: a `.pbl`'s locale isn't known before it's installed). Poll `LanguageStatus`. | `language sideload <file.pbl>` (alias `add`) |
-| `LanguageStatus` | `() → s` | Install state: `idle:` / `downloading:<name>` / `installing:<percent>` / `done:<name>` (the watch's language is that pack) / `failed:<reason>` (also when the watch is on another language after the install: a failure, or an added pack the watch didn't switch to) / `notready:`. | `language status` (also polled during install/sideload) |
+| `InstallLanguage` | `(s) → s` | Auto-pick (locale/name/id; blank = system locale), download and install. `ok:<displayName>` once started; `notfound:`/`disabled:`/`notready:`/`busy:` (an install runs: libpebble3 would drop a second one)/`error:` (also, on firmware with several packs: every slot in use, or the locale already on the watch, a font pack stoandl added included). On firmware with several packs an English font pack (`kind` `fonts`) is added beside the watch's language, not switched to; on one-pack firmware it replaces the pack and becomes the watch's language, and `done:` says so. Poll `LanguageStatus`. | `language install <locale\|name\|id>` |
+| `AddLanguage` | `(s) → s` | `InstallLanguage` without switching: the pack goes into a free slot and the watch's language stays. The same returns, plus `unavailable:` on firmware that holds one pack (an install replaces it). Poll `LanguageStatus`. | `language add <locale\|name\|id>` |
+| `SideloadLanguage` | `(s) → s` | Install a local `.pbl` (absolute daemon-side path), async. Same refusals as `InstallLanguage` (no locale check: a `.pbl`'s locale isn't known before it's installed). Poll `LanguageStatus`. | `language sideload <file.pbl>` |
+| `LanguageStatus` | `() → s` | Install state: `idle:` / `downloading:<name>` (also stoandl's own download and checksum of a catalog pack before the transfer) / `installing:<percent>` / `done:<name>` (the watch's language is that pack) / `done:<name> added (…)` (a pack added beside the language: a font pack, `AddLanguage`, an automatic update of an inactive pack) / `failed:<reason>` (also when the watch is on another language after an install that should have switched to it, and a checksum mismatch, which installs nothing) / `notready:`. | `language status` (also polled during install/sideload) |
 | `LanguagePacks` | `() → s` | The packs on the watch, for firmware that keeps several (PebbleOS 4.42, `SupportsMultipleLanguagePacks`: an install adds a pack to a free slot of 4 and switches to it; older firmware keeps one, which an install replaces). `ok:` then one record per line (below; none active = built-in English); `unavailable:` (one-pack firmware) / `busy:` / `notready:` / `error:`. | `language installed` (alias `packs`) |
 | `UseLanguage` | `(s) → s` | Make a pack on the watch (slot, locale or name; a unique part of a name) the watch's language, or `english` for the built-in one (the packs stay; what the `language` watch pref's English/Custom does on one-pack firmware, where only that pref switches). `ok:` / `notfound:` / `ambiguous:` / `failed:` (the watch refused) / `unavailable:` / `busy:` / `notready:` / `error:` (a fonts-only slot). | `language use <slot\|locale\|name\|english>` |
 | `RemoveLanguage` | `(s) → s` | Remove a pack from the watch (slot, locale or name), freeing its slot; removing the active one switches the watch to English. Same returns as `UseLanguage`. | `language remove <slot\|locale\|name>` |
 
-`ListLanguages` record: `id \t isoLocal \t displayName \t installed(yes\|no) \t source(rebble\|github\|pebbleos) \t slot` (`pebbleos`: a published translation, id `pebbleos:<locale>`, checked against the manifest's SHA-256 before it is installed; its download shows as `downloading:` in `LanguageStatus`. `slot`: on firmware that keeps several packs, the `LanguagePacks` slot holding a translation in this row's locale, else empty; locales compare as upstream compares them, so a Rebble pack's `bg` is the published `bg_BG`, and a client matches rows to slots by this column, not by locale).
-`LanguagePacks` record: `slot \t locale \t name \t version \t active(yes\|no) \t kind(translation\|fonts\|unreadable)`.
+`ListLanguages` record: `id \t isoLocal \t displayName \t installed(yes\|no) \t source(rebble\|github\|pebbleos) \t slot \t kind(translation\|fonts)` (`pebbleos`: a published translation, id `pebbleos:<locale>`. Every row with a checksum is checked against its SHA-256 and size before it is installed: the published ones from their manifest, the bundled ones from the manifest's `legacyLanguages`, frozen into the catalog; a sideload never is. Its download shows as `downloading:` in `LanguageStatus`. `slot`: on firmware that keeps several packs, the `LanguagePacks` slot holding this row's locale (a translation, or a font pack stoandl added: the watch lists a fonts-only slot without a locale, so stoandl records the slot one of its installs filled), else empty; locales compare as upstream compares them, so a Rebble pack's `bg` is the published `bg_BG`, and a client matches rows to slots by this column, not by locale. `kind`: `fonts` for an English font pack, `en_TW`, `en_SA`, any `en_` locale but `en_US`: built-in English plus another script's characters, which several-pack firmware adds without switching).
+`LanguagePacks` record: `slot \t locale \t name \t version \t active(yes\|no) \t kind(translation\|fonts\|unreadable)` (a `fonts` slot stoandl filled carries the catalog pack's locale, name and version; any other is empty, as the watch lists it). `RemoveLanguage` finds a recorded font pack by its locale too.
 
 ### Diagnostics (`stoandl screenshot`/`logs`/`support`)
 
@@ -616,7 +617,7 @@ per-service masters (notifications, weather, calendar, music, health, dnd) are o
 | `ListWatchPrefs` | `id` · `type` · `current` · `default` · `allowed` · `flags`(⊆ debug,needsfw,fromweather,fromdesktop) · `name` · `description` · `section` · `help` · `requires` |
 | `ListCalendars` | `id` · `name` · `enabled`/`disabled` · `accountId`(owning source id, `discover`, or empty) · `icon` (pins' TimelineIcon name, empty = the calendar icon) |
 | `ListCalendarSources` | `id`(`caldav:`/`ical:`/`ics:`…) · `type`(caldav/ical/ics) · `url` · `username` · `label` · `lastError` · `lastSync`(epoch s or empty) — never the password |
-| `ListLanguages` | `id` · `isoLocal` · `displayName` · `installed`(yes/no) · `source`(rebble/github/pebbleos) · `slot`(empty: none) |
+| `ListLanguages` | `id` · `isoLocal` · `displayName` · `installed`(yes/no) · `source`(rebble/github/pebbleos) · `slot`(empty: none) · `kind`(translation/fonts) |
 | `LanguagePacks` (after `ok:`, one per line) | `slot` · `locale` · `name` · `version` · `active`(yes/no) · `kind`(translation/fonts/unreadable) |
 | `NotifList` | `name` · `muteLabel` · `color` · `icon` · `vibe` · `lastNotifiedEpochSeconds` · `appNamePlacement`(small/subtitle/header/off, empty = global) · `images`(off, empty = global) |
 | `NotifListFilters` | `pattern` · `action`(allow/block) |
@@ -638,7 +639,7 @@ polls). The CLI's poll loops document the cadence and terminal states:
 |---|---|---|---|---|---|
 | **Pair / Repair** | `Pair()` / `Repair(name)` | `PairStatus()` | 1.5 s | 145 s | `ok:` (paired), `error:`, `timeout:`; `pending:<msg>` continues (progress, or a `Discovery paused — …`/`BLE scan paused — …`/`Searching again — the phone slept …`/`Scan failed, retrying — …` reason); `confirm:<code>` → answer with `ConfirmPairing(b)` (≤60 s or it declines) |
 | **Firmware flash** | `UpdateFirmware()` / `SideloadFirmware(path)` | `FirmwareStatus()` | 0.8 s | 600 s | `reboot:` or post-activity `notready:` = success; `failed:` = failure; `prf:` continues (restart the activity tracking and the timeout: the flash resumes from recovery after a reconnect) |
-| **Language install** | `InstallLanguage(query)` / `SideloadLanguage(path)` | `LanguageStatus()` | 0.6 s | 180 s | `done:` = success; `failed:` = failure; post-activity `notready:` = disconnected |
+| **Language install** | `InstallLanguage(query)` / `AddLanguage(query)` / `SideloadLanguage(path)` | `LanguageStatus()` | 0.6 s | 180 s | `done:` = success; `failed:` = failure; post-activity `notready:` = disconnected |
 | **Watch tasks** | `SideloadApp(path)` / `TakeScreenshot(path)` / `GatherLogs(path)` / `GetCoreDump(path)` | `TaskStatus(kind)` (+ `TaskChanged`) | 0.3 s | 300 s | `ok:`, `none:`, `notready:`, `error:`; `running:<what>` continues (a CLI that gives up leaves the task running in the daemon) |
 
 For firmware/language, the start method returns `ok:` (kicked off) and the *snapshot* status is read
@@ -882,7 +883,8 @@ support bundle, reset recovery/factory.*
 **Satisfied by:** firmware `CheckFirmware`/`UpdateFirmware`/`SideloadFirmware`/`FirmwareStatus`;
 language `ListLanguages`/`InstallLanguage`/`SideloadLanguage`/`LanguageStatus`, and on firmware with several
 packs `LanguagePacks`/`UseLanguage`/`RemoveLanguage` (Watch details → Language lists the slots under *On the
-watch*, switches and removes; a catalog locale already in a slot switches instead of installing); `TakeScreenshot`;
+watch*, switches and removes; a catalog locale already in a slot switches instead of installing; its Install adds
+a font pack without switching, as the daemon decides; `AddLanguage` is CLI-only so far); `TakeScreenshot`;
 `GatherLogs`/`GetCoreDump`/`WatchInfoText`; `ResetIntoRecovery`/`FactoryReset`.
 
 **QoL wave, done in the GUI (G2, G9, G10):** sideload, screenshot, watch logs and core dump run as

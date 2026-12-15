@@ -463,23 +463,31 @@ interface StoandlControl : DBusInterface {
 
     /** List the catalog language packs available for the connected watch's board, system-locale
      *  first. Each entry is tab-separated: `id \t isoLocal \t displayName \t installed(yes|no) \t
-     *  source(rebble|github|pebbleos) \t slot`; `pebbleos` rows are the published PebbleOS translations, merged
-     *  in while `language.download` is on (the manifest is fetched at most every 12 h, a failed fetch again
-     *  after a minute and then less often, up to 10 s each); `slot` is the slot holding a translation in the
-     *  row's locale on firmware that keeps several packs, else empty. Empty list if no watch is connected or
-     *  the catalog is empty. */
+     *  source(rebble|github|pebbleos) \t slot \t kind(translation|fonts)`; `pebbleos` rows are the published
+     *  PebbleOS translations, merged in while `language.download` is on (the manifest is fetched at most every
+     *  12 h, a failed fetch again after a minute and then less often, up to 10 s each); `slot` is the slot
+     *  holding the row's locale (a translation, or a font pack stoandl added) on firmware that keeps several
+     *  packs, else empty; `fonts` is an English font pack (`en_TW`, `en_SA`, …: characters, no translation).
+     *  Empty list if no watch is connected or the catalog is empty. */
     fun ListLanguages(): List<String>
 
     /** Auto-pick a catalog pack for [query] (an ISO locale like `de_DE`/`de`, a language name, or a
      *  catalog id; blank = the daemon's system locale), download it and install it. Returns
      *  `ok:<displayName>` once kicked off (poll [LanguageStatus]), `notfound:`, `disabled:` (needs
-     *  `language.download = true`, opt-in egress), `notready:`, or `error:`. */
+     *  `language.download = true`, opt-in egress), `notready:`, `busy:`, or `error:`. On firmware that keeps
+     *  several packs a font pack is added without switching the watch's language; on one-pack firmware it
+     *  replaces the pack and becomes the language. */
     fun InstallLanguage(query: String): String
 
+    /** [InstallLanguage] without switching: add the pack to a free slot and leave the watch's language as it
+     *  is. The same returns, plus `unavailable:` on firmware that holds one pack. */
+    fun AddLanguage(query: String): String
+
     /** Current language-pack install state of the connected watch: `idle:`, `downloading:<name>`,
-     *  `installing:<percent>`, `done:<name>` (just finished, and the watch's language is that pack),
+     *  `installing:<percent>`, `done:<name>` (just finished, and the watch's language is that pack; a pack
+     *  added without switching, a font pack or [AddLanguage], is `done:<name> added (…)`),
      *  `failed:<reason>` (also when the watch isn't on the pack afterwards), or `notready:`.
-     *  Poll this after [SideloadLanguage]/[InstallLanguage]. */
+     *  Poll this after [SideloadLanguage]/[InstallLanguage]/[AddLanguage]. */
     fun LanguageStatus(): String
 
     /** The language packs on the connected watch, for firmware that keeps several (PebbleOS 4.42,
