@@ -16,8 +16,9 @@ and the watch microphone its microphone permission. While plugins are off every 
 capture on PebbleOS 4.43+ (`mic_capture_*`, SDK 111), which the watch itself grants per app from a
 permissions word stoandl sends with the app (AppDB, protocol capability bit 27): with plugins off it is
 always 0. Once Allowed, a capturing app works without a reinstall (only the word is re-sent), and `perms
-deny` takes it back. The same word carries health bits (enforced / granted), which no released firmware
-acts on yet.
+deny` takes it back. The same word carries health bits (enforced / granted), which the watch acts on from PebbleOS
+v4.48.0 (`f29e0fb56`): an app that declares Health gets no health data until it is allowed, and with plugins
+off no bits are sent ([TESTING.md §5.85j](../TESTING.md)).
 
 ## What provides plugins
 

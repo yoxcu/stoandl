@@ -1622,8 +1622,9 @@ minutes after it was posted, as upstream's request notifier does, and goes at on
 or put off; answering one of several no longer re-alerts, and an answer sets only what is still undecided. A list
 too long for the watch's 512-byte body ends in "and N more — answer in stoandl" with no Allow on the wrist. With
 plugins off, the watch microphone stays refused: audio streams, and on PebbleOS 4.43+ the local capture the watch
-grants per app from the AppDB permissions word (capability bit 27; the health bits in it aren't acted on by
-released firmware). No new settings. Off-device: `PluginsTest`, `PermissionPrompterTest`; GUI smoke
+grants per app from the AppDB permissions word (capability bit 27). The same word's health bits are enforced from PebbleOS v4.48.0 (`f29e0fb56`): an app
+that declares Health gets no health data until it is allowed, and with plugins off no bits are sent
+([TESTING.md §5.85j](../TESTING.md)). No new settings. Off-device: `PluginsTest`, `PermissionPrompterTest`; GUI smoke
 (`stoandl-smoke: perms`). _Implemented — to be tested ([TESTING.md §5.85](../TESTING.md))._
 
 ### App data usage and the plugin action log

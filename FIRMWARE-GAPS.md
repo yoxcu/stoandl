@@ -569,7 +569,8 @@ ones a user sees); the others still need stoandl work.
 **Done, to be tested (TESTING 5.77y; review 7's additions 5.103).** fw 4.38.0 removed every built-in non-English
 language; translations now live in `coredevices/pebbleos-translations`, one universal `.pbl` per locale plus a
 `manifest.json` (schemaVersion 1; per locale `version`, `url`, `sha256`, `size`, `translatedStrings`, …). The
-official app (upstream libpebble3's `pebble/` module) reads that manifest since `7cf80230`.
+official app (upstream libpebble3's `pebble/` module) reads that manifest since `62945596` (#278); `7cf80230`
+moved the remaining legacy list to the server.
 
 - **Fetch.** `PublishedLanguagePacks.kt` asks for
   `github.com/coredevices/pebbleos-translations/releases/latest/download/manifest.json` (not the rate-limited
