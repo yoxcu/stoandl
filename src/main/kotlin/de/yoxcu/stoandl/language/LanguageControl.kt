@@ -6,6 +6,7 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import io.rebble.libpebblecommon.connection.ConnectedPebbleDevice
 import io.rebble.libpebblecommon.connection.LibPebble
 import io.rebble.libpebblecommon.connection.UserFacingError
+import io.rebble.libpebblecommon.connection.endpointmanager.InstalledLanguagePack
 import io.rebble.libpebblecommon.connection.endpointmanager.LanguagePackInstallState
 import io.rebble.libpebblecommon.connection.endpointmanager.WatchLanguagePack
 import io.rebble.libpebblecommon.packets.MAX_LANGUAGE_PACKS
@@ -98,7 +99,8 @@ class LanguageControl internal constructor(
      * the install failed or the added pack wasn't switched to), so a failure whose report was lost (the
      * error stream drops events when a subscriber lags) still isn't taken for `done:`.
      * [isoLocal]: the catalog pack's locale (null for a sideload), which [list] shows as installed before
-     * the watch reconnects (libpebble3's `WatchInfo` is a connect-time snapshot). Cleared once its watch's
+     * the watch reconnects (libpebble3's `WatchInfo` is a connect-time snapshot), and [version] its version
+     * (null for a sideload), which [installedPack] reports with it. Cleared once its watch's
      * connection ends, as libpebble3's own state is.
      * [fetching]: a pack with a checksum this daemon downloads and checks before handing it to libpebble3
      * (whose state stays idle meanwhile); [startedAtMs] is then the handover.
@@ -111,6 +113,7 @@ class LanguageControl internal constructor(
         val name: String,
         val isoLocal: String?,
         val startedAtMs: Long,
+        val version: Int? = null,
         val ran: Boolean = false,
         val failure: String? = null,
         val activated: Boolean? = null,
@@ -137,8 +140,8 @@ class LanguageControl internal constructor(
      *  string when it can't start. One at a time: libpebble3 drops an install asked for while one runs. */
     @Synchronized
     private fun begin(
-        dev: ConnectedPebbleDevice, name: String, isoLocal: String?, fetching: Boolean = false, activate: Boolean = true,
-        fontSlot: LanguageFontSlots.Slot? = null, start: (Attempt) -> Unit,
+        dev: ConnectedPebbleDevice, name: String, isoLocal: String?, version: Int? = null, fetching: Boolean = false,
+        activate: Boolean = true, fontSlot: LanguageFontSlots.Slot? = null, start: (Attempt) -> Unit,
     ): String? {
         busy(dev)?.let { return it }
         val occupied = when (val c = addCheck(dev, isoLocal)) {
@@ -147,7 +150,7 @@ class LanguageControl internal constructor(
         }
         follow()
         val a = Attempt(
-            dev.identifier.asString, name, isoLocal, System.currentTimeMillis(), fetching = fetching, activate = activate,
+            dev.identifier.asString, name, isoLocal, System.currentTimeMillis(), version, fetching = fetching, activate = activate,
             fontSlot = fontSlot?.let { PendingFontSlot(occupied.orEmpty(), it) },
         )
         attempt.value = a
@@ -435,7 +438,7 @@ class LanguageControl internal constructor(
             // The target locale lets `list` reflect it once the (async) install completes, without
             // waiting for a reconnect; installedLocale() gates it on the outcome.
             begin(
-                dev, pack.displayName(), pack.isoLocal, fetching = pack.sha256 != null, activate = activate,
+                dev, pack.displayName(), pack.isoLocal, pack.version, fetching = pack.sha256 != null, activate = activate,
                 fontSlot = if (fonts) LanguageFontSlots.Slot(pack.isoLocal, pack.localName.ifBlank { pack.name }, pack.version) else null,
             ) { a ->
                 if (a.fetching) fetchThenInstall(dev, pack, a) else dev.installLanguagePack(pack.file, pack.displayName(), activate)
@@ -461,7 +464,10 @@ class LanguageControl internal constructor(
         val started = synchronized(this) {
             busy(dev)?.let { return it.substringAfter(':') }
             follow()
-            Attempt(dev.identifier.asString, pack.displayName(), pack.isoLocal, System.currentTimeMillis(), fetching = true, activate = activate)
+            Attempt(
+                dev.identifier.asString, pack.displayName(), pack.isoLocal, System.currentTimeMillis(), pack.version,
+                fetching = true, activate = activate,
+            )
                 .also { attempt.value = it }
         }
         val (handed, file) = try {
@@ -604,6 +610,19 @@ class LanguageControl internal constructor(
         succeeded(dev, attempt.value)?.let { return it.isoLocal ?: dev.installedLanguagePack?.isoLocal }
         chosen.value?.takeIf { it.deviceId == dev.identifier.asString }?.let { return it.locale }
         return dev.installedLanguagePack?.isoLocal
+    }
+
+    /**
+     * The pack on [dev] when its firmware keeps one, for [LanguageAutoUpdate]. Corrected as [installedLocale]
+     * is: the catalog pack an install of this daemon made the watch's language on this connection, else
+     * libpebble3's connect-time snapshot, which an install doesn't change. Null when there is none, or when it
+     * isn't known: an install on this connection that was a sideload or didn't end in a switch to its pack
+     * (the latest one is all [attempt] keeps, so an earlier success may lie behind it).
+     */
+    internal fun installedPack(dev: ConnectedPebbleDevice): InstalledLanguagePack? {
+        val a = attempt.value?.takeIf { it.deviceId == dev.identifier.asString } ?: return dev.installedLanguagePack
+        val locale = succeeded(dev, a)?.isoLocal ?: return null
+        return a.version?.let { InstalledLanguagePack(locale, it) }
     }
 
     // ---- the packs on the watch (firmware that keeps several) -------------------------------------

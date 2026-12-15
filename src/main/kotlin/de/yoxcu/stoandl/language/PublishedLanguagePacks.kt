@@ -136,7 +136,8 @@ internal class PublishedLanguagePacks(
          * [pack] (one that names its size and SHA-256: a published pack, or a bundled one the manifest's
          * `legacyLanguages` gave a checksum) as a checked file in [dir]: the one kept there when it is still this
          * pack, else downloaded over it. A published pack is `<locale>.pbl`, a bundled one
-         * `<locale>-<hardware|any>.pbl`, so the two of a locale never share a file. One file per pack, as
+         * `<locale>-<hardware|any>-<id>.pbl` (two bundled packs can share a locale and board: Kuro's Japanese
+         * regular and light), so no two packs share a file. One file per pack, as
          * upstream keeps one download: libpebble3 never deletes a sideload path, and an attempt that was
          * superseded meanwhile can't overwrite the file another pack's install reads. Throws [IOException] when
          * the download fails or the file isn't the one the catalog names (it is then never installed). A
@@ -161,7 +162,11 @@ internal class PublishedLanguagePacks(
 
         /** [downloadVerified]'s file name for [pack]. */
         internal fun cacheName(pack: LanguagePack): String =
-            if (pack.published) "${pack.isoLocal}.pbl" else "${pack.isoLocal}-${pack.hardware ?: "any"}.pbl"
+            if (pack.published) "${pack.isoLocal}.pbl"
+            else "${pack.isoLocal}-${pack.hardware ?: "any"}-${pack.id.replace(UNSAFE_NAME, "_")}.pbl"
+
+        /** What a catalog id may not bring into a file name. */
+        private val UNSAFE_NAME = Regex("[^A-Za-z0-9._-]")
 
         fun sha256Hex(bytes: ByteArray): String =
             MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }

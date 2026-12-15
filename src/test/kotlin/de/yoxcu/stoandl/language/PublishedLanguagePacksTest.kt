@@ -186,15 +186,15 @@ class PublishedLanguagePacksTest {
         val b = PublishedLanguagePacks.downloadVerified(bundled, dir)
         val p = PublishedLanguagePacks.downloadVerified(published, dir)
         val c = PublishedLanguagePacks.downloadVerified(community, dir)
-        assertEquals(File(dir, "de_DE-silk.pbl"), b)
+        assertEquals(File(dir, "de_DE-silk-57be419c5fe5b7001ab59167.pbl"), b)
         assertEquals(File(dir, "de_DE.pbl"), p)
-        assertEquals(File(dir, "de_DE-any.pbl"), c)
+        assertEquals(File(dir, "de_DE-any-community-de.pbl"), c)
         assertEquals(3, packDownloads.get())
         assertEquals(b, PublishedLanguagePacks.downloadVerified(bundled, dir))
         assertEquals(3, packDownloads.get(), "each kept file still is its pack")
         // A checksum that doesn't match (a raw URL that changed under the frozen catalog) is refused, nothing kept.
         assertFailsWith<IOException> { PublishedLanguagePacks.downloadVerified(bundled.copy(hardware = "snowy_dvt", sha256 = "1".repeat(64)), dir) }
-        assertTrue(!File(dir, "de_DE-snowy_dvt.pbl").exists() && dir.list()!!.none { it.endsWith(".part") })
+        assertTrue(!File(dir, "de_DE-snowy_dvt-57be419c5fe5b7001ab59167.pbl").exists() && dir.list()!!.none { it.endsWith(".part") })
     }
 
     private fun send(ex: HttpExchange, status: Int, body: ByteArray, vararg headers: Pair<String, String>) {

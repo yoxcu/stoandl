@@ -1,6 +1,7 @@
 package de.yoxcu.stoandl.language
 
 import de.yoxcu.stoandl.config.StoandlConfig
+import de.yoxcu.stoandl.firmware.TextResponse
 import de.yoxcu.stoandl.testutil.fakeConnectedWatch
 import de.yoxcu.stoandl.testutil.strictStub
 import de.yoxcu.stoandl.testutil.unexpected
@@ -9,6 +10,7 @@ import io.rebble.libpebblecommon.connection.ConnectedPebbleDevice
 import io.rebble.libpebblecommon.connection.LibPebble
 import io.rebble.libpebblecommon.connection.PebbleDevice
 import io.rebble.libpebblecommon.connection.UserFacingError
+import io.rebble.libpebblecommon.connection.endpointmanager.InstalledLanguagePack
 import io.rebble.libpebblecommon.connection.endpointmanager.LanguagePackInstallState
 import io.rebble.libpebblecommon.connection.endpointmanager.WatchLanguagePack
 import io.rebble.libpebblecommon.packets.ProtocolCapsFlag
@@ -20,6 +22,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -292,6 +295,47 @@ class LanguageControlStatusTest {
         assertEquals("done:${newer.displayName()}", downloading.status())
     }
 
+    /** One-pack firmware reports its pack only at connect: after an install on this connection the auto-update
+     *  sees the new pack, and doesn't switch the watch back to the language the snapshot names. */
+    @Test
+    fun aOnePackWatchsPackIsTheOneInstalledOnThisConnection() = runBlocking<Unit> {
+        val cfg = config.copy(languageDownload = true, languageAutoUpdate = true)
+        val ctl = LanguageControl(
+            AtomicReference(fakeLibPebble()), scope, { cfg },
+            PublishedLanguagePacks(cacheFile = File(dir, "m.json"), fetch = { TextResponse(200, LanguagePackCatalogTest.SAMPLE_MANIFEST) }),
+            LanguageFontSlots(File(dir, "slots.json")), download = { pbl },
+        )
+        // A Rebble uk_UA: the published one (v1) would replace it.
+        val ukrainian = InstalledLanguagePack("uk_UA", 7)
+        fun current() = watches.value.single() as ConnectedPebbleDevice
+        watches.value = listOf(watch(LanguagePackInstallState.Idle(activeLanguage = "Українська"), installed = ukrainian))
+        assertEquals(ukrainian, ctl.installedPack(current()))
+
+        val name = ctl.install("de_DE").removePrefix("ok:")
+        awaitUntil { installs.isNotEmpty() }
+        watches.value = listOf(watch(LanguagePackInstallState.Installing(MutableStateFlow(1f), name), installed = ukrainian))
+        watches.value = listOf(watch(LanguagePackInstallState.Idle(activeLanguage = name), installed = ukrainian))
+        awaitUntil { ctl.status() == "done:$name" }
+        assertEquals(InstalledLanguagePack("de_DE", 2), ctl.installedPack(current()), "the published de_DE v2 it installed")
+
+        val auto = LanguageAutoUpdate(emptyFlow(), ctl, MutableStateFlow(cfg), { emptyFlow() }, { _, _ -> error("no update") },
+            LanguageAutoUpdateLog(File(dir, "tried.json")))
+        assertTrue(auto.check(current()))
+        assertEquals(1, installs.size, "the auto-update installed nothing")
+
+        // A later install that failed: only the latest is kept, so the pack isn't known and nothing is updated.
+        ctl.sideload(pbl.path)
+        errors.emit(failure("Failed to download language pack"))
+        watches.value = listOf(watch(LanguagePackInstallState.Idle(activeLanguage = name), installed = ukrainian))
+        awaitUntil { ctl.status().startsWith("failed:") }
+        assertNull(ctl.installedPack(current()))
+
+        // A new connection: the snapshot is right again.
+        watches.value = emptyList()
+        watches.value = listOf(watch(LanguagePackInstallState.Idle(), installed = ukrainian))
+        assertEquals(ukrainian, ctl.installedPack(current()))
+    }
+
     @Test
     fun aPackIsNamedBySlotLocaleOrName() {
         val packs = listOf(pack(0, "de_DE", "Deutsch"), pack(1, "de_AT", "Deutsch (Österreich)"), pack(2, "fr_FR", "Français"))
@@ -332,9 +376,12 @@ class LanguageControlStatusTest {
 
     /** A connected watch as one `watches` emission sees it (see [fakeConnectedWatch]); [multiPack]: firmware
      *  that keeps several packs, whose list, switch and remove answer from [onWatch]. */
-    private fun watch(state: LanguagePackInstallState, multiPack: Boolean = false): ConnectedPebbleDevice = fakeConnectedWatch(
+    private fun watch(
+        state: LanguagePackInstallState, multiPack: Boolean = false, installed: InstalledLanguagePack? = null,
+    ): ConnectedPebbleDevice = fakeConnectedWatch(
         capabilities = if (multiPack) setOf(ProtocolCapsFlag.SupportsMultipleLanguagePacks) else emptySet(),
         installState = state,
+        installedLanguagePack = installed,
         language = strictStub<ConnectedPebble.LanguageInstall> { method, args ->
             when (method) {
                 "installLanguagePack" -> { activates.add(args!![2] as Boolean); installs.add(args[0].toString()); null }

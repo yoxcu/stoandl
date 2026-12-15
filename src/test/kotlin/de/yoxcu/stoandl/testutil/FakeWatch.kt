@@ -8,6 +8,7 @@ import io.rebble.libpebblecommon.connection.KnownPebbleDevice
 import io.rebble.libpebblecommon.connection.PebbleIdentifier
 import io.rebble.libpebblecommon.connection.RealConnectedPebbleDevice
 import io.rebble.libpebblecommon.connection.endpointmanager.FirmwareUpdater
+import io.rebble.libpebblecommon.connection.endpointmanager.InstalledLanguagePack
 import io.rebble.libpebblecommon.connection.endpointmanager.LanguagePackInstallState
 import io.rebble.libpebblecommon.metadata.WatchColor
 import io.rebble.libpebblecommon.metadata.WatchHardwarePlatform
@@ -21,7 +22,8 @@ import kotlin.time.Instant
  * A connected watch as one libpebble3 `watches` emission sees it: a new object per call, as libpebble3 builds
  * one. [ConnectedPebbleDevice] is sealed upstream (no Proxy can implement it), so this is libpebble3's own
  * [RealConnectedPebbleDevice] (the daemon's tests are friends of the fork module) over strict stubs: the
- * watch's identity, board, firmware, capabilities, firmware-update and language-pack state are the arguments,
+ * watch's identity, board, firmware, capabilities, firmware-update and language-pack state (and the pack it
+ * reported at connect) are the arguments,
  * [language] answers the language-pack calls, [firmwareUpdater] the firmware ones, and anything else throws.
  */
 internal fun fakeConnectedWatch(
@@ -29,6 +31,7 @@ internal fun fakeConnectedWatch(
     firmware: String = "v4.41.1",
     capabilities: Set<ProtocolCapsFlag> = emptySet(),
     installState: LanguagePackInstallState = LanguagePackInstallState.Idle(),
+    installedLanguagePack: InstalledLanguagePack? = null,
     language: ConnectedPebble.LanguageInstall = strictStub(),
     identifier: String = "AA:BB:CC:DD:EE:FF",
     dualSlot: Boolean = false,
@@ -64,7 +67,7 @@ internal fun fakeConnectedWatch(
         firmwareUpdateAvailable = FirmwareUpdateCheckState(false, null),
         batteryLevel = null,
         languagePackInstallState = installState,
-        installedLanguagePack = null,
+        installedLanguagePack = installedLanguagePack,
     )
 }
 

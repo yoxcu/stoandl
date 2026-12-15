@@ -17,6 +17,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -35,17 +36,22 @@ private val log = KotlinLogging.logger {}
  * waits [START_DELAY] (wall clock, so a firmware update that wants PutBytes starts first), then checks at most
  * once per [INTERVAL] per watch while it stays connected. A check replaces each pack the catalog has a
  * different published version of ([languagePackUpdate]) through [LanguageControl.update]: on firmware with one
- * pack the installed one, on firmware that keeps several every translation slot, keeping the active one active.
+ * pack the installed one ([LanguageControl.installedPack]: libpebble3's connect-time snapshot, corrected for an
+ * install on this connection), on firmware that keeps several every translation slot, keeping the active one
+ * active (a font pack added beside the language is left as it is).
  * Each (watch, locale, version) is tried once ([LanguageAutoUpdateLog], written before the install), so a
  * manifest whose version the pack doesn't report can't reinstall on every check.
  *
  * Needs `language.download` (the manifest and the pack come from github.com); nothing runs during a firmware
- * install or another language install. A success is said once on the desktop ([notifyDesktop]).
+ * install or another language install. A check skipped while either key is off waits for both to be on (no
+ * restart, no wakeup meanwhile); one skipped for an install is tried again after [BUSY_RETRY]. A success is
+ * said once on the desktop ([notifyDesktop]).
  */
 internal class LanguageAutoUpdate(
     private val watches: Flow<List<PebbleDevice>>,
     private val control: LanguageControl,
-    private val configOf: () -> StoandlConfig,
+    /** The daemon's live config (`ConfigStore.updates`). */
+    private val config: StateFlow<StoandlConfig>,
     /** The resume signal behind the wall-clock waits (`SleepGuard.resumed`). */
     private val wakeups: () -> Flow<Unit>,
     private val notifyDesktop: (summary: String, body: String) -> Unit,
@@ -78,13 +84,17 @@ internal class LanguageAutoUpdate(
                 log.warn(e) { "Language pack auto-update failed" }
                 true
             }
-            if (ran) checkedAtMs[serial] = nowMs() else delayWallClock(INTERVAL, wakeups())
+            when {
+                ran -> checkedAtMs[serial] = nowMs()
+                !enabled(config.value) -> config.first { enabled(it) }
+                else -> delayWallClock(BUSY_RETRY, wakeups())
+            }
         }
     }
 
     /** Check [dev] once; false when it was skipped ([autoUpdateSkip]). */
     internal suspend fun check(dev: ConnectedPebbleDevice): Boolean {
-        autoUpdateSkip(configOf(), dev.firmwareUpdateState, control.installing(dev))?.let {
+        autoUpdateSkip(config.value, dev.firmwareUpdateState, control.installing(dev))?.let {
             log.debug { "Language pack auto-update skipped: $it" }
             return false
         }
@@ -92,7 +102,7 @@ internal class LanguageAutoUpdate(
         fun updateFor(locale: String, version: Int) = languagePackUpdate(available, locale, version)
             ?.takeIf { tried.add(dev.serial, it.isoLocal, it.version) }
         if (ProtocolCapsFlag.SupportsMultipleLanguagePacks !in dev.watchInfo.capabilities) {
-            val installed = dev.installedLanguagePack ?: return true
+            val installed = control.installedPack(dev) ?: return true
             val update = updateFor(installed.isoLocal, installed.version) ?: return true
             apply(dev, update, installed.isoLocal, installed.version, null)
             return true
@@ -126,9 +136,14 @@ internal class LanguageAutoUpdate(
         /** Lets a firmware update start first after a connect: the two can't share PutBytes (upstream's 3 min). */
         val START_DELAY = 3.minutes
         val INTERVAL = 24.hours
+        /** How soon a check that met a firmware or language install is tried again. */
+        val BUSY_RETRY = 10.minutes
         private val WATCH_CALL_TIMEOUT = 15.seconds
     }
 }
+
+/** Whether [config] lets [LanguageAutoUpdate] check at all: `language.auto_update` and `language.download` on. */
+private fun enabled(config: StoandlConfig) = config.languageAutoUpdate && config.languageDownload
 
 /** Why an automatic language-pack check mustn't run now, or null. */
 internal fun autoUpdateSkip(config: StoandlConfig, firmware: FirmwareUpdateStatus, installing: Boolean): String? = when {

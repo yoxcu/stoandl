@@ -2197,14 +2197,14 @@ class PebbleIntegration(
         }
     }
 
-    /** `language.auto_update` ([LanguageAutoUpdate]): always armed, gated live on it and `language.download` at
-     *  each check, so turning it on needs no restart (it applies at a watch's next check or connect). */
+    /** `language.auto_update` ([LanguageAutoUpdate]): always armed, gated live on it and `language.download`, so
+     *  turning it on needs no restart (a connected watch is checked then, once 3 minutes past its connect). */
     private fun startLanguageAutoUpdate() {
         log.info {
             if (config.languageAutoUpdate && config.languageDownload) "Language packs update automatically (3 min after a connect, then daily)"
             else "Language pack auto-update off (needs language.auto_update and language.download)"
         }
-        LanguageAutoUpdate(libPebble.watches, languageControl, { config }, ::wakeups, notifyDesktop = { summary, body ->
+        LanguageAutoUpdate(libPebble.watches, languageControl, configStore.updates, ::wakeups, notifyDesktop = { summary, body ->
             sendDesktopNotification(summary, body, STOANDL_DESKTOP_ONLY_APP)
         }).start(scope)
     }

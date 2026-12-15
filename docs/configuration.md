@@ -973,10 +973,12 @@ English with those characters.
 
 With `language.auto_update` (and `language.download`) on, stoandl checks a watch 3 minutes after it connects
 (so a firmware update starts first) and then once a day while it stays connected, never during a firmware
-or language install. Each pack on the watch whose locale the catalog has a different published version of is
-replaced by it: a published pack replaces any pack of its language, a Rebble, community or sideloaded one too,
+or language install (such a check is tried again 10 minutes later). Turning it on while a watch is connected
+checks that watch then, with no restart. Each translation on the watch whose locale the catalog has a
+different published version of is replaced by it (a font pack added beside the language is left as it is): a published pack replaces any pack of its language, a Rebble, community or sideloaded one too,
 whatever its version number (the two number theirs separately). On a classic watch, whose catalog prefers the
-bundled packs, nothing is replaced. On firmware with one pack the update replaces it. On 4.42 and later it goes
+bundled packs, nothing is replaced. On firmware with one pack the update replaces it; that pack is the one
+the watch reported when it connected, or the catalog pack installed since. On 4.42 and later it goes
 into a free slot (the watch's language when the old pack was) and the old pack is removed once the watch is
 idle; with all four slots in use the old pack is removed first, so a failed install leaves the watch on English
 (a WARN in the log). Each (watch, language, version) is tried once (`~/.cache/stoandl/language-autoupdate.json`),

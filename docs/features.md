@@ -1160,17 +1160,21 @@ libpebble3 `6a274a85`).
   stoandl records the slot it filled (`~/.cache/stoandl/language-font-slots.json`): `language list` shows it
   (`[fonts]`, the slot column), `installed` names it, a second install is refused and `language remove en_TW`
   finds it. On one-pack firmware it replaces the pack and becomes the watch's language, as before, and
-  `done:` says so. `language list` and `ListLanguages` gain a `kind` column (`translation|fonts`).
+  `done:` says so. `language list` and `ListLanguages` gain a `kind` column (`translation|fonts`); the GUI's
+  language list marks such a row *characters only*, and picking one already on the watch says so instead of
+  asking the watch to switch to it.
 - **`language add <locale>`** (D-Bus `AddLanguage`) adds a translation without switching to it (4.42+;
   `unavailable:` on one-pack firmware). The undocumented `add` alias of `language sideload` is gone.
 - **Checked catalog packs**: the frozen catalog's 98 packs carry the SHA-256 and size the manifest's
   `legacyLanguages` publish (release `packs-49463004340-1`), so stoandl downloads and checks them as it does
-  the published ones (`~/.cache/stoandl/language-packs/<locale>-<board|any>.pbl`, never the published pack's
-  file) and installs nothing that doesn't match.
+  the published ones (`~/.cache/stoandl/language-packs/<locale>-<board|any>-<id>.pbl`, never the published
+  pack's file nor another bundled pack's) and installs nothing that doesn't match.
 - **`language.auto_update`** (off; needs `language.download`): 3 minutes after a watch connects, then daily,
-  each pack whose locale has a different published version is replaced by it, once per watch and version; on
-  4.42+ into a free slot first, the old one removed after and the active language kept. A desktop notification
-  says so. See [configuration.md](configuration.md#automatic-language-pack-updates).
+  each translation on the watch (on one-pack firmware its one pack, as last installed) whose locale has a
+  different published version is replaced by it, once per watch and version; on 4.42+ into a free slot first,
+  the old one removed after and the active language kept. A font pack added beside the language is left as it
+  is. Turning the key on checks a connected watch then; a check that meets an install is retried 10 minutes
+  later. A desktop notification says so. See [configuration.md](configuration.md#automatic-language-pack-updates).
 - The egress texts of `language.download`, `firmware.github` and `firmware.cohorts` name the download hosts
   the requests redirect to (`*.githubusercontent.com`, `binaries.rebble.io`).
 

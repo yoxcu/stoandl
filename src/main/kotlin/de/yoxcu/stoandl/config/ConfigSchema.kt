@@ -969,8 +969,10 @@ val GUI_CONFIG_FIELDS: List<ConfigField> = listOf(
             "pebbleos-translations, community packs)") { it.languageDownload },
     toggle("language.auto_update", S_UPDATES, "Update language packs automatically",
         "Install newer PebbleOS translations of the watch's languages",
-        help = "Checks 3 minutes after the watch connects, then once a day, never during a firmware or language " +
-            "install. A published pack replaces any pack of its language, a community or sideloaded one too. On " +
+        help = "Checks 3 minutes after the watch connects (or when turned on), then once a day; a check that meets " +
+            "a firmware or language install is tried again 10 minutes later. A published pack replaces any " +
+            "translation of its language, a community or sideloaded one too; a font pack added beside the language " +
+            "stays as it is. On " +
             "PebbleOS 4.42 and later it goes into a free slot and the old one is removed after, so the watch keeps " +
             "its language; with all four slots in use the old one goes first. Each version once per watch.",
         requires = "language.download=true") { it.languageAutoUpdate },

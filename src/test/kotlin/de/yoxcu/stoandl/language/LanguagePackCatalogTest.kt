@@ -40,6 +40,15 @@ class LanguagePackCatalogTest {
         }
     }
 
+    /** Kuro's Japanese regular and light share a locale and board: each pack still gets a file of its own, so
+     *  installing one never downloads over the other's. */
+    @Test
+    fun `every catalog pack has a cache file of its own`() {
+        val names = LanguagePackCatalog.load().all().map { PublishedLanguagePacks.cacheName(it) }
+        assertEquals(names.size, names.toSet().size, names.groupBy { it }.filterValues { it.size > 1 }.keys.toString())
+        assertTrue(names.all { it.matches(Regex("[A-Za-z0-9._-]+\\.pbl")) }, names.toString())
+    }
+
     @Test
     fun `an English font pack is any en_ locale but en_US`() {
         assertTrue(isEnglishFontPack("en_TW") && isEnglishFontPack("en-SA") && isEnglishFontPack("en_IL") && isEnglishFontPack("en_CN"))

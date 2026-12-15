@@ -117,18 +117,18 @@ class LanguageAutoUpdateTest {
     /** The same gates on a real check: a skipped one asks the watch nothing and says it didn't run. */
     @Test
     fun aSkippedCheckTouchesNothing() = runBlocking<Unit> {
-        var config = on
-        val control = LanguageControl(AtomicReference<LibPebble?>(null), scope, { config }, PublishedLanguagePacks(cacheFile = File(dir, "m.json"), fetch = { null }),
+        val config = MutableStateFlow(on)
+        val control = LanguageControl(AtomicReference<LibPebble?>(null), scope, { config.value }, PublishedLanguagePacks(cacheFile = File(dir, "m.json"), fetch = { null }),
             LanguageFontSlots(File(dir, "slots.json")))
-        val auto = LanguageAutoUpdate(emptyFlow(), control, { config }, { emptyFlow() }, { _, _ -> error("no notice") },
+        val auto = LanguageAutoUpdate(emptyFlow(), control, config, { emptyFlow() }, { _, _ -> error("no notice") },
             LanguageAutoUpdateLog(File(dir, "tried.json")))
         // The strict stub watch throws on any language call: a skipped check makes none.
         assertFalse(auto.check(fakeConnectedWatch(firmwareUpdateState = rebooting())))
         assertFalse(auto.check(fakeConnectedWatch(installState = LanguagePackInstallState.Installing(MutableStateFlow(0.5f), "Deutsch"))))
-        config = on.copy(languageDownload = false)
+        config.value = on.copy(languageDownload = false)
         assertFalse(auto.check(fakeConnectedWatch()))
         // Running, on one-pack firmware with no pack installed: nothing to update, nothing asked.
-        config = on
+        config.value = on
         assertTrue(auto.check(fakeConnectedWatch()))
     }
 
