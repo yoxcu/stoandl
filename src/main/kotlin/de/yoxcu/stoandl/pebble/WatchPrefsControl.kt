@@ -69,6 +69,9 @@ private val log = KotlinLogging.logger {}
  * (Legacy App Display, the touch keys, Dynamic Backlight, the accent colour); [notOnBoard] reads it, with the same
  * effect for another board.
  *
+ * One owner per value: a pref stoandl sets from elsewhere ([hostOwned]: the night-backlight times from the forecast,
+ * Dark Mode from the desktop's light/dark style) has its `watch.*` pin skipped and lists with that owner's flag.
+ *
  * One rule of stoandl's own, for pins only: from PebbleOS 4.48 a backlight preset other than Advanced sets the
  * backlight keys it bundles ([PRESET_BUNDLE]) on the watch, so [applyConfigured] leaves pins of those keys alone
  * while the preset (pinned, else the watch's) isn't Advanced; applied after the preset they would only turn it
@@ -102,28 +105,27 @@ class WatchPrefsControl(
     private val lastKnownCapabilities: () -> Set<ProtocolCapsFlag>? = connectedCapabilities,
     /** The connected watch's platform, else the most recently connected watch's, as [lastKnownFirmware]. */
     private val lastKnownWatchType: () -> WatchType? = connectedWatchType,
-    /** Whether weather sync sets the night-backlight times ([WatchPrefText.SUN_TIMES]) of a watch with these
-     *  prefs (`WeatherSync.setsBacklightTimes`): [applyConfigured] then leaves their pins alone and [list] flags
-     *  them `fromweather`. */
-    private val sunTimesFromWeather: (List<WatchPreference<*>>) -> Boolean = { false },
+    /** The prefs stoandl sets itself for a watch with these prefs, id → flag ([FROM_WEATHER], [FROM_DESKTOP]):
+     *  [applyConfigured] leaves their pins alone and [list] flags them. */
+    private val hostOwned: (List<WatchPreference<*>>) -> Map<String, String> = { emptyMap() },
 ) {
     /** `<id>@<firmware>` pins already reported as too new for the watch, so a reconnect logs them at DEBUG. */
     private val tooNewReported: MutableSet<String> = ConcurrentHashMap.newKeySet()
-    /** The night-backlight pins skipped for weather already logged at INFO. */
-    private val sunPinsReported: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    /** The pins skipped for a host owner ([hostOwned]) already logged at INFO. */
+    private val ownedPinsReported: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /** Apply every configured `watch.<id> = value`. Unknown ids / bad values are logged and skipped
      *  (one bad entry never blocks the rest). Called on each connect so config stays authoritative.
-     *  A pin the connected firmware is too old for is skipped: that firmware rejects the key. So are the
-     *  night-backlight times while weather sync sets them ([sunTimesFromWeather]): one owner for the value. And
-     *  so are the backlight keys a preset sets on PebbleOS 4.48 and later ([presetOwns]). */
+     *  A pin the connected firmware is too old for is skipped: that firmware rejects the key. So is one stoandl
+     *  sets itself ([hostOwned]: the night-backlight times from the forecast, Dark Mode from the desktop): one
+     *  owner for the value. And so are the backlight keys a preset sets on PebbleOS 4.48 and later ([presetOwns]). */
     fun applyConfigured(prefs: Map<String, String>) {
         if (prefs.isEmpty()) return
         val firmware = connectedFirmware()
         val capabilities = connectedCapabilities()
         val watchType = connectedWatchType()
-        // The watch's prefs, read only for a pin of the night-backlight times; unread, the pins apply.
-        val sunFromWeather by lazy { loadPrefs()?.let(sunTimesFromWeather) == true }
+        // The prefs stoandl sets itself, judged by the watch's prefs (unread, the weather rule owns nothing).
+        val owned by lazy { hostOwned(loadPrefs().orEmpty()) }
         // The preset that owns the backlight keys, read only for a pin of one of them on 4.48 or later.
         val preset by lazy { presetOf(prefs) }
         prefs.forEach { (id, raw) ->
@@ -132,10 +134,9 @@ class WatchPrefsControl(
                 log.warn { "Unknown watch pref '$id' in config — ignoring (try 'stoandl settings')" }
                 return@forEach
             }
-            if (id in WatchPrefText.SUN_TIMES && sunFromWeather) {
-                val message = "Not applying watch pref $id: Night backlight follows the sun " +
-                    "(weather.backlight_sun_times) sets it from the forecast"
-                if (sunPinsReported.add(id)) log.info { message } else log.debug { message }
+            owned[id]?.let { flag ->
+                val message = "Not applying watch pref $id: ${OWNER_REASONS[flag] ?: "stoandl sets it"}"
+                if (ownedPinsReported.add(id)) log.info { message } else log.debug { message }
                 return@forEach
             }
             (retiredFor(pref, firmware) ?: presetOwns(id, raw, firmware) { preset })?.let { why ->
@@ -208,8 +209,9 @@ class WatchPrefsControl(
     /**
      * Tab-separated records in [WatchPrefText.displayOrder] (by section, then as its table lists them): `id \t type \t
      * current \t default \t allowed \t flags \t name \t description \t section \t help \t requires`. `flags` is a comma list: `debug` for an
-     * advanced pref, `needsfw` for one the watch's firmware ([lastKnownFirmware]) is too old for, `fromweather` for a
-     * night-backlight time weather sync sets ([sunTimesFromWeather]). A requires clause naming a pref the
+     * advanced pref, `needsfw` for one the watch's firmware ([lastKnownFirmware]) is too old for, and the owner's flag
+     * for one stoandl sets itself ([hostOwned]): `fromweather` for a night-backlight time weather sync sets,
+     * `fromdesktop` for Dark Mode while it follows the desktop. A requires clause naming a pref the
      * watch's firmware ([lastKnownFirmware]) is too old for is left out: that firmware ignores it, so it gates
      * nothing. So is one naming a pref only some firmware has while no firmware is known, rather than lock
      * rows that may be the user's to set. A pref the watch ([lastKnownCapabilities]) reads as something else
@@ -220,7 +222,7 @@ class WatchPrefsControl(
     fun list(): List<String> {
         val current = loadPrefs()?.let(::readByLastKnownWatch) ?: return emptyList()
         val firmware = lastKnownFirmware()
-        val sunFromWeather = sunTimesFromWeather(current)
+        val owned = hostOwned(current)
         return current.sortedWith(compareBy(WatchPrefText.displayOrder) { it.pref }).map { wp ->
             val pref = wp.pref
             val gatedBy = WatchPrefText.requiredPref(pref)?.let { WatchPref.from(it) }
@@ -235,7 +237,7 @@ class WatchPrefsControl(
                 listOfNotNull(
                     "debug".takeIf { pref.isDebugSetting },
                     "needsfw".takeIf { tooOldFor(pref, firmware) != null },
-                    "fromweather".takeIf { sunFromWeather && pref.id in WatchPrefText.SUN_TIMES },
+                    owned[pref.id],
                 ).joinToString(","),
                 WatchPrefText.name(pref),
                 describe(pref, quickLaunchNote(pref)),
@@ -272,6 +274,16 @@ class WatchPrefsControl(
         runBlocking { withTimeoutOrNull(5_000) { libPebble.watchPrefs.first() } }
 
     internal companion object {
+        /** [hostOwned]'s flag for the night-backlight times while weather sync sets them from the forecast. */
+        const val FROM_WEATHER = "fromweather"
+        /** [hostOwned]'s flag for Dark Mode while it follows the desktop's light/dark style. */
+        const val FROM_DESKTOP = "fromdesktop"
+        /** Why a pin of a pref with that flag is skipped. */
+        private val OWNER_REASONS = mapOf(
+            FROM_WEATHER to "Night backlight follows the sun (weather.backlight_sun_times) sets it from the forecast",
+            FROM_DESKTOP to "Follow desktop appearance (appearance.follow_desktop) sets it from this device's light/dark style",
+        )
+
         /** `HH:MM` or `H:MM`, as [parseTime] takes a time. */
         private val TIME = Regex("""(\d{1,2}):(\d{2})""")
 

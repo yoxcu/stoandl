@@ -48,6 +48,7 @@ class WatchPrefsControlTest {
     private var capabilities: Set<ProtocolCapsFlag>? = null
     private val pinned = mutableListOf<Pair<String, String>>()
     private var sunFromWeather = false
+    private var followDesktop = false
     private val control = WatchPrefsControl(
         fakeLibPebble(),
         resolveAppUuid = { if (it.equals("Music", true)) musicUuid else null },
@@ -56,7 +57,12 @@ class WatchPrefsControlTest {
         connectedFirmware = { firmware },
         connectedWatchType = { watchType },
         connectedCapabilities = { capabilities },
-        sunTimesFromWeather = { prefs -> sunFromWeather && prefs == listed },
+        hostOwned = { prefs ->
+            buildMap {
+                if (sunFromWeather && prefs == listed) WatchPrefText.SUN_TIMES.forEach { put(it, "fromweather") }
+                if (followDesktop) put("darkMode", "fromdesktop")
+            }
+        },
     )
 
     @Test
@@ -523,6 +529,29 @@ class WatchPrefsControlTest {
             "lightColorSunsetMinute" to "fromweather"), flags(), "judged by the watch's prefs, as the pins are")
         sunFromWeather = false
         assertEquals(setOf(""), flags().values.toSet(), "the user's while weather doesn't set them")
+    }
+
+    /** Dark Mode follows the desktop (appearance.follow_desktop): one owner, so its pin is skipped and the row
+     *  flagged; the schedule keeps no flag of its own (its `requires` on Dark Mode locks it). */
+    @Test
+    fun `while Dark Mode follows the desktop its pin is skipped and the row lists as fromdesktop`() {
+        firmware = fw("v4.48.3")
+        val pins = mapOf("darkMode" to "Scheduled", "darkModeSchedule" to "21:00-06:30")
+        followDesktop = true
+        control.applyConfigured(pins)
+        assertEquals(listOf("darkModeSchedule"), written.map { it.pref.id })
+        listed = listOf(
+            WatchPreference(EnumWatchPref.DarkMode, null),
+            WatchPreference(ScheduleWatchPref.DarkModeSchedule, null),
+        )
+        fun flags() = control.list().associate { it.split('\t').let { r -> r[0] to r[5] } }
+        assertEquals(mapOf("darkMode" to "fromdesktop", "darkModeSchedule" to ""), flags())
+
+        written.clear()
+        followDesktop = false
+        control.applyConfigured(pins)
+        assertEquals(listOf("darkMode", "darkModeSchedule"), written.map { it.pref.id })
+        assertEquals(setOf(""), flags().values.toSet())
     }
 
     // ---- PebbleOS 4.48: the daily activity summary time (type time, never weather's) and the bigger status bars ----

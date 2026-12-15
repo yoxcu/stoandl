@@ -376,6 +376,10 @@ data class StoandlConfig(
      *  touches the network). GNOME (`show-banners` GSettings) and KDE/Plasma (the `Inhibited` property)
      *  are auto-detected. */
     val dndSync: DndSyncMode,
+    /** Follow the desktop's light/dark style (the Settings portal's `color-scheme`) on the watch's Dark Mode
+     *  (PebbleOS 4.48 and later): dark → On, light → Off, no preference → left alone. Off by default; local only.
+     *  See appearance/AppearanceSync. */
+    val appearanceFollowDesktop: Boolean,
     /** Enabled extensions ("companion apps"): the names from `extensions.enabled`. Each resolves to a
      *  child process under `<configDir>/ext/<name>/` (default entry `<name>.py`, overridable). The
      *  `stoandl ext` CLI edits this list live. See docs/extensions.md. */
@@ -612,6 +616,7 @@ data class StoandlConfig(
                 batteryRetentionDays = map["battery.retention_days"]?.trim()?.toIntOrNull()
                     ?.takeIf { it > 0 } ?: DEFAULT_BATTERY_RETENTION_DAYS,
                 dndSync = parseDndSync(map["dnd.sync"]),
+                appearanceFollowDesktop = parseBool(map["appearance.follow_desktop"]),
                 extensionsEnabled = parseList(map["extensions.enabled"]),
                 extensionConfig = parseExtensionConfig(map),
             )
@@ -649,6 +654,7 @@ data class StoandlConfig(
                     (if (cfg.powerPauseDatalogScreenOff) ", pauseDatalogScreenOff=true" else "") +
                     (if (cfg.powerQuietTimeLinkOff) ", quietTimeLinkOff=true" else "") +
                     (if (cfg.dndSync != DndSyncMode.OFF) ", dndSync=${cfg.dndSync.name.lowercase()}" else "") +
+                    (if (cfg.appearanceFollowDesktop) ", followDesktopAppearance=true" else "") +
                     (if (cfg.notificationRespectDnd) ", respectDnd=true" else "") +
                     (if (cfg.notificationWindowState) ", windowState=true" else "") +
                     (if (cfg.callDndAllow.isNotEmpty()) ", callDndAllow=${cfg.callDndAllow.size}" else "") +

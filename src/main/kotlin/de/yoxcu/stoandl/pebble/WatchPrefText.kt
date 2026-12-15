@@ -102,6 +102,7 @@ internal object WatchPrefText {
         put("notifGroupingRange", "Never, the watch's default, groups nothing. An extension can name the " +
             "conversation to group by (the Matrix extension: a group room); otherwise the title groups.")
         SUN_TIMES.forEach { put(it, SUN_TIMES_HELP) }
+        put("darkMode", "With Follow desktop appearance on, stoandl sets this from this device's light/dark style.")
         // The description (upstream's) says what Automatic means.
         put("unitsTemperature", "stoandl fetches weather in this unit.")
         put("activitySummaryMinute", "The watch adds it only while activity insights are on " +

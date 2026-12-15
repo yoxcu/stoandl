@@ -384,6 +384,7 @@ private val S_PHONE_BATTERY = ConfigSection(P_CONNECTION, "Phone battery")
 
 private const val P_FIRMWARE = "Firmware & language"
 private val S_UPDATES = ConfigSection(P_FIRMWARE, "Updates and downloads")
+private val S_APPEARANCE = ConfigSection(P_FIRMWARE, "Watch appearance")
 
 private val S_DEVELOPER = ConfigSection("Developer", "Developer")
 
@@ -944,6 +945,11 @@ val GUI_CONFIG_FIELDS: List<ConfigField> = listOf(
             "translations, read from github.com at most twice a day (a failed read sooner, from a minute on). " +
             "Installing a .pbl you already have always works.",
         egress = "binaries.rebble.io; github.com (pebbleos-translations, community packs)") { it.languageDownload },
+    toggle("appearance.follow_desktop", S_APPEARANCE, "Follow desktop appearance",
+        "Switch the watch to Dark Mode with this device's dark style",
+        help = "Needs PebbleOS 4.48. A dark style turns the watch's Dark Mode on, a light one off, and this " +
+            "overrides a Scheduled Dark Mode; with no preference the watch is left alone. A change on the wrist " +
+            "stays until the style changes here. Turning this off leaves the watch as it is.") { it.appearanceFollowDesktop },
     text("firmware.github_repo", advanced(P_FIRMWARE), "GitHub repository",
         "owner/repo that publishes the firmware",
         help = "Change only to follow a fork that publishes normal_‹board›_‹version›.pbz releases.",

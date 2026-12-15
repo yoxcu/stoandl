@@ -362,6 +362,13 @@ firmware.auto_update_window =
 # lists the published PebbleOS translations (their manifest on github.com) — opt-in egress, so off by default.
 language.download = false
 
+# ── Watch appearance ─────────────────────────────────────────────────────────────────────────────
+# Follow this device's light/dark style (the desktop portal's color-scheme, as GNOME, Phosh and Plasma set
+# it) on the watch's Dark Mode: dark turns it on, light off (overriding a Scheduled Dark Mode), and no
+# preference leaves it alone. A change on the wrist stays until the style changes here; turning this off
+# leaves the watch as it is. Needs PebbleOS 4.48; while on, a watch.darkMode pin is not applied. Local only.
+appearance.follow_desktop = false
+
 # ── Developer connection ─────────────────────────────────────────────────────────────────────────
 # Bridge the Pebble SDK / CloudPebble to the watch over BLE, so `pebble install --phone <this-host>`
 # and live app debugging work through stoandl (what the official app's developer connection does).

@@ -59,4 +59,9 @@ class ServiceForConfigKeyTest {
     fun `preferred plugins re-project libpebble3's choice, which a weather sync then asks`() {
         assertEquals("libpebble", serviceForConfigKey("plugins.preferred"))
     }
+
+    @Test
+    fun `following the desktop appearance restarts its follower, which pushes the desktop's value once`() {
+        assertEquals("appearance", serviceForConfigKey("appearance.follow_desktop"))
+    }
 }

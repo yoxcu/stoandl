@@ -848,6 +848,18 @@ call, off when it can't be read within half a second) ([TESTING §5.83](../TESTI
 - **Answer on speaker** (`call.answer_on_speaker`): a call answered on the watch moves to the loudspeaker
   through callaudiod (GNOME Calls, Plasma Dialer), unless a headset or Bluetooth audio is in use.
 
+### Dark Mode follows the desktop (PebbleOS 4.48)
+
+With *Follow desktop appearance* on (`appearance.follow_desktop`, Settings → Firmware & language → Watch
+appearance, or the switch above Dark Mode in Watch preferences), the watch's Dark Mode follows this device's
+light/dark style: the desktop portal's `color-scheme` (GNOME, Phosh and Plasma all serve it), read when it turns on
+and followed from then on through the portal's change signal, with no polling. Dark turns Dark Mode on, light turns
+it off (this overrides a Scheduled Dark Mode), and "no preference" leaves the watch alone. stoandl only writes when
+the desktop's style really changes, so a change made on the wrist stays until the next flip; turning the switch off
+leaves the watch as it is. While it is on, Dark Mode is locked in the GUI (*Follows your desktop*, the `fromdesktop`
+flag) and a `watch.darkMode` pin is not applied. Nothing is sent to a connected watch older than 4.48, which has no
+such setting from a phone. Local only ([TESTING §5.99](../TESTING.md)).
+
 ### Watch settings the watch's firmware can't take yet
 
 What a watch's firmware takes now comes from one table in libpebble3 (fork), and stoandl shows it

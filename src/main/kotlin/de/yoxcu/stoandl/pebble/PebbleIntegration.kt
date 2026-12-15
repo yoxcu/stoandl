@@ -73,6 +73,7 @@ import de.yoxcu.stoandl.dnd.HostDndReader
 import de.yoxcu.stoandl.dnd.detectHostDnd
 import de.yoxcu.stoandl.ext.ExtensionManager
 import io.rebble.libpebblecommon.database.entity.BoolWatchPref
+import io.rebble.libpebblecommon.database.entity.EnumWatchPref
 import de.yoxcu.stoandl.firmware.FirmwareControl
 import de.yoxcu.stoandl.firmware.firmwareCheckLoop
 import de.yoxcu.stoandl.language.LanguageControl
@@ -80,6 +81,8 @@ import de.yoxcu.stoandl.notification.NotificationAppsControl
 import de.yoxcu.stoandl.icons.AppIconExtractor
 import de.yoxcu.stoandl.screenshot.ScreenshotControl
 import de.yoxcu.stoandl.support.LogsControl
+import de.yoxcu.stoandl.appearance.AppearanceSync
+import de.yoxcu.stoandl.appearance.PortalDesktopAppearance
 import de.yoxcu.stoandl.battery.BatteryFullAlert
 import de.yoxcu.stoandl.battery.BatteryStore
 import de.yoxcu.stoandl.battery.HeartbeatStore
@@ -397,6 +400,8 @@ class PebbleIntegration(
     // Held for the daemon lifetime so its host-DND backend (bus connection / gsettings monitor) and
     // sync coroutines aren't dropped; null when dnd.sync=off or no host backend was detected.
     private var dndSync: DndSync? = null
+    // The desktop light/dark follower; null when appearance.follow_desktop is off.
+    private var appearanceSync: AppearanceSync? = null
     // The extension supervisor (companion apps). Constructed in init() before the control service so
     // the `stoandl ext` D-Bus methods can drive it; started after libPebble is up.
     private lateinit var extensionManager: ExtensionManager
@@ -834,6 +839,7 @@ class PebbleIntegration(
         startDatalogPolicy()
         startWakeOnWatch()
         applyDnd()
+        applyAppearance()
         // User extensions (companion apps): host-side child processes that drive watch notifications
         // (and reply/actions / watchapp AppMessages) over stdio JSON-RPC. They push through the same
         // watchNotifier choke point as desktop notifications, so per-app mute/style applies to them too.
@@ -1985,6 +1991,10 @@ class PebbleIntegration(
         }
     }
 
+    /** The connected watch's firmware; null when none is connected or before the watches are loaded. */
+    private fun connectedFirmware(): FirmwareVersion? =
+        libPebble.watchesIfLoaded()?.filterIsInstance<ConnectedPebbleDevice>()?.firstOrNull()?.watchInfo?.runningFwVersion
+
     /** The connected watch's firmware, else the one the most recently connected watch ran; null when no watch has
      *  been seen. What the watch-pref gates and the weather unit rule judge by while the watch is away. Null too
      *  before the watches are loaded: the Quiet Time link pause decides once before `libPebble.init()`, and with
@@ -2003,9 +2013,7 @@ class PebbleIntegration(
             resolveAppUuid = { q -> resolve(libPebble, q).map { it.properties.id }.distinct().singleOrNull() },
             appName = { uuid -> allApps(libPebble).firstOrNull { it.properties.id == uuid }?.properties?.title },
             syncPinnedPref = ::syncPinnedWatchPref,
-            connectedFirmware = {
-                libPebble.watchesNow().filterIsInstance<ConnectedPebbleDevice>().firstOrNull()?.watchInfo?.runningFwVersion
-            },
+            connectedFirmware = ::connectedFirmware,
             connectedWatchType = {
                 libPebble.watchesNow().filterIsInstance<ConnectedPebbleDevice>().firstOrNull()?.watchInfo?.platform?.watchType
             },
@@ -2023,7 +2031,14 @@ class PebbleIntegration(
                 watches.filterIsInstance<ConnectedPebbleDevice>().firstOrNull()?.watchInfo?.platform?.watchType
                     ?: watches.filterIsInstance<KnownPebbleDevice>().maxByOrNull { it.lastConnected }?.watchType?.watchType
             },
-            sunTimesFromWeather = { prefs -> weatherSyncRef.get()?.setsBacklightTimes(prefs) == true },
+            hostOwned = { prefs ->
+                buildMap {
+                    if (weatherSyncRef.get()?.setsBacklightTimes(prefs) == true) {
+                        WatchPrefText.SUN_TIMES.forEach { put(it, WatchPrefsControl.FROM_WEATHER) }
+                    }
+                    if (configStore.current().appearanceFollowDesktop) put(EnumWatchPref.DarkMode.id, WatchPrefsControl.FROM_DESKTOP)
+                }
+            },
         )
         watchPrefsControlRef.set(control)
         log.info {
@@ -2094,6 +2109,25 @@ class PebbleIntegration(
         }
         log.info { "DND ↔ Quiet Time sync on (mode=${config.dndSync.name.lowercase()}, host=${backend.name})" }
         dndSync = DndSync(libPebble, scope, config.dndSync, backend).also { it.start() }
+    }
+
+    /** (Re)start or stop following the desktop's light/dark style on the watch's Dark Mode
+     *  (`appearance.follow_desktop`, [AppearanceSync]). Stops any running follower first, so turning it on pushes
+     *  the desktop's value once; turning it off leaves the watch as it is. Called at boot and when the key changes. */
+    private fun applyAppearance() {
+        appearanceSync?.stop()
+        appearanceSync = null
+        if (!config.appearanceFollowDesktop) {
+            log.debug { "Desktop appearance → watch Dark Mode off (appearance.follow_desktop=false)" }
+            return
+        }
+        if (config.watchPrefs.containsKey(EnumWatchPref.DarkMode.id)) {
+            log.warn {
+                "appearance.follow_desktop is on, so the pinned watch.${EnumWatchPref.DarkMode.id} is not applied; remove one"
+            }
+        }
+        log.info { "Desktop appearance → watch Dark Mode on (appearance.follow_desktop)" }
+        appearanceSync = AppearanceSync(libPebble, scope, PortalDesktopAppearance(), ::connectedFirmware).also { it.start() }
     }
 
     /** Proactively check for newer firmware on each watch connect (throttled to once a day) and, when
@@ -2265,6 +2299,7 @@ class PebbleIntegration(
             "health" -> applyHealth()
             "battery" -> applyBattery()
             "dnd" -> applyDnd()
+            "appearance" -> applyAppearance()
             "notifications" -> log.info { "Notification forwarding ${if (config.notificationForward) "on" else "paused"}" }
             // Only the pinned libpebble3 config changed (re-projected above), which libpebble3 reads live;
             // reloadConfig has logged the key.
@@ -4808,6 +4843,7 @@ internal fun serviceForConfigKey(key: String): String? = when {
     key.startsWith("health.") -> "health"
     key.startsWith("battery.") -> "battery"
     key == "dnd.sync" -> "dnd"
+    key == "appearance.follow_desktop" -> "appearance"
     key == "calendar.todos" -> null
     key in LIBPEBBLE_CALENDAR_KEYS -> "libpebble"
     key.startsWith("calendar.") -> "calendar"

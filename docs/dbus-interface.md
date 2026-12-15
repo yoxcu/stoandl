@@ -297,8 +297,11 @@ names, from the same libpebble3 table; judged by the connected, else the last co
 none known). Such a pref can still be set: it syncs once the watch is updated. `fromweather` marks the two
 night-backlight times while weather sync sets them: weather sync runs (`weather.enabled` with a place, a source or
 GPS) with `weather.backlight_sun_times` on, and the watch has *Change Backlight Color at Night* on and its time zone
-not set by hand (`WeatherSync.setsBacklightTimes`, the rule the pins follow too). The GUI shows them read-only then and
-re-reads the list on a `ConfigChanged` for a `weather.*` key. `type` ∈ **`bool`** (`current`/`allowed`
+not set by hand (`WeatherSync.setsBacklightTimes`, the rule the pins follow too). `fromdesktop` marks `darkMode` while
+`appearance.follow_desktop` is on: stoandl sets it from the desktop's light/dark style. Either is a pref stoandl sets
+itself, so its `watch.*` pin is skipped (one owner per value; `darkModeSchedule`, which requires `darkMode=Schedule`,
+carries no flag of its own). The GUI shows them read-only then and re-reads the list on a `ConfigChanged` for a
+`weather.*` or `appearance.*` key. `type` ∈ **`bool`** (`current`/`allowed`
 = `true|false`), **`number`** (`current` is the value with its unit appended, e.g. `3000 ms`; `allowed`
 is `min..max[ unit]`), **`enum`** (`current` + `allowed` are **display names** like `Standard - Low`,
 not the Kotlin constant — round-trip-safe, `SetWatchPref` accepts either. A code the watch holds that libpebble3
@@ -607,7 +610,7 @@ per-service masters (notifications, weather, calendar, music, health, dnd) are o
 |---|---|
 | `ListWatches` | `name` · `state`(connected/recovery/connecting/disconnected) · `battery`(0–100 or empty) · `transport`(ble/classic or empty) · `color`(#rrggbb or empty) · `accent`(#rrggbb or empty) · `shape`(round/rect) · `updating`(reboot:/prf:`<version>` or empty) |
 | `ListApps` | `uuid` · `type` · `order` · `flags`(⊆ active,sideloaded,config,system,synced) · `title` · `developer` · `version` |
-| `ListWatchPrefs` | `id` · `type` · `current` · `default` · `allowed` · `flags`(⊆ debug,needsfw,fromweather) · `name` · `description` · `section` · `help` · `requires` |
+| `ListWatchPrefs` | `id` · `type` · `current` · `default` · `allowed` · `flags`(⊆ debug,needsfw,fromweather,fromdesktop) · `name` · `description` · `section` · `help` · `requires` |
 | `ListCalendars` | `id` · `name` · `enabled`/`disabled` · `accountId`(owning source id, `discover`, or empty) |
 | `ListCalendarSources` | `id`(`caldav:`/`ical:`/`ics:`…) · `type`(caldav/ical/ics) · `url` · `username` · `label` · `lastError` · `lastSync`(epoch s or empty) — never the password |
 | `ListLanguages` | `id` · `isoLocal` · `displayName` · `installed`(yes/no) · `source`(rebble/github/pebbleos) · `slot`(empty: none) |
