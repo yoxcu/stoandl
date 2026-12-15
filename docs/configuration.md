@@ -908,7 +908,8 @@ and loads the fonts a script needs (Cyrillic, Simplified/Traditional Chinese, Ja
 sideload); stoandl drives it and shows progress.
 
 The packs come from a built-in **catalog** — the official Core app's last in-tree manifest, frozen in
-stoandl (upstream moved the list to a server manifest, which stoandl doesn't fetch: that would be egress).
+stoandl. With `language.download` on, the published PebbleOS translations manifest is merged over it (see
+below); off, the frozen catalog is all stoandl uses and nothing is fetched.
 See what's available with:
 
 ```sh
