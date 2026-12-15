@@ -1344,7 +1344,8 @@ private fun ctlChat(rest: List<String>) {
             if (ref.isNullOrBlank()) return null
             val all = favourites()
             all.firstOrNull { it[0] == ref }?.let { return it }
-            ref.toIntOrNull()?.let { return all.getOrNull(it - 1) }
+            // A position only when there is one: an unnamed favourite's label is its number, which may parse too.
+            ref.toIntOrNull()?.let { all.getOrNull(it - 1) }?.let { return it }
             return all.filter { it.getOrElse(1) { "" }.equals(ref, ignoreCase = true) }.singleOrNull()
         }
         fun statusLine(resp: String): String {
