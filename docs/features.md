@@ -9,10 +9,12 @@ with no UI and no sign-in, talking to the watch over Bluetooth — BLE for moder
 Classic for classic-era ones. Many gaps below are deliberate consequences of that (no health
 dashboard, no account-backed app store); others are genuine TODOs.
 
-Features are grouped by readiness. **[Working today](#working-today)** is implemented and
-hardware-verified — each entry's note flags any remaining caveat. **[Implemented — to be
-tested](#implemented--to-be-tested)** is written but not yet run on hardware (test plan:
-[TESTING.md](../TESTING.md)). **[Not yet implemented](#not-yet-implemented)** is the roadmap.
+Features are grouped by readiness. **[Working today](#working-today)** is implemented and verified on
+hardware, by a test run or by daily use (the 2026-12-16 sign-off: a OnePlus 6 on postmarketOS with a
+Pebble Time 2 on PebbleOS 4.48.3); each entry's note names the rows still open, mostly those that need a
+Time Steel, a second watch or older firmware. **[Implemented — to be tested](#implemented--to-be-tested)**
+is written but its core isn't verified on hardware yet (test plan: [TESTING.md](../TESTING.md)).
+**[Not yet implemented](#not-yet-implemented)** is the roadmap.
 
 ## Working today
 
@@ -20,7 +22,7 @@ tested](#implemented--to-be-tested)** is written but not yet run on hardware (te
 
 Desktop → watch: D-Bus `org.freedesktop.Notifications` → the Pebble timeline. This is the core of
 stoandl and runs automatically once the daemon is up and a watch is connected — no command needed.
-_To be tested:_ also the notifications that never pass through `Notify` — sandboxed (Flatpak) apps on
+It also forwards the notifications that never pass through `Notify` — sandboxed (Flatpak) apps on
 Plasma ≥ 6.7, whose portal notifications plasmashell draws itself, and GApplication apps on GNOME
 (`org.gtk.Notifications`) — see [below](#notifications-from-sandboxed-and-gtk-apps).
 
@@ -30,10 +32,11 @@ Watch → desktop: `Dismiss` / `AncsDismiss` actions mark the notification read 
 close it on the desktop, so dismissing on the wrist clears it there too. Automatic. A `Notify`
 notification is closed with `CloseNotification()`; GNOME ≥ 42's relay refuses that for a live
 notification another app posted, so stoandl then closes it on GNOME Shell's own object, which uses the
-same ids (_to be tested_; `notify-send` never showed the problem because its ids aren't live any more).
-Portal and GTK notifications are removed with their backend's `RemoveNotification` (_to be tested_).
+same ids (`notify-send` never showed the problem because its ids aren't live any more). Portal and GTK
+notifications are removed with their backend's `RemoveNotification`. _Signed off by daily use (2026-12-16;
+[TESTING.md §5.34i–k](../TESTING.md))._
 
-Desktop → watch (`notification.sync_dismissals`, default on, _to be tested_, [TESTING §5.42](TESTING.md)):
+Desktop → watch (`notification.sync_dismissals`, default on; signed off by daily use, [TESTING §5.42](../TESTING.md)):
 a notification closed by the user or its app on the desktop or phone (`NotificationClosed` reason 2 or 3),
 or withdrawn through the portal or GTK, is dismissed on the watch too. A popup that only times out into
 the history stays. Extensions' `closeNotification` (message read elsewhere) takes the same path.
@@ -43,11 +46,11 @@ Dismissals* (`notifDismissalSync`, Watch settings) takes a notification dismisse
 replied to on the wrist, out of the watch's notification history too, and a notification re-sent under the
 same id after a dismiss isn't shown again. Without it the item only leaves the popup and stays in the history.
 The two stay separate switches: `notification.sync_dismissals` decides what stoandl tells the watch, the watch
-setting what the watch does with it (_to be tested_, [TESTING §5.83](../TESTING.md)).
+setting what the watch does with it (signed off by daily use, [TESTING §5.83](../TESTING.md)).
 
 Actions from the watch's history: stoandl advertises capability bit 3, so Reply, Mute, app actions and
 Dismiss are offered on a notification opened from the watch's Notifications app, not only on the popup
-(_to be tested_, [TESTING §5.42](TESTING.md)).
+(signed off by daily use, [TESTING §5.42](../TESTING.md); on the Time Steel, 5.42d, still open).
 
 ### App / watchface management
 
@@ -96,18 +99,18 @@ _Implemented — to be tested ([TESTING.md §5.33f](../TESTING.md)):_ with the l
 reaches only an allow-list of host methods (before, any Java method), intercepted XHRs (timeline-pin
 apps) fire `onload`, and a reused `XMLHttpRequest` sends again.
 
-_Implemented — to be tested ([TESTING.md §5.70q–r](../TESTING.md)):_ an XHR ends instead of hanging on a
+_Signed off by daily use (2026-12-16; [TESTING.md §5.70q–r](../TESTING.md)):_ an XHR ends instead of hanging on a
 dead link: 15 s to connect, then the app's `xhr.timeout` (60 s when it sets none) for the whole request,
 with `timeout` and `loadend` events; `abort()`, and closing the app, stop a request in flight and close its
 connection. A failed request logs one WARN line with its host only, no stack trace and no query (which often
 carries the location or an API key); `STOANDL_LOG=DEBUG` adds its stack.
 
-_Implemented — to be tested ([TESTING.md §5.73m–n](../TESTING.md)):_ a connection closes right after its
+_Signed off by daily use (2026-12-16; [TESTING.md §5.73m–n](../TESTING.md)):_ a connection closes right after its
 last answer instead of idling in a pool until the server closes it (whose FIN woke a sleeping phone; a
 half-closed pooled connection also failed the next request with `EOFException`), and an app's HTTP client
 ends with its session.
 
-_Implemented — to be tested ([TESTING.md §5.72](../TESTING.md)):_ PKJS sessions start on one shared GraalJS
+_Signed off by daily use (2026-12-16; [TESTING.md §5.72](../TESTING.md)):_ PKJS sessions start on one shared GraalJS
 engine (one per host-access policy, so PKJS and plugins get one each) with the shims parsed once, so an app's
 JS starts 2–3× faster (warm JVM on x86: ~45–57 ms → 13–25 ms per session), and Truffle's per-launch
 "fallback runtime" warning is gone from the journal.
@@ -144,23 +147,24 @@ notification timeout can't be set below 15 s (shorter ones vanish without a vibe
 two settings, `systemTextSize` and `notifTextSize` (upstream PR #443, cherry-picked), which the phone can
 set from fw 4.39; the old `textStyle` is gone.
 
-_Implemented — to be tested ([TESTING.md §5.64](../TESTING.md)):_ `dndNotificationBacklight` (PebbleOS 4.41),
-the Quiet Time switch that stops notifications lighting the screen, listed under Quiet Time in the GUI.
+_Signed off by daily use (2026-12-16; [TESTING.md §5.64](../TESTING.md)); a watch below 4.41 (5.64d) is still open:_
+`dndNotificationBacklight` (PebbleOS 4.41), the Quiet Time switch that stops notifications lighting the
+screen, listed under Quiet Time in the GUI.
 A setting a firmware release introduced carries that release in libpebble3 (`WatchPref.minFirmware`, a fork
 addition: this one, the 4.39 text sizes, and the 4.22–4.37 keys `lightPreset`, `lightDynamicMode`,
 `language`, `musicShowAlbumArt`, `dndAutoDismiss` and `unitsWind`): libpebble3 doesn't send it to an older watch, which would
 reject the key and have it re-sent on every connect, stoandl skips a `watch.*` pin for it on such a watch
 and says so on `settings set`, and `stoandl settings` names the release in its description.
 
-_Implemented — to be tested ([TESTING.md §5.5q](../TESTING.md)):_ quick-launch buttons also take the
+_Signed off by daily use (2026-12-16; [TESTING.md §5.5q](../TESTING.md)):_ quick-launch buttons also take the
 firmware system actions the official app offers — Quiet Time, Backlight, Motion Backlight, Airplane Mode,
 Toggle Touch, Timeline Past, Timeline Future, Clear Notifications (libpebble3's `SYSTEM_SHORTCUTS`, in its
 order) — by name in the CLI and config and from the GUI's dropdown, and list them
-by name (the hold-Back and tap-Down defaults showed as raw UUIDs before). _Implemented — to be tested
-([TESTING.md §5.5r](../TESTING.md)):_ the fw 4.39 Toggle Touch action, offered only for a touch watch (Pebble
+by name (the hold-Back and tap-Down defaults showed as raw UUIDs before). _Signed off by daily use (2026-12-16; [TESTING.md
+§5.5r](../TESTING.md)):_ the fw 4.39 Toggle Touch action, offered only for a touch watch (Pebble
 Time 2, Pebble Round 2) on 4.39 or later and marked "touch watches only" while no watch is connected.
 libpebble3 (fork) doesn't send it to a watch without it, which would read it as an uninstalled app (a tap on
-such a button reboots firmware older than 4.40). _Implemented — to be tested ([TESTING.md 5.77r](../TESTING.md)):_
+such a button reboots firmware older than 4.40). _Signed off by daily use (2026-12-16; [TESTING.md 5.77r](../TESTING.md)):_
 Clear Notifications (PebbleOS 4.38+, every watch), gated the same way.
 
 ### Bluetooth Classic transport
@@ -189,7 +193,8 @@ SQLite JNI library, which on musl is handled by `SqliteNative` (see
 
 _Fixed 2026-09-29: when a config file existed but omitted `classic.discover`, Classic discovery was off
 (an absent key was read as `false`), so a Time / Time Steel never showed up in `watch pair`. An absent
-key now means on. To be tested ([TESTING.md §5.32d](../TESTING.md))._
+key now means on. Signed off by daily use (2026-12-16; [TESTING.md §5.32d](../TESTING.md)); pairing a Time
+Steel with it (5.32d3) is still open._
 
 See [devices.md](devices.md) for how to enable and use it, and
 [configuration.md](configuration.md#bluetooth-classic) for the config keys.
@@ -216,7 +221,7 @@ stoandl watch repair B349 [--yes] # re-pair ONE watch by name/substring (forgets
 stoandl watch unpair [name]       # forget watches on this host — all of them, or just the named one
 ```
 
-_Implemented — to be tested ([TESTING.md §5.32e](../TESTING.md)):_ a pairing you decline (or leave
+_Signed off by daily use (2026-12-16; [TESTING.md §5.32e](../TESTING.md)):_ a pairing you decline (or leave
 unanswered for 60 s) ends the window and isn't retried: no further pairing requests reach the watch
 until you open the next pairing window. A pairing window also discovers with the display off
 (it's an explicit request), but only while the host is awake, so keep a phone that
@@ -247,8 +252,8 @@ own evidence, the two cases above: repeated authentication-failure disconnects (
 notification deletes nothing until you tap it), or a pairing already gone on this computer.
 `bluetoothctl remove` deletes BlueZ's record of the watch too, so that "pairing removed" notice only
 comes once BlueZ sees the watch again. These alerts stay on the desktop; they are not sent to a watch.
-_Implemented — to be tested: the failure-count "stale-bond reaper" that deleted a good bond after an
-adapter reload is gone ([TESTING.md §5.32c](../TESTING.md))._
+The failure-count "stale-bond reaper" that deleted a good bond after an adapter reload is gone.
+_Signed off by daily use (2026-12-16; [TESTING.md §5.32c](../TESTING.md))._
 
 ### Automatic reconnect
 
@@ -286,7 +291,7 @@ player; `playerctld` is skipped so it doesn't duplicate. On by default (`music.e
 no egress, no command — it just tracks whatever's playing. A player that can seek but can't change
 track (a podcast or audiobook app, a single video) gets ±15 s seeks from next/previous instead, and the
 watch shows fast-forward/rewind for it; a seek on the desktop updates the watch's progress at once
-(_to be tested_, [TESTING §5.43](../TESTING.md)).
+([TESTING §5.43](../TESTING.md)).
 
 _Hardware-verified. Note: stoandl must identify as `OSType.Android` in the PhoneAppVersion handshake
 (`PebbleIntegration` overrides the JVM default `OSType.Unknown`) — the firmware gates its music path
@@ -343,9 +348,10 @@ Recurrence (RRULE/RDATE, minus EXDATE) is expanded with ical4j; all-day events, 
 and event reminders (VALARM) are handled. Refreshes on `calendar.sync_interval`, on local `.ics`
 change (filesystem watch), and on demand. On only when a `calendar.*` source is configured; local
 sources are egress-free. Manage sources from the GUI (**Settings → Calendars**) or the CLI; changes
-apply live (no restart). _**Hardware-verified** — local `.ics`, CalDAV (incl. auto-discovery),
-iCal-URL feeds and local DE-discovery (`calendar.discover`): pins, reminders, enable/disable,
-deletion. [TESTING.md §5.7](../TESTING.md). Known gaps (the rest of libpebble3's calendar surface is
+apply live (no restart). _**Hardware-verified** — local `.ics`, CalDAV (incl. auto-discovery) and
+local DE-discovery (`calendar.discover`, signed off by daily use 2026-12-16, §5.60): pins, reminders,
+enable/disable, deletion. [TESTING.md §5.7](../TESTING.md). iCal-URL feeds are still to be tested
+(§5.58). Known gaps (the rest of libpebble3's calendar surface is
 not done):_
 
 - _**RSVP / pin actions** — the watch doesn't show Accept/Maybe/Decline/Cancel on calendar pins
@@ -358,13 +364,13 @@ not done):_
 - _**GNOME EDS / KDE Akonadi *online* calendars** (Google/Nextcloud/MS) aren't read from the native
   store — reach them via `calendar.ical_urls` or `calendar.caldav`. A GNOME EDS reader (raw D-Bus, to
   avoid a musl-breaking native `libecal` dep) is a possible future addition._
-- _Minor: calendar **color** is left default; a singly-**edited recurring occurrence** shows at its
-  original time (detached `RECURRENCE-ID` overrides are skipped to avoid duplicates)._
+- _Minor: a singly-**edited recurring occurrence** shows at its original time (detached `RECURRENCE-ID` overrides are skipped to avoid duplicates)._
 
-_Implemented — to be tested ([TESTING.md §5.56a, §5.33l](../TESTING.md)):_ all-day events are sent at
-UTC midnight of their date, which the watch expects (east of UTC they landed on the previous day), and with the libpebble3 bump a reminder offers Dismiss/Snooze on the watch.
+_Signed off by daily use (2026-12-16; [TESTING.md §5.56a](../TESTING.md)):_ all-day events are sent at UTC midnight of their date,
+which the watch expects (east of UTC they landed on the previous day). _Implemented — to be tested
+([TESTING.md §5.33l](../TESTING.md)):_ with the libpebble3 bump a reminder offers Dismiss/Snooze on the watch.
 
-_Implemented — to be tested ([TESTING.md §5.61a–c](../TESTING.md)):_ a local `.ics` file is parsed again
+_Signed off by daily use (2026-12-16; [TESTING.md §5.61a–c](../TESTING.md)):_ a local `.ics` file is parsed again
 only when its content changed, not on every sync tick or vdirsyncer rewrite (a read and a checksum
 instead); a weekly series with a date-only `UNTIL` on a timed start (old Outlook/Thunderbird data) and a
 recurring event in floating time expand instead of failing; `calendar.todos` no longer starts a calendar
@@ -373,10 +379,10 @@ sync, and the reminder settings start one, not two.
 See [configuration.md](configuration.md#calendar).
 
 Reminders, declined events and the reminder vibration are configurable (`calendar.reminders`,
-`calendar.show_declined`, `calendar.reminder_vibe`), live without a restart (_to be tested_,
-[TESTING §5.43](../TESTING.md)).
+`calendar.show_declined`, `calendar.reminder_vibe`), live without a restart
+([TESTING §5.43](../TESTING.md)).
 
-_Implemented — to be tested ([TESTING.md §5.73](../TESTING.md)):_ each source says why its last read
+_Signed off by daily use (2026-12-16; [TESTING.md §5.73](../TESTING.md)):_ each source says why its last read
 failed and when it last read fine (`stoandl calendar sources`: `problem: Sign-in failed (401)`, `last sync:
 just now`; the GUI shows the same per source and can browse for a local `.ics` file or folder).
 
@@ -397,8 +403,8 @@ libpebble3's `ScreenshotService` does the protocol work over the SCREENSHOT endp
 `ImageBitmap` that is a null stub on the JVM/desktop build. stoandl encodes the pixels to PNG with a
 tiny `Deflater`-based encoder (no `java.awt`/`ImageIO`, so it stays portable on musl/postmarketOS).
 Works on colour (Basalt/Chalk/Emery) and 1-bit classic Pebbles alike. Purely local — no egress.
-_Hardware-verified. [TESTING.md §5.15](../TESTING.md)._ _Implemented — to be tested
-([TESTING.md §5.73](../TESTING.md)):_ the capture runs as a daemon watch task (D-Bus `TakeScreenshot` answers
+_Hardware-verified. [TESTING.md §5.15](../TESTING.md)._ _Signed off by daily use (2026-12-16; [TESTING.md
+§5.73](../TESTING.md)):_ the capture runs as a daemon watch task (D-Bus `TakeScreenshot` answers
 at once, `TaskStatus` follows it), so a slow transfer never freezes the GUI; with no path it lands in the
 XDG Pictures/Screenshots folder (localized names included), and the GUI shows a preview with *Open* and
 *Open folder*.
@@ -575,14 +581,14 @@ listener. **Mute from the wrist works**: every forwarded notification carries a 
 action** in its on-watch action menu (the same Generic timeline action the official Android app
 attaches); selecting it round-trips back and mutes host-side — no BlobDB sync needed. Since 2026-11-30 it
 mutes for one hour ("Mute *app* 1h"), not for good: a stray press on it, right above Dismiss, had silenced
-NeoChat for the rest of a day without a trace in `stoandl status` (_to be tested_, [TESTING.md §5.95](../TESTING.md)). **Per-app
+NeoChat for the rest of a day without a trace in `stoandl status` ([TESTING.md §5.95](../TESTING.md)). **Per-app
 styling** is applied host-side at send time, so it renders on the watch with no sync. There is no
 per-app *settings menu* on current Core/PebbleOS firmware (Settings → Notifications is global-only),
 so the opt-in `notification.sync_to_watch` defaults off. _**Hardware-verified** — host-side mute,
 weekday/weekend schedules, temporary mutes, persistence, the wrist "Mute" action and per-app styling
 all confirmed. [TESTING.md §5.18](../TESTING.md)._ See [configuration.md](configuration.md#per-app-notification-settings).
 
-_Implemented — to be tested ([TESTING.md §5.73](../TESTING.md)):_ `notif mute-all` is now one temporary
+_Signed off by daily use (2026-12-16; [TESTING.md §5.73](../TESTING.md)):_ `notif mute-all` is now one temporary
 state apart from the per-app mutes (a duration or `today`, kept across a restart): it no longer overwrites
 each app's own mute, so `unmute-all` gives back a `weekdays` app its schedule, and it also holds back apps
 not seen before. `stoandl notif list`, `stoandl status` and the GUI's Watch tab show it while it lasts.
@@ -603,7 +609,7 @@ stoandl support --coredump      # also pull a coredump off the watch, if it has 
 blocks). `stoandl support` builds a resilient `.tar.gz` bug-report bundle: watch logs + watch info +
 (opt-in `--coredump`) a coredump, plus the daemon log (`/tmp/stoandl*.log`), the newest 5 JVM crash
 reports (`stoandl-hs_err_pid*.log` in `$XDG_RUNTIME_DIR` or, under OpenRC, `/run/stoandl`, where the
-shipped services put them, and only files the user owns; to be tested,
+shipped services put them, and only files the user owns;
 [TESTING.md §5.32f](../TESTING.md)), the stoandl version, and
 your `stoandl.conf` **with secrets redacted** (CalDAV passwords and any credentials/tokens in URLs →
 `***`). It degrades gracefully — with no watch (or no daemon) it still produces a bundle and notes in
@@ -611,7 +617,7 @@ your `stoandl.conf` **with secrets redacted** (CalDAV passwords and any credenti
 `gatherLogs` / `getCoreDump` / `WatchInfo`. No egress — nothing is uploaded (unlike the official app's
 Core backend). An output argument may be a filename, an existing directory, or a not-yet-existing
 `dir/` (created for you); omit it for a timestamped name (`logs` in Documents/stoandl, `support` in the
-cwd; _to be tested, [TESTING.md §5.73](../TESTING.md)_). Review the archive before
+cwd; [TESTING.md §5.73](../TESTING.md)). Review the archive before
 sharing: the watch logs can still contain personal data. _**Hardware-verified** — watch-log capture,
 watch info, coredump and the full bundle. [TESTING.md §5.16](../TESTING.md)._
 
@@ -718,11 +724,6 @@ through 30 only when those 10 have nothing for the board (two requests then). `f
 always ask afresh. A refresh that fails (GitHub answers 403 once the hourly budget is used up) keeps
 answering a good result that is still fresh instead of an error. A new flash changes the running version, so the next check after it is fresh too.
 
-## Implemented — to be tested
-
-Implemented but not yet fully verified on hardware — each entry's note says what's confirmed and
-what's still pending. Test plan: [TESTING.md](../TESTING.md).
-
 ### libpebble3 on current upstream
 
 The libpebble3 fork sits on upstream `coredevices/libpebble3` `de47e36f` (fork branch
@@ -731,8 +732,9 @@ use since 2026-10-20 and is tagged `stoandl-ec2156cc`).
 The database moves from schema 49 to 54 on the first start, one way, so take a `stoandl backup` before
 upgrading ([TESTING.md 5.77a](../TESTING.md)). Upstream dropped its JVM support and hid most of its API; the
 fork keeps the JVM target, and the daemon now builds libpebble3 through one host object instead of
-overriding parts of it (nothing a user sets changes). Offline everything passes; the hardware rows are _to be
-tested_ ([TESTING.md §5.77](../TESTING.md)). What changes for a user:
+overriding parts of it (nothing a user sets changes). Offline everything passes. _Signed off by daily use (2026-12-16; [TESTING.md §5.77](../TESTING.md)); the
+recovery downgrade (5.77h), the language-pack rows (5.77n–o, 5.77x–z) and find my phone (5.77s) are still
+open._ What changes for a user:
 
 - **New:** find my phone from the watch, the PKJS `WebSocket`, audio streams and permission queries for
   watchapps, several language packs on one watch (entries below).
@@ -760,7 +762,7 @@ tested_ ([TESTING.md §5.77](../TESTING.md)). What changes for a user:
 - **Startup:** if libpebble3 never lists the known watches, the daemon exits after 2 minutes so systemd
   restarts it ([TESTING 5.77w](../TESTING.md)).
 
-_Implemented — to be tested ([TESTING.md §5.97](../TESTING.md)):_ the fork then merged upstream `1117046d`
+_Signed off by daily use (2026-12-16; [TESTING.md §5.97, §5.98](../TESTING.md)):_ the fork then merged upstream `1117046d`
 (2026-12-15, branch `stoandl-bump-1117046d`, 45 commits past `de47e36f`). The database moves to schema 58 on the
 first start, one way again, so take a `stoandl backup` first ([TESTING 5.97a](../TESTING.md)). What changes:
 
@@ -787,11 +789,12 @@ first start, one way again, so take a `stoandl backup` first ([TESTING 5.97a](..
   Display and the touch rows outside the Time 2 and Round 2, the Timeline Quick View fit for unsupported faces
   outside the Time 2, Dynamic Backlight on the Pebble 2 Duo, the accent colour on a black-and-white watch. The
   built-in Watch Settings plugin leaves them out and refuses them too ([TESTING 5.98d](../TESTING.md)).
-- Upstream's Chat (the watch's Send Text app) isn't offered yet: no Chat app in the locker.
+- Upstream's Chat (the watch's Send Text app) is offered only with `chat.enabled`
+  ([Send Text from the watch](#send-text-from-the-watch-sms-through-modemmanager), to be tested).
 
 ### Notification cards on PebbleOS 4.48 and older firmware
 
-_Implemented — to be tested ([TESTING.md §5.100](../TESTING.md)):_
+_Signed off by daily use (2026-12-16; [TESTING.md §5.100](../TESTING.md)); the Time Steel rows are still open._
 
 - **App name as a header or banner:** `notification.app_name` (and an app's `--app-name`) takes `header`
   (*Header / banner* in the GUIs), which sends the app name as the watch's AppName attribute. Up to PebbleOS 4.47,
@@ -820,6 +823,665 @@ _Implemented — to be tested ([TESTING.md §5.100](../TESTING.md)):_
 
 Off-device: `NotificationLayoutTest`, `NotificationTextAttributesTest`, `NotificationStyleTest`,
 `ActionResultTest`, `TextFoldTest`; the GUI's mock smoke logs the header preview.
+
+### Calendar pin icon and colour
+
+As in the official app (libpebble3 `231a0b12`, `d65a84e9`). _Signed off by daily use (2026-12-16; [TESTING.md §5.102](../TESTING.md));
+the Time Steel rows are still open._
+
+- **Icon:** each calendar's pins can have their own icon instead of the calendar icon: `stoandl calendar icon
+  <id|name> <icon|default>`, or the *Pin icon* row under an enabled calendar on Settings → Calendar → Accounts and
+  feeds (the per-app notification icons). Any icon the watch has a small version of (`stoandl notif styles`). The
+  icon, like a calendar's on/off choice, stays with the calendar while its address does (the CalDAV calendar's or
+  feed's URL, the file's path), a rename on its server included, and also while the calendar is away for a while:
+  `calendar.enabled` off, a sync that couldn't list it, its source removed and added again, a restart in between
+  (stoandl remembers it in `calendar-memory.json` once libpebble3 has dropped the calendar). A file moved under a
+  new name starts on the calendar icon again. `calendar list` shows it.
+- **Colour:** each calendar's pins take the calendar's colour as their background, with black or white text,
+  whichever reads (`calendar.pin_colors`, on by default, as upstream; the GUI's *Calendar colours*). The colour is
+  CalDAV's `calendar-color` (what Nextcloud, Radicale, iCloud and most clients set), or a calendar file's or iCal
+  feed's `X-APPLE-CALENDAR-COLOR` or `COLOR`. A file's or feed's colour is read with its events, so a new or
+  changed one reaches the pins one sync later. The watch shows the nearest of its 64 colours (rounded now, by
+  libpebble3's `toProtocolNumber`).
+
+Off-device: `CalendarChoiceTest`, `CalendarColorTest`, `CalendarMemoryTest`, `LibPebbleConfigProjectionTest`;
+upstream's `CalendarPinIconTest` and `CalendarPinColorTest` run in the fork's jvmTest, with the fork's
+`CalendarUserColumnsJvmTest` (a choice made during a sync stands); the GUI's mock smoke picks a pin icon.
+
+### Heart rate zones and each workout's heart rate
+
+As in the official app, the heart rate zones follow from the age: libpebble3 puts the watch's Fat Burn,
+Endurance and Performance zones at 50, 70 and 85 % of the heart rate reserve (220 − age minus the resting heart
+rate). `stoandl health profile` lists them read-only as `hr_zones` (GUI: Settings → Health & battery → Health
+profile, *Heart rate zones*), and a new age, birth year or resting heart rate moves them. Each workout now
+carries its heart rate, from the minute records it spans: its average and highest reading and the minutes in
+each zone, in `activities.ndjson` (`avg_hr`, `max_hr`, `hr_zone_min`), as AVG and MAX in `stoandl health
+activities`, and on the Health tab's new *Workouts* card (one row per walk, run or workout of the period, with
+a zone bar). Without *HR during activities* (`hrm_activity`) the watch measures only every 10 minutes or less
+often, so a short workout often shows none, and the row says so. _Signed off by daily use (2026-12-16; [TESTING.md §5.84, 5.77p](../TESTING.md))._
+
+### Blood oxygen (SpO2)
+
+The Time 2 measures blood oxygen in the background while you are still, and from PebbleOS 4.42 its Settings →
+Health keeps the on/off switch and the interval in one 3-byte `spo2Preferences` record, synced like the heart
+rate one. stoandl reads and writes it: `stoandl health profile set spo2 on|off` and `spo2_interval
+10min|30min|1h|off` (no 5 minutes: the firmware measures SpO2 every 10 minutes at most), and a change on the
+wrist shows up in `stoandl health profile`. The record also holds the *during activities* byte (a wrist
+toggle on 4.42–4.44, unused from 4.45), which stoandl hands back unchanged. Below 4.42 the firmware has another layout, so libpebble3 holds the record
+back until the watch runs 4.42; `health profile` and the GUI say why the rows don't apply (`needs a Time 2`,
+`needs PebbleOS 4.42`), and a set is still stored. The readings themselves come in every minute record (v14)
+on PebbleOS 4.38.0–4.38.1 and from 4.39.0 (4.38.2 went back to v13, without them) and were dropped; libpebble3 now stores them (database version 58 since the 1117046d merge, the fork's own;
+earlier minutes keep 0). They reach `samples/<date>.ndjson` (`spo2`, `spo2_q`), `daily.ndjson` (`spo2_avg`,
+`spo2_min`), `GetHealthSeries("spo2")`, and the GUI: a *Blood oxygen* card on the Health tab (a day's readings
+as dots with the average and lowest, daily average bars for a week or month) and on the Health profile page.
+Off-device: `HealthProfileTest`, `HealthSeriesTest`, fork `Spo2PreferencesValueTest`,
+`HealthDataParserSpo2Test`, `Room58MigrationTest`; GUI smoke (`stoandl-smoke: health spo2 …`, `health
+profile spo2 …`, `MOCK_FW=v4.41.1` for the locked rows). _Signed off by daily use (2026-12-16; [TESTING.md §5.91](../TESTING.md)); the rows for a
+watch below 4.42 and the Time Steel are still open._
+
+### Do Not Disturb on the watch: quiet notifications, calls that ring, answer on speaker
+
+This device's Do Not Disturb now reaches the watch the way a phone's does in the official app, through one
+reader of the desktop's state (GNOME's `show-banners`, Plasma's `Inhibited`, read per notification and per
+call, off when it can't be read within half a second):
+
+- **Quiet notifications:** while Do Not Disturb is on, stoandl marks each notification silent (desktop and
+  extensions alike; urgent ones, such as alarms, never). A Time 2 or Round 2 on PebbleOS 4.44 or later with
+  *Respect Phone Do Not Disturb* on (`notifRespectPhoneSilence`, Watch settings) puts them into its history
+  without popup, vibration or backlight. Watches that take no watch settings (Pebble Time, Time Steel) have
+  `notification.respect_dnd` instead, which drops them. A watch that takes watch settings but runs firmware
+  below 4.44 has neither switch: libpebble3 picks by whether the watch takes watch settings, not by version. `dnd.sync`, which mirrors Do Not Disturb into the
+  watch's manual Quiet Time, is independent of both.
+- **Calls that ring:** with the watch's switch on, a call during Do Not Disturb stays off the watch unless
+  `call.dnd_allow` (Settings → Notifications → Calls → *Ring during Do Not Disturb*) names its number or
+  contact (a number under nine digits only exactly); a missed call still becomes a timeline pin.
+- **Answer on speaker** (`call.answer_on_speaker`): a call answered on the watch moves to the loudspeaker
+  through callaudiod (GNOME Calls, Plasma Dialer), unless a headset or Bluetooth audio is in use.
+
+_Signed off by daily use (2026-12-16; [TESTING.md §5.83](../TESTING.md)); the Time Steel rows (`notification.respect_dnd`)
+are still open._
+
+### Dark Mode follows the desktop (PebbleOS 4.48)
+
+With *Follow desktop appearance* on (`appearance.follow_desktop`, Settings → Firmware & language → Watch
+appearance, or the switch above Dark Mode in Watch preferences), the watch's Dark Mode follows this device's
+light/dark style: the desktop portal's `color-scheme` (GNOME, Phosh and Plasma all serve it), read when it turns on
+or stoandl starts and followed from then on through the portal's change signal, with no polling; stoandl never
+starts the portal itself, it reads it once the session has. Dark turns Dark Mode on, light turns it off (GNOME's and
+Phosh's Default, "no preference" to the portal, is light; this overrides a Scheduled Dark Mode). Besides that first
+read, stoandl only writes when the desktop's style really changes, so a change made on the wrist stays until the next
+flip or the next stoandl start; turning the switch off leaves the watch as it is. While it is on, Dark Mode is locked
+in the GUI (*Follows your desktop*, the `fromdesktop` flag) and a `watch.darkMode` pin is not applied. For a watch
+older than 4.48 the value is held back like any newer setting and sent once the watch is updated. Local only.
+_Signed off by daily use (2026-12-16; [TESTING.md §5.99](../TESTING.md))._
+
+### Watch settings the watch's firmware can't take yet
+
+What a watch's firmware takes now comes from one table in libpebble3 (fork), and stoandl shows it:
+
+- **Newer prefs:** on firmware too old for a pref (the 14 of PebbleOS main on 4.47.x: dark mode, touch,
+  speaker, theme colour, …) `ListWatchPrefs` flags it `needsfw`, and the GUI's Watch preferences put such rows
+  read-only in a last collapsed group, *Needs newer watch firmware*. The dark-mode schedule sits under Dark Mode.
+- **Newer options:** wind in m/s or knots needs PebbleOS 4.42 (4.41 resets the watch to Automatic), the vibe
+  scores Double Pulse Medium to Imperial 4.38. An older watch isn't offered them; one set anyway (a `watch.*`
+  pin, `settings set`) waits until the watch is updated, and `settings set` says so.
+- **Unknown values:** a code the watch holds that libpebble3 has no option for (a vibe score newer than it)
+  reads `Unknown (n)` instead of the default, is written back as it is, and `settings reset` resets it.
+- **Standby Mode:** before PebbleOS 4.43 switching it off from stoandl only takes effect once the watch toggles
+  it, charges or restarts; the row's help says so.
+
+_Signed off by daily use (2026-12-16; [TESTING.md §5.80](../TESTING.md)); the rows for older firmware (4.41, below 4.43)
+and the Time Steel are still open._
+
+### Quiet Time schedules (PebbleOS 4.42)
+
+PebbleOS 4.42 replaced the weekday and weekend Quiet Time hours with up to five schedules, each on every day,
+weekdays, weekends or chosen days, and moved the old two into the first two when it updated. libpebble3 (fork)
+now reads and writes them (`qtSchedule0` to `qtSchedule4`; upstream doesn't have them yet), and stoandl shows them:
+
+- **Watch settings:** on a watch with 4.42 or later, `stoandl settings` and the GUI's Watch preferences list
+  *Schedule 1* to *Schedule 5* under Quiet Time instead of the four weekday and weekend rows, which that firmware
+  only mirrors from the first two schedules. `stoandl settings set qtSchedule2 Mon,Wed 22:00-07:00` adds one
+  (`weekdays`, `weekends`, `every day` or day names; `off …` keeps it but turns it off; `none` deletes it), and
+  stoandl no longer sends the old keys to such a watch. In the GUI a schedule's switch turns it on or off and a
+  tap opens it (days, hours, Delete); the unused ones are one *Add schedule* row. Older firmware and the Time
+  Steel keep the weekday and weekend rows. A watch paired before the fork knew the schedules is asked for all
+  its settings once on its next connect, so the ones it already has show up.
+- **The rule:** a period past midnight belongs to the day it starts (a Wednesday 22:00–07:00 schedule covers
+  Thursday 02:00), except in a schedule carried over from the old weekday or weekend hours, which keeps the old
+  rule until its days change.
+- **Quiet Time pause:** `power.quiet_time_link_off` follows the schedules on a 4.42 watch once it has synced one:
+  the link pauses while any schedule that is on is active; an older watch keeps the weekday and weekend rule even
+  with schedules stored ([deep-sleep.md](deep-sleep.md#quiet-time-pause)).
+- **Plugins:** the built-in Watch Settings plugin leaves the weekday and weekend keys out on such a watch and
+  refuses a write of them, naming the schedules.
+
+_Signed off by daily use (2026-12-16; [TESTING.md §5.81](../TESTING.md)); the Time Steel rows are still open._
+
+### Weather: the watch's temperature unit, the full forecast, night backlight
+
+Three upstream weather features, from the same Open-Meteo request and the same `weather.enabled` opt-in (nothing
+new is contacted):
+
+- **Temperature unit:** weather follows the watch's Temperature setting (`unitsTemperature`, PebbleOS 4.45), so a
+  watch on miles and °C gets Celsius and its "Below freezing" warning at 0 °C. Automatic, and firmware before
+  4.45, keep the distance units. A change of either refetches at once, and so does a watch that wants another
+  unit as it connects (the Time Steel and the Time 2 taking turns). The Weather plugin labels by the same rule.
+- **The full forecast:** a Time 2 or Round 2 (the v4 weather record, PebbleOS 4.39+) gets the 7-day list, today's
+  and tomorrow's hourly curve, UV, wind (sent in mph; the watch shows its own unit), feels-like, humidity,
+  precipitation and the place's UTC offset; firmware that reads hourly precipitation (PebbleOS 4.48) gets that
+  too. Older
+  watches keep the v3 record. The Weather plugin's `hourly_*` and `daily_*` series are filled from it.
+- **Night backlight follows the sun** (`weather.backlight_sun_times`, on by default, as upstream): each refresh
+  sets the Time 2's *Change Backlight Color at Night* times to the main place's sunrise and sunset (PebbleOS
+  4.42), unless that is off or the watch's time zone is set by hand. The two times now list as `HH:MM`
+  (`stoandl settings set lightColorSunriseMinute 6:45`); the GUI puts the switch under the night colour and shows
+  the times read-only while weather sync sets them (one daemon rule, which the `watch.*` pins follow too).
+
+_Signed off by daily use (2026-12-16; [TESTING.md §5.82](../TESTING.md)); the Time Steel rows are still open._
+
+### PKJS: WebSocket, audio streams, permission queries
+
+Watchapp companion JS gets three APIs the official app's PKJS has: `WebSocket` (on libpebble3's shared client;
+while plugins are on, refused for a host the app's network permission doesn't cover, and counted in its data
+usage), the watch microphone's audio as `audiostream` events (while plugins are on and the app holds the microphone
+permission; the daemon's libspeex decodes it), and
+`Pebble.permissions.query()`, which answers without asking. Every XHR redirect hop is now checked against the
+app's network permission before it is followed, and https→http is never followed. A `WebSocket` whose
+handshake is redirected fails (`onerror`, then `onclose`), as in a browser, so it never reaches a host the
+check didn't see. Off-device: fork `GraalJsRunnerTest`. _Signed off by daily use (2026-12-16; [TESTING.md 5.77j–l](../TESTING.md)); the redirected
+`WebSocket` handshake on hardware ([§5.79](../TESTING.md)) is still open._
+
+### Settings pages: only the app's granted hosts, `Pebble.openUrl`
+
+As in the official app, an app's settings page (served by the daemon, opened in your browser) is held to the
+app's network permission while plugins are on. The page itself, and each redirect on the way to it, must be
+a host the app may reach, and the app's permission request is recorded as for its own requests (asked on the
+watch and the desktop while the app runs on the watch; otherwise answer it in the GUI or with `stoandl perms`).
+A page URL whose own host isn't allowed opens nothing (`stoandl config` says "No config page available"); a
+redirect to such a host, or a reload after the permission was revoked, shows "<app> may not load <host> for its
+settings page" with the command that allows it (`stoandl perms allow <app> <permission>`, the permission the
+check used: `Internet/<host>`, `LocalNetwork`, or `GlobalInternet` for a legacy app); open the settings again
+after allowing it. An app that declares its domains gets a `Content-Security-Policy` naming them (each with its
+subdomains) and the page's own host, on any port, next to the page server: whatever the page fetches, opens a
+`WebSocket` to, frames or posts goes to those hosts only (the browser console shows the refusal), workers are
+refused, and WebRTC is taken away in the page and the same-origin windows it opens or frames. Navigations,
+`window.open` and links to other hosts are cancelled with a console warning (navigations need a browser with
+the Navigation API). This keeps honest pages honest, not a hostile one out: a frame reached as `window[0]`
+keeps WebRTC, and a navigation the browser won't let a page cancel still goes. So a page that loads its scripts
+or fonts from a CDN needs that host granted too. An app allowed every host, and every app while plugins are off,
+loads as before. A settings page from the pbw (`configPage`) also gets `Pebble.openUrl(url)`, whether or not
+its PKJS or plugin is running: the browser asks "Open <url>?" and opens it in a new tab (any host: you saw
+it); only http(s), and it resolves false when declined or when the browser blocks the popup (call it from a
+click). App store links aren't supported. Off-device: `ConfigPageServerTest`, `ConfigPageBridgeTest`. _Signed off by daily use (2026-12-16; [TESTING.md §5.86](../TESTING.md))._
+
+### Notification history groups, the notification on screen
+
+The watch's notification history (PebbleOS 4.39+) groups notifications by their Sender attribute, else by
+the title. An extension's `notify` can now name one (`sender`, cut to 64 bytes): the Matrix extension sends a
+group room's name, so a room's messages from several people share one group labelled with the room, and a
+direct chat groups under the person. Desktop notifications carry no such hint, so they keep grouping by
+title. The watch groups only once its Group by Sender setting (`notifGroupingRange`) is changed from Never,
+its default: on the watch under Settings → Notifications, or `stoandl settings set notifGroupingRange "1 Day"`
+on PebbleOS 4.48 or later.
+
+`notification.window_state` (off by default; PebbleOS 4.40+, applies from the next connection) asks the
+watch to report which notification its window shows. The owner of the one shown is told: an extension gets
+`onDisplayed`, and the Matrix extension's `mark_read_on_view` (off by default) then sends a read receipt for
+the message, leaving it on the watch. A popup counts as soon as it appears on arrival: the watch can't tell
+whether anyone looks at it. An extension's `replyToDisplayed {text, at?}` replies to the
+notification on screen at that time, whatever its source, through its owner as a wrist reply would, and
+answers with its title; `canReplyToDisplayed {at?}` says beforehand whether one would land (the assistant
+offers its reply tool only then). GUI: the toggle *Tell stoandl what's on screen* under Settings → Notifications → On
+the watch; the Matrix options are in its extension settings form (now a full form). Off-device:
+`SenderAttributeTest`, `DisplayedItemTest`, `LibPebbleConfigProjectionTest`, the Matrix extension's
+`client_test.go`. See [extensions.md](extensions.md#ondisplayed-and-replytodisplayed). _Signed off by daily use (2026-12-16; [TESTING.md §5.88](../TESTING.md))._
+
+### Reply to desktop notifications
+
+On Plasma with the `InvokeReply` patch (plasma-workspace, submitted upstream; carried on the phone as
+`plasma-workspace` 99996.7.5-r100 + `plasma-mobile` 6.7.5-r101), a notification whose app offers an
+inline reply — NeoChat, Kaidan, Telegram, Nheko, Ruqola, KDE Connect mirrors — gets a **Reply** action on
+the watch with the canned list from `notification.canned_replies` (the watch also offers emoji, and
+voice on watches with a microphone). The chosen text goes to the app exactly as if typed into the
+popup: stoandl asks plasmashell to send it (`org.kde.NotificationManager.InvokeReply`), because apps
+only accept a reply from the notification server itself. stoandl probes the server for that method at
+start and after every restart, so without the patch no Reply action appears. The app's other actions
+(e.g. Telegram's *Mark as read*) appear on the wrist too, up to three, through the `InvokeAction`
+method every Plasma since 5.19 has. Replies also go out while the phone is locked — answering from the
+wrist is the point. The watch shows *Sent* when plasmashell accepted it and *Failed* otherwise
+(notification already gone, server restarted). Not on GNOME: GNOME Shell has no inline replies at all,
+so reply there per channel (the [Matrix extension](../examples/extensions/matrix)). _Signed off by daily use (2026-12-16; [TESTING.md §5.34](../TESTING.md))._
+
+_Signed off by daily use (2026-12-16; [TESTING.md §5.62](../TESTING.md)):_ a canned reply may contain a comma.
+List settings keep `,` as the separator and take `\,` for a comma inside an item (`\\` for a
+backslash; older files read unchanged), in `stoandl.conf`, `stoandl daemon set` and over D-Bus. The GUI
+edits every list setting (canned replies, dialer apps, contact files, weather locations) as one row per
+item, with add, remove and move up/down.
+
+### Open a notification's app from the wrist
+
+A desktop notification that opens its app when clicked (its `default` action — NeoChat, Telegram, a
+browser's web notification) gets an **Open** action on the watch. Choosing it opens the app as a click on
+the popup would: stoandl asks plasmashell to invoke the action (`org.kde.NotificationManager.InvokeAction(id,
+"default")`, the same method the app's other wrist actions use, in every Plasma since 5.19), and the watch
+shows *Done*. Toggle: `notification.open_action` (default on; the action only appears when the
+notification has a click action and the server supports it). On Wayland the app gets no activation token
+this way, so KWin may only flag it as wanting attention instead of raising it, and on a locked phone it opens
+behind the lock screen. Not on GNOME: GNOME Shell offers no method for another program to click a
+notification, and `ActionInvoked` is only accepted from the notification server, so the action never
+appears there; nor for portal/GTK notifications. Off-device: `DesktopNotifOwnerTest`.
+_Signed off by daily use (2026-12-16; [TESTING.md §5.52](../TESTING.md))._
+
+### Notifications from sandboxed and GTK apps
+
+Two kinds of notification never reach `org.freedesktop.Notifications.Notify`, so the watch never saw
+them: on Plasma ≥ 6.7 a sandboxed (Flatpak) app's portal notification is drawn by plasmashell itself
+(`plasmanotify`), and on GNOME every GApplication app — and every portal notification — goes to
+`org.gtk.Notifications`. stoandl now also watches those calls (passively, as before). A notification
+seen twice on its way (GNOME forwards portal notifications to `org.gtk.Notifications`; Plasma ≤ 6.6
+turns them into a `Notify`) is sent once. Their app name comes from the app's `.desktop` file, so they
+share a per-app mute entry with the same app's `Notify` notifications. They have no reply or actions on
+the wrist; Dismiss works. And when the notification server restarts (plasmashell crash, GNOME Shell
+restart), or appears only after stoandl started (every boot on a phone), the monitor follows it without
+going silent until stoandl's own restart, and forgets the old ids, so a wrist action can't hit a new
+notification that reuses one. _Signed off by daily use (2026-12-16; [TESTING.md §5.34, §5.36](../TESTING.md))._
+
+### Notification layout: app name and markup
+
+The watch draws a notification as the title (bold), the subtitle (the largest bold text on the card), a
+small line, then the body; the phone only chooses which text goes where. stoandl used to put the app
+name in the subtitle, so every NeoChat message carried a large bold "NeoChat" above the text. Now
+`notification.app_name` decides: a small line under the title (`small`, the default), the subtitle
+(`subtitle`, the old look), a header line or the Time 2's banner (`header`, PebbleOS 4.48, see
+[above](#notification-cards-on-pebbleos-448-and-older-firmware)) or nothing (`off`). A source's own subtitle (the Matrix extension's room)
+keeps the subtitle, and the app name is left out when it would repeat the title. Each app can override
+it (`stoandl notif style <app> --app-name …`, or the app's notification settings in either GUI), and
+stoandl's own firmware-update notification follows the global setting. Without a subtitle the watch's
+notification list also shows a preview of the message instead of the app name.
+
+Desktop notification bodies are markup, so `&`, `<` and `>` used to arrive as `&amp;`, `&lt;` and
+`&gt;` (NeoChat escapes every message), and other apps' `<b>` or links arrived as raw tags. stoandl now
+turns a body the desktop draws as markup into plain text first: every `Notify` body, and a portal one on
+Plasma ≤ 6.6 (xdg-desktop-portal-kde re-posts it through `Notify`). Other portal and GTK bodies are plain
+text, so a Flatpak NeoChat, which escapes them anyway, still shows `&amp;` on Plasma ≥ 6.7 and GNOME, as
+the desktop does. See
+[configuration.md](configuration.md#per-app-notification-settings). _Signed off by daily use (2026-12-16; [TESTING.md §5.39](../TESTING.md))._
+
+### Phone call notifications
+
+ModemManager (system bus) → `currentCall` → native Pebble call screen; watch Answer/Hangup drive
+`Accept()` / `Hangup()`. Automatic once a modem is present. _Signed off by daily use (2026-12-16; [TESTING.md §5](../TESTING.md))._
+Which calls ring during Do Not Disturb and answering on the loudspeaker: see
+[above](#do-not-disturb-on-the-watch-quiet-notifications-calls-that-ring-answer-on-speaker).
+
+### Missed-call sync
+
+Unanswered incoming calls become timeline pins via libpebble3's `MissedCallSyncer` (backed by an
+in-memory `SystemCallLog` fed by the call monitor). _Signed off by daily use (2026-12-16)._
+
+### Caller-ID resolution
+
+DE-agnostic vCard lookup (`contacts.vcard_paths`, suffix-matched), with the dialer's own notification
+title as fallback. See [configuration.md](configuration.md#caller-id-resolution). _Signed off by daily use (2026-12-16)._
+
+### Notification filtering
+
+Free-text allow/block **filters** (matched live against app name + title + body) mute or gate
+individual conversations regardless of app; `call.dialer_apps` holds back the dialer's redundant call
+notification while the call is up. Notifications with the `transient` hint aren't forwarded unless an
+allow filter matches. (Per-app muting is a separate, hardware-verified feature above.)
+
+```sh
+stoandl notif filter add <regex> block|allow   # matched against app name + title + body
+```
+
+See [configuration.md](configuration.md#per-app-notification-settings). _Signed off by daily use (2026-12-16)._
+
+### 5-minute heart-rate interval
+
+PebbleOS 4.39.0 added a 5-minute heart-rate measurement interval (code 4 in its `HRMonitoringInterval`).
+libpebble3 knew only codes 0–3 and threw on any other, so when the watch synced 5 minutes stoandl answered
+"invalid data", kept the old interval and later wrote it back to the watch. The fork now names 5 minutes, and
+it keeps any interval code a newer firmware adds as is (it is sent back unchanged until someone picks a
+different interval) instead of throwing. `stoandl health profile set hrm_interval 5min` and the GUI's Health
+profile page offer it; with no watch connected, or one older than 4.39.0, the daemon refuses it and says why,
+and `GetHealthProfile` leaves it out of the intervals it advertises, so the GUI doesn't offer it.
+Off-device: `HealthProfileTest`, fork `HrmPreferencesValueTest`.
+_Signed off by daily use (2026-12-16; [TESTING.md §5.63](../TESTING.md)); the row for a watch below
+4.39.0 (5.63d) is still open._
+
+### Extensions (companion apps)
+
+A plug-in system so you can add your own host-side integrations (Matrix, Signal, Discord, SMS, "find
+my phone", …) in any language, the way Android PebbleKit companion apps work but driving
+**notifications** so no watchapp is needed (a watchapp companion is *also* supported via AppMessage
+when wanted). Each extension is a child process stoandl spawns and supervises, speaking
+newline-delimited JSON-RPC over stdio; capabilities are user-granted in `stoandl.conf`.
+
+```sh
+stoandl ext install matrix.tar.gz   # extract to ~/.config/stoandl/ext/, sideload any bundled .pbw,
+                                     # enable + hotplug-start (no daemon restart)
+stoandl ext list                    # installed extensions + enabled/running state
+stoandl ext enable <name>           # add to the run-list and start (disable to stop + drop)
+stoandl ext restart <name>          # restart one after editing it
+stoandl ext uninstall <name>        # stop, remove its dir, and remove any watchapp it installed
+```
+
+Fully wired end to end — the D-Bus `Ext*` catalog and the GUI **Plugins** screen too — and it's the
+**umbrella mechanism** that delivers the *Send text / reply* item below (each channel becomes a
+per-channel extension) and makes *find my phone* trivial (a watch action that runs host code — ~20
+lines, no watchapp). No libpebble3 fork change. Extensions run as you, like any script — there's no
+sandbox. Two extensions ship in [`examples/extensions/`](../examples/extensions): a full **Matrix**
+client — messages on the wrist + canned replies + on-demand image previews, end-to-end-encrypted — and
+**find-my-phone**. A ~40-line per-language helper (e.g. `stoandl_ext.py`) is shipped as a template.
+_Find-my-phone (Ring + Stop) is hardware-verified, and the notification core and install/hotplug paths
+are signed off by daily use with the Matrix extension (2026-12-16; [TESTING.md §5.26](../TESTING.md))._
+Design + wire protocol: [extensions.md](extensions.md).
+
+Secret settings: a schema field marked `secret` is kept in the keyring (or the 0600 secrets file), shown
+in the GUI form as a password field with *Clear*, and handed only to that extension; a plaintext one in
+its `config` file is moved out. A `required` field keeps the extension stopped until it is set. Extensions
+can also hold off a suspend for up to a minute (`keepAwake`). _Signed off by daily use (2026-12-16; [TESTING.md §5.49](../TESTING.md))._
+
+_Signed off by daily use (2026-12-16; [TESTING.md §5.71](../TESTING.md)):_ `stoandl ext config <name> [<key>
+[<value>|--unset]]` lists and sets an extension's settings from the CLI (a secret is prompted without
+echo, never taken from the command line); `stoandl ext install <dir>` installs straight from an unpacked
+directory (staged, so a failed install keeps the old version running); the "needs setup" alert says where to
+set it up (the GUI's extension settings, or `stoandl ext config`), and an extension quarantined after 5
+rapid failures raises a "<name> stopped" alert with its last stderr line and a *Restart* button. `stoandl
+ext list` and the GUI show that last error line; a schema field can carry a `description` and `help`.
+Extensions get `synthesize` (text to speech, below) and an immediate `-32601` for a method the daemon
+doesn't know. A reusable watch speaker receiver ships in
+[`examples/extensions/watchlib/`](../examples/extensions/watchlib/) ([speaker-stream.md](speaker-stream.md)).
+
+### Phones that deep-sleep (suspend-aware daemon)
+
+For a phone that suspends whenever the screen is off: a logind delay lock makes a suspend wait until
+a notification in flight has reached the watch; weather/calendar/firmware checks count real time and
+run right after a resume when overdue; pairing-window scans run with the display off too, but only
+while the phone is awake (stopped for every suspend); a reconnecting watch catches up on the
+notifications it missed ([below](#missed-notification-catch-up)); an optional datalog pause while the
+display is off (health and battery data then arrive when the screen is next on, when stoandl asks the
+watch for the backlog). With the host's kernel work the link is kept across suspend ("Mode B"), and
+stoandl lets the watch wake the phone to reconnect (BlueZ `WakeAllowed`, set on each fresh BLE connect).
+_Signed off by daily use on the OnePlus 6 in Mode B (2026-12-16; [TESTING.md §5.32, §5.96](../TESTING.md));
+the Time Steel rows are still open, and whether a Classic link survives a suspend is untested._
+Details: [deep-sleep.md](deep-sleep.md).
+
+_Signed off by daily use (2026-12-16; [TESTING.md §5.37](../TESTING.md)):_ the Quiet Time pause
+(`power.quiet_time_link_off`, GUI *Pause watch connection during Quiet Time*, off by default). During the
+watch's scheduled Quiet Time, with the display off for 10 min, the watch link is paused, so the phone's
+radio doesn't serve an idle link all night. It comes back when the window ends or the display comes on,
+and the watch then gets the notifications from the pause. It stays on if calls may interrupt Quiet Time.
+
+No idle polling: while the phone is awake and nothing changes, stoandl no longer wakes up every few
+seconds. The display state is sampled only while the datalog pause or the Quiet Time link pause follows it,
+and the D-Bus listeners (notification monitor, ModemManager, MPRIS) wait for their connection to end
+instead of polling it, so an idle daemon on the OnePlus 6 should drop from about 5 wakeups/s to near 0.
+_Signed off by daily use (2026-12-16; [TESTING.md §5.73](../TESTING.md))._
+
+Faster BLE reconnect: the BlueZ connector now notices a link that comes up while it waits to retry,
+instead of only when its 5 s wait ends. Before, a reconnect was usually noticed only at the end of that
+wait: 5.05 s after `connect() starting` after a resume on the phone, and 5.1–5.7 s (sometimes ~10.5 s)
+on the desktop. After a Mode A resume the watch should be back about 5 s sooner. The ~2.9 s from resume
+to `connect() starting` is unchanged: bluetoothd's drop delivery plus libpebble3's 2.5 s reconnect
+settle. The log line `connected and services resolved (N ms after connect())` shows the time. _Signed off by daily use (2026-12-16; [TESTING.md §5.32h](../TESTING.md))._
+
+### Voice dictation
+
+The watch's microphone works as on the official app: Voice in a notification's Reply menu, and the
+dictation API watchapps use. stoandl decodes the watch's Speex audio (libspeex) and hands it to a
+speech-to-text backend of your choice (`voice.backend`, off by default): a **local engine** run as a
+command (whisper.cpp's `whisper-cli`, `parakeet-cli`, or any script printing the text; no audio leaves
+the machine), or an **OpenAI-compatible HTTP service** (a `whisper-server` on the LAN, or a hosted one with
+an API key kept in the keyring). The text goes back to the watch within its 15 s window and from there to
+the reply path, like a canned reply (Plasma with InvokeReply, extensions' `onReply`). `stoandl voice test
+<file>` transcribes a file through the same backend. Extensions get `transcribe`: the Matrix extension
+puts the text of voice notes into their notification. Engines and models for old hardware:
+[voice.md](voice.md). _Signed off by daily use (2026-12-16; [TESTING.md §5.46](../TESTING.md))._
+
+_Signed off by daily use (2026-12-16; [TESTING §5.46l](../TESTING.md)):_ a fallback engine (`voice.fallback_backend`,
+none by default) answers when the first one isn't ready, fails, hears nothing or runs out of time. As in the
+official app, the first engine then gets 7 of the 14 seconds the watch waits and the fallback the rest; file
+transcriptions (`stoandl voice test`, voice notes) fall back too.
+
+_Implemented — to be tested ([TESTING §5.79](../TESTING.md)):_ on PebbleOS 4.47 and later a watch dictation
+no longer splits the time: when the first engine gives up, stoandl tells the watch it retries with the second
+(a model on this device, or a network service), the watch restarts its wait and shows that it is retrying, and
+each engine gets the full time. The Reminders app's voice sessions (a kind stoandl can't serve) are refused
+with "unavailable" instead of the watch waiting out its timeout.
+
+_Signed off by daily use (2026-12-16; [TESTING §5.46m–o](../TESTING.md)):_ NVIDIA Canary 180M flash
+(`canary-180m`, run by transcribe.cpp's `transcribe-cli`) as a local model for English, German, Spanish and
+French: 3–4x faster than Parakeet on a phone, in the language set in `voice.language`, which it requires
+(with `auto` it isn't used: told a wrong language, Canary translates). [voice.md](voice.md#canary-transcribecpp).
+
+### Plugins
+
+The official app's plugin system (phone-side data sources and actions for watchfaces and watchapps, with
+app permissions), on the computer: built-in Weather, Music, Calendar, Phone (battery, Wi-Fi/cellular),
+Watch Settings, Watch State and Find My Phone ([Find my phone](#find-my-phone)); the plugin a `.pbw` ships, run in GraalJS; and extensions that serve
+sources over their pipe. Permission requests are asked on the watch and the desktop (Allow / Deny), and
+answered in the GUI or with `stoandl perms`; plugins' secure storage is in the keyring. A `.pbw`'s own
+settings page talks to its plugin while open, through the daemon's page server. Off by default
+(`plugins.enabled`). OAuth sign-in (store broker) isn't available. [plugins.md](plugins.md). _Signed off by daily use (2026-12-16; [TESTING.md §5.48](../TESTING.md))._
+
+### App permissions: effective status, closed apps, Ask later
+
+`stoandl perms list <app>` and the GUI show what a permission means now, as the official app does
+(libpebble3 `appPermissionStatuses`): `granted` / `denied`, **allowed automatically** (undecided, but
+`plugins.permission_policy` lets it through), **waiting** (the app must ask) or **blocked** (global
+internet for an app that declares its domains). `stoandl perms` and the GUI
+banners now include requests from apps that have closed since they asked (they used to be invisible and the
+app stayed refused). **Later** (`perms later <app> [permission]`, the banner's and the dialog's Later)
+stops the prompts and banners for a request without deciding it (libpebble3 `markPermissionRequestsSeen`);
+`reset` makes it ask again. In the GUI each app row has a **Permissions** button (badged while a request
+waits) that opens the app's permissions: status, last use, Allow / Deny, a switch for decided ones, Reset.
+No new settings: nothing is asked or sent that wasn't before — closed apps are listed, not prompted, and
+putting off is always the user's own action. Off-device: `PluginsTest`; GUI smoke (`stoandl-smoke: perms`).
+_Signed off by daily use (2026-12-16; [TESTING.md §5.48m–q](../TESTING.md))._
+
+### App permissions: reasons, required, dangerous; prompts that outlive their app
+
+A manifest's reason for each permission and whether the app needs it (**required** / **optional**; nothing
+when it doesn't say) reach `perms list`, the desktop prompt (`• label — reason`, required ones marked) and the
+GUI's Permissions dialog (the reason under the label, a Required / Optional chip, "<app> needs these to work"
+while a required one waits or is denied); the request banners carry the reason too. Notifications are the
+**dangerous** kind: asked even under the Never policy, and marked in the dialog. A prompt from an app that stops
+while the request still waits (a watchface's PKJS, a plugin read) stays up on the watch and the desktop until 5
+minutes after it was posted, as upstream's request notifier does, and goes at once when the request is answered
+or put off; answering one of several no longer re-alerts, and an answer sets only what is still undecided. A list
+too long for the watch's 512-byte body ends in "and N more — answer in stoandl" with no Allow on the wrist. With
+plugins off, the watch microphone stays refused: audio streams, and on PebbleOS 4.43+ the local capture the watch
+grants per app from the AppDB permissions word (capability bit 27). The same word's health bits are enforced from PebbleOS v4.48.0 (`f29e0fb56`): an app
+that declares Health gets no health data until it is allowed, and with plugins off no bits are sent
+([TESTING.md §5.85j](../TESTING.md)). No new settings. Off-device: `PluginsTest`, `PermissionPrompterTest`; GUI smoke
+(`stoandl-smoke: perms`). _Signed off by daily use (2026-12-16; [TESTING.md §5.85](../TESTING.md))._
+
+### Ask Claude (assistant extension)
+
+Ask Claude a question from the wrist with your own Anthropic API key: reply to an "Ask Claude"
+notification by voice or with a preset, and the answer comes back as a notification card (paged, with
+Reply for follow-ups and Retry on errors); or open the bundled **Assistant** watchapp, which dictates at
+once and streams the answer in. A Go extension in
+[`examples/extensions/assistant/`](../examples/extensions/assistant/) on the official Anthropic Go SDK;
+the key lives in the keyring, conversations persist 24 h in a 0600 file (`keep_history`), web search is
+a separate opt-in, and `stoandl-assistant bench` compares the three models' latency and cost. No fork
+change. Guide: [assistant.md](assistant.md). _Signed off by daily use with the real API (2026-12-16;
+[TESTING.md §5.50](../TESTING.md))._
+
+_Signed off by daily use (2026-12-16; [TESTING.md §5.69](../TESTING.md)):_ the Assistant app **reads answers aloud**
+on the watch speaker (Pebble Time 2 / 2 Duo) through stoandl's text to speech: `speak = always` by default,
+inert until `tts.backend` is set; Hold Down replays or stops an answer; Select, Back, an incoming call or
+notification stop it; quiet in Quiet Time (Hold Down still plays). Speech never plays during dictation
+(the receiver is held off, so the microphone doesn't hear the speaker), and the watch drops a stream that
+stalls for 35 s. The sleep hold ("reading an answer aloud") lasts only while it reads. German and English
+answers pick a voice of that language. [assistant.md → Reading answers aloud](assistant.md#reading-answers-aloud).
+
+_Signed off by daily use (2026-12-16; [TESTING.md §5.76](../TESTING.md)):_ **to-dos by voice.** "Don't let me forget
+to call the garage tomorrow at five" becomes a to-do in your list, with the due time and a reminder, in the
+same single request (Claude's `add_todo` call carries the confirmation it speaks). The daemon writes it to
+`calendar.todos` (a CalDAV list of an existing calendar account, or a local `.ics`/vdir) through the new
+extension method `addTodo`, and keeps a to-do the server can't take now until a later calendar sync sends
+it. Also `stoandl calendar todo`. [assistant.md → To-dos](assistant.md#to-dos).
+
+_Signed off by daily use (2026-12-16; [TESTING.md §5.94](../TESTING.md)):_ **tools like Core's Index agent.** Claude
+answers "what's the weather tomorrow" from stoandl's plugin sources (`read_watch_data`: the daemon's new
+extension method `readPlugin`, the result rendered with every time series keyed by local time as upstream's
+`ModelTimeRendering`, then a second request), runs plugin actions such as "pause the music" only after **Do
+it** on a wrist card (`run_watch_action` → `invokePlugin`; off by default), sets timers and reminders as
+timeline pins that buzz (`set_timer`, `set_reminder` → the new `addReminder`), appends notes to a Markdown
+file per day (`add_note`, with `notes_dir`), and replies to the notification the Assistant app was opened over
+(`reply_to_notification` → `replyToDisplayed`; off by default, needs `notification.window_state`). Each is a
+setting in the extension's form (`tools.*`, `notes_dir`), so the GUI shows them with no QML change.
+`listPlugins`, `readPlugin` and `invokePlugin` act as the host and inherit `plugins.enabled`; the host
+trusts the extension, so the wrist confirmation is the extension's. Deferred: sending new messages (needs
+extension-to-extension routing) and reminders by place. Off-device: `ExtPluginCallsTest`, `ExtRemindersTest`,
+the assistant's `tools_test.go`. [assistant.md → Tools](assistant.md#tools),
+[extensions.md](extensions.md#listplugins-readplugin-invokeplugin-the-plugins-as-the-host).
+
+### Missed-notification catch-up
+
+A reconnecting watch also gets the notifications posted while it was disconnected. This covers Mode A
+push wakes on a phone that drops the link on suspend, and a watch that was out of range. It is bounded
+by `notification.catch_up_minutes` (default 60; 0 = upstream behaviour; a change applies from the next
+connection, no restart), and never reaches back past the
+daemon's start or the watch's pairing. Nothing the watch already has is re-sent, and stoandl's own
+alerts about a watch that can't connect stay on the desktop. Implemented in the libpebble3 fork
+(`NotificationCatchUp`, `NotificationConfig.missedNotificationCatchUpMs`, default 0 there); the fork's
+jvmTest covers the threshold rule. See
+[configuration.md → Missed notifications](configuration.md#missed-notifications-catch-up).
+_Signed off by daily use (2026-12-16; [TESTING.md §5.32b](../TESTING.md))._
+
+### musl (postmarketOS / Alpine): bundled SQLite
+
+libpebble3's SQLite driver ships a JNI library built for glibc that calls `__isnan`, which musl lacks.
+The JVM crashed at the first floating-point value in the database, which was the health sync right
+after pairing. On musl, stoandl now loads a tiny built-in `__isnan` shim
+([tools/isnan-shim](../tools/isnan-shim/)) into the global symbol namespace before the database opens,
+so no `LD_PRELOAD` is needed. If the cache can't hold it, a temp copy is loaded instead; only if that
+fails too is there an `SQLite: could not provide __isnan` ERROR, naming a ready `LD_PRELOAD` fix. The
+SQLite library is also extracted once to `~/.cache/stoandl/native/` instead of a new
+`/tmp/androidx_sqliteJni*.tmp` on every start. _Built; verified off-device on a real musl JVM (Alpine
+openjdk25: x86_64 natively, aarch64 under qemu-user). Without the fix it reproduces the phone's exact
+`avgFinalize+0xc4` crash; with it `AVG()` works and the daemon starts cleanly. Signed off by daily use on the
+OnePlus 6 (2026-12-16; [TESTING.md §5.32a](../TESTING.md))._
+
+### Manual disconnect
+
+`stoandl watch disconnect` (GUI: Watch page → *Disconnect*) drops the watch link and keeps every watch
+disconnected until `stoandl watch connect` (or `stoandl watch connect <name>` to resume on a particular
+watch; GUI: the *Watch disconnected* banner's *Connect*). A pairing window (`watch pair`, `watch repair`) also
+ends it, and it is refused while a firmware or language update runs. It pauses the link in memory (libpebble3's `holdDisconnected`) rather than clearing the watch's
+persisted connection goal, so nothing is left that would keep a later launch from reconnecting on its own.
+With `connection.disconnect_persists` (default on, as in the official app) the pause also lasts across a
+daemon restart; set it off and a restart reconnects. While paused nothing reaches the watch (calls neither);
+notifications posted meanwhile arrive after `connect` (paused time doesn't count towards the catch-up window).
+
+It applies to every watch: stoandl links one watch at a time, and a paused link moves to no other watch.
+It stacks with the Quiet Time pause (`power.quiet_time_link_off`): the link is
+off while either holds it, so Quiet Time ending doesn't undo a manual disconnect, and `connect` inside the
+Quiet Time window takes effect when the window ends (Connect says so). `stoandl watch list` and the GUI's
+Watch page show either pause (D-Bus `LinkPause`). _Signed off by daily use (2026-12-16; [TESTING.md §5.55](../TESTING.md)); the two-watch
+row (5.55f) is still open._
+
+### Settings: one page per topic, help on every row
+
+The GUI's settings are rebuilt around the daemon's schema: a landing list with *Watch preferences*, ten
+topic pages (Notifications, Weather, Calendar, Music, Voice, Health & battery, Apps & plugins, Connection &
+power, Firmware & language, Developer), *Backup & restore*, *Diagnostics & developer* and *About* (both
+versions and a copyable support line). One control per key: the separate Sync screen, the second calendar
+*discover* switch and the Alerts app-name combo are gone; each service master is the first row of its page,
+and forwarding off shows as a "Forwarding is off [Turn on]" banner on the Alerts and Watch tabs. Every row
+has a help button (?) with what the one-line description leaves out — also on long-press, right-click and
+F1 — and says what it contacts when it makes stoandl reach a server. A row that only matters while another
+setting has a value is locked (its control, not its help) and says "· Used when …"; `Advanced` sections
+are collapsed. A search covers labels, descriptions, help, keys and watch preferences. The daemon side is
+`GetConfigSchema`'s columns 12–16 (`page`, `help`, `requires`, `default`, `egress`) and the `ListWatchPrefs`
+columns 9–11; the CLI's `stoandl daemon list` groups by page › section and `daemon get <key>` prints the
+help, default, "used when" and "contacts" lines. Combo labels were reworded (tokens unchanged, see
+[configuration.md](configuration.md)). _Signed off by daily use (2026-12-16; [TESTING.md §5.66, §5.67](../TESTING.md))._
+
+### Settings apply live: hand edits, ConfigChanged, Restart from the GUI
+
+Every setting applies the same way whichever way it is changed: the GUI, `stoandl daemon set`,
+`stoandl sync enable|disable` (now an alias of the key), the daemon itself (a finished voice download), or
+**a hand edit of `stoandl.conf`**, which the daemon picks up half a second after the file settles (an
+editor's save, `sed -i`, a restore). Each changed key is logged and announced with the D-Bus signal
+`ConfigChanged`, so an open GUI page updates at once. `notification.catch_up_minutes` is live now too
+(from the next connection), which leaves six keys that need a restart (`chat.enabled` joined them); for those the GUI says "(after
+restart)" and offers *Restart now*, which restarts stoandl through systemd's user manager (D-Bus `Restart`,
+also `stoandl daemon restart`; it works from the Flatpak, and refuses during a pairing window or an
+update). _Signed off by daily use (2026-12-16; [TESTING.md §5.66, §5.73](../TESTING.md))._
+
+### Watch preferences: sections, help, reset
+
+Watch preferences come grouped the way the GUI shows them (Quick launch, Backlight & display, Theme,
+Notifications & timeline, Quiet Time, Vibration, Speaker, Music, Time, units & language, Health, Motion & menus,
+Advanced), with help text
+and "only matters when" rules from the daemon (the backlight timeout and intensity rows need the Advanced
+backlight preset, except on firmware too old to have the preset). *Reset to defaults* (`stoandl settings
+reset`, D-Bus `ResetWatchPrefs`) puts every changed preference back, pinned `watch.*` lines included. The
+GUI shows the notification timeout in seconds. _Signed off by daily use (2026-12-16; [TESTING.md §5.66,
+§5.67](../TESTING.md))._
+
+### Text to speech
+
+stoandl can read text aloud (`tts.backend`, off by default): **Piper** with a downloaded voice or
+**espeak-ng** on this machine, a custom command, or an OpenAI-compatible speech server (opt-in egress, its
+own API key). The assistant uses it to read answers on the watch speaker (above); any extension can, through
+`synthesize`, which returns the audio already encoded for the watch speaker. `stoandl voice say <text>` and
+the GUI's *Test voice* play on this device (`pw-play`, `paplay` or `aplay`); `stoandl voice stop` stops it.
+`stoandl voice download piper-de-thorsten-low` (or `piper-en-kathleen-low`) fetches a voice and turns text
+to speech on; with one German and one English voice installed, German and English text each get their own
+voice. The text is never logged and the system stays awake while it speaks. Setup, voices and licences:
+[voice.md → Text to speech](voice.md#text-to-speech). _Signed off by daily use (2026-12-16; [TESTING.md
+§5.68](../TESTING.md))._
+
+### CLI: `stoandl status`, exit codes, faster start
+
+`stoandl status` shows the daemon, the watch (state, transport, battery), forwarding and the global mute,
+the sync services, a firmware update a recent check found (no new request), running or finished watch
+tasks, extensions, waiting permission requests, speech to text and text to speech, at a glance; it exits 0
+with a watch connected, 1 without. Every command exits 0 done, 1 failed, 2 usage error, 3 daemon not
+running, with one wording for D-Bus errors ("stoandl isn't running — systemctl --user start stoandl",
+"stoandl is still starting", "versions differ", "didn't answer in time"); commands that wait on the watch
+get 120 s instead of 15. The CLI logs to stderr only (never into the daemon's `/tmp/stoandl.log`), and its
+JVM starts from a class-data archive it writes on the first run after an install (about 470 → 270 ms on
+x86). `STOANDL_LOG=DEBUG` covers all of stoandl's own code. Packaging: one launcher (the JAR's manifest
+grants native access, so no restricted-method warnings), a slimmer reproducible JAR without foreign
+natives, an APK post-install message with the `systemctl --user enable --now stoandl` step, and
+`install.sh --remote` copies an rsync delta. _Signed off by daily use (2026-12-16; [TESTING.md §5.70](../TESTING.md))._
+
+### Daemon startup and watch tasks
+
+The daemon takes its public D-Bus name only once it is ready (behind a private
+`de.yoxcu.stoandl.Instance` guard that keeps a second daemon out), so a GUI that sees it appear can call
+at once; the CLI and the GUI say "stoandl is starting" meanwhile. Sideload, screenshot, watch logs and core
+dump run as daemon watch tasks (`TaskStatus`/`TaskChanged`), and the daemon serves D-Bus calls on 12 threads
+instead of 4, so a slow transfer or firmware check no longer freezes the GUI's other calls. _Signed off by daily use (2026-12-16; [TESTING.md §5.73](../TESTING.md))._
+
+### GUI quality of life
+
+On top of the settings pages: worded errors ("Your stoandl daemon is older than this app", "didn't answer
+in time") and a daemon-down screen that tells not running from starting from crash-looping (with *Start
+daemon* outside the Flatpak); long actions run without blocking the UI, with a thin progress bar;
+pairing a second watch, *Re-pair* on a stuck watch, a Bluetooth Classic offer and a retry hint in the pair
+dialog; a screenshot preview with *Open* / *Open folder*, and *Open folder* for watch logs and core dumps
+(also from the Flatpak); per-app mute kinds and schedules in Alerts (temporary mutes only for an app that
+forwards), the global mute as its own state with a Watch-tab chip; a custom vibration editor with *Test*;
+Ping and a speech-to-text recording test; an extension's last error with a *Restart* button; installing a
+`.pbl` language pack or an extension folder from a file picker; pull to refresh; *Sync now* (only services
+with a source) apart from *Check for updates*; confirmations for what can't be undone and *Undo* for a
+deleted filter; empty states that offer the one setting that fills them and say what it contacts; and a
+layout that fits a 360 px phone. _Signed off by daily use (2026-12-16; [TESTING.md §5.67,
+§5.75](../TESTING.md)); the rows that need the Time Steel or a second watch are still open._
+
+## Implemented — to be tested
+
+Implemented but not yet fully verified on hardware — each entry's note says what's confirmed and
+what's still pending. Test plan: [TESTING.md](../TESTING.md).
 
 ### Hide a watchapp from the watch launcher
 
@@ -862,30 +1524,6 @@ a slow Send given up, availability as the modem and its Messaging interface come
 `ChatJvmTest` (the Chat locker row only while the host sends, a Send Text reply reaching the host's platform, no
 replies record unless Ready); the GUI's mock smoke adds, moves and removes a favourite.
 
-### Calendar pin icon and colour
-
-_Implemented — to be tested ([TESTING.md §5.102](../TESTING.md)):_ as in the official app (libpebble3 `231a0b12`,
-`d65a84e9`):
-
-- **Icon:** each calendar's pins can have their own icon instead of the calendar icon: `stoandl calendar icon
-  <id|name> <icon|default>`, or the *Pin icon* row under an enabled calendar on Settings → Calendar → Accounts and
-  feeds (the per-app notification icons). Any icon the watch has a small version of (`stoandl notif styles`). The
-  icon, like a calendar's on/off choice, stays with the calendar while its address does (the CalDAV calendar's or
-  feed's URL, the file's path), a rename on its server included, and also while the calendar is away for a while:
-  `calendar.enabled` off, a sync that couldn't list it, its source removed and added again, a restart in between
-  (stoandl remembers it in `calendar-memory.json` once libpebble3 has dropped the calendar). A file moved under a
-  new name starts on the calendar icon again. `calendar list` shows it.
-- **Colour:** each calendar's pins take the calendar's colour as their background, with black or white text,
-  whichever reads (`calendar.pin_colors`, on by default, as upstream; the GUI's *Calendar colours*). The colour is
-  CalDAV's `calendar-color` (what Nextcloud, Radicale, iCloud and most clients set), or a calendar file's or iCal
-  feed's `X-APPLE-CALENDAR-COLOR` or `COLOR`. A file's or feed's colour is read with its events, so a new or
-  changed one reaches the pins one sync later. The watch shows the nearest of its 64 colours (rounded now, by
-  libpebble3's `toProtocolNumber`).
-
-Off-device: `CalendarChoiceTest`, `CalendarColorTest`, `CalendarMemoryTest`, `LibPebbleConfigProjectionTest`;
-upstream's `CalendarPinIconTest` and `CalendarPinColorTest` run in the fork's jvmTest, with the fork's
-`CalendarUserColumnsJvmTest` (a choice made during a sync stands); the GUI's mock smoke picks a pin icon.
-
 ### Watch list: case colour and shape, a firmware install's reboot
 
 As on the official app's watches screen, each known watch on the Watch tab leads with its case: a rounded
@@ -906,129 +1544,6 @@ server that couldn't start, e.g. with port 9000 taken, is reported: `stoandl dev
 waits for the bind) and `status` print `Developer connection failed: …` and exit 1, and Watch details shows the
 error under its switch, which goes back off. A failed start is not re-armed on the watch's next link (fork), so
 the server never comes up on its own after it was reported failed ([TESTING 5.198, 5.19b–5.19d](../TESTING.md)).
-
-### Heart rate zones and each workout's heart rate
-
-As in the official app, the heart rate zones follow from the age: libpebble3 puts the watch's Fat Burn,
-Endurance and Performance zones at 50, 70 and 85 % of the heart rate reserve (220 − age minus the resting heart
-rate). `stoandl health profile` lists them read-only as `hr_zones` (GUI: Settings → Health & battery → Health
-profile, *Heart rate zones*), and a new age, birth year or resting heart rate moves them. Each workout now
-carries its heart rate, from the minute records it spans: its average and highest reading and the minutes in
-each zone, in `activities.ndjson` (`avg_hr`, `max_hr`, `hr_zone_min`), as AVG and MAX in `stoandl health
-activities`, and on the Health tab's new *Workouts* card (one row per walk, run or workout of the period, with
-a zone bar). Without *HR during activities* (`hrm_activity`) the watch measures only every 10 minutes or less
-often, so a short workout often shows none, and the row says so ([TESTING §5.84, 5.77p](../TESTING.md)).
-
-### Blood oxygen (SpO2)
-
-The Time 2 measures blood oxygen in the background while you are still, and from PebbleOS 4.42 its Settings →
-Health keeps the on/off switch and the interval in one 3-byte `spo2Preferences` record, synced like the heart
-rate one. stoandl reads and writes it: `stoandl health profile set spo2 on|off` and `spo2_interval
-10min|30min|1h|off` (no 5 minutes: the firmware measures SpO2 every 10 minutes at most), and a change on the
-wrist shows up in `stoandl health profile`. The record also holds the *during activities* byte (a wrist
-toggle on 4.42–4.44, unused from 4.45), which stoandl hands back unchanged. Below 4.42 the firmware has another layout, so libpebble3 holds the record
-back until the watch runs 4.42; `health profile` and the GUI say why the rows don't apply (`needs a Time 2`,
-`needs PebbleOS 4.42`), and a set is still stored. The readings themselves come in every minute record (v14)
-on PebbleOS 4.38.0–4.38.1 and from 4.39.0 (4.38.2 went back to v13, without them) and were dropped; libpebble3 now stores them (database version 58 since the 1117046d merge, the fork's own;
-earlier minutes keep 0). They reach `samples/<date>.ndjson` (`spo2`, `spo2_q`), `daily.ndjson` (`spo2_avg`,
-`spo2_min`), `GetHealthSeries("spo2")`, and the GUI: a *Blood oxygen* card on the Health tab (a day's readings
-as dots with the average and lowest, daily average bars for a week or month) and on the Health profile page.
-Off-device: `HealthProfileTest`, `HealthSeriesTest`, fork `Spo2PreferencesValueTest`,
-`HealthDataParserSpo2Test`, `Room58MigrationTest`; GUI smoke (`stoandl-smoke: health spo2 …`, `health
-profile spo2 …`, `MOCK_FW=v4.41.1` for the locked rows). _Implemented — to be tested ([TESTING.md §5.91](../TESTING.md))._
-
-### Do Not Disturb on the watch: quiet notifications, calls that ring, answer on speaker
-
-This device's Do Not Disturb now reaches the watch the way a phone's does in the official app, through one
-reader of the desktop's state (GNOME's `show-banners`, Plasma's `Inhibited`, read per notification and per
-call, off when it can't be read within half a second) ([TESTING §5.83](../TESTING.md)):
-
-- **Quiet notifications:** while Do Not Disturb is on, stoandl marks each notification silent (desktop and
-  extensions alike; urgent ones, such as alarms, never). A Time 2 or Round 2 on PebbleOS 4.44 or later with
-  *Respect Phone Do Not Disturb* on (`notifRespectPhoneSilence`, Watch settings) puts them into its history
-  without popup, vibration or backlight. Watches that take no watch settings (Pebble Time, Time Steel) have
-  `notification.respect_dnd` instead, which drops them. A watch that takes watch settings but runs firmware
-  below 4.44 has neither switch: libpebble3 picks by whether the watch takes watch settings, not by version. `dnd.sync`, which mirrors Do Not Disturb into the
-  watch's manual Quiet Time, is independent of both.
-- **Calls that ring:** with the watch's switch on, a call during Do Not Disturb stays off the watch unless
-  `call.dnd_allow` (Settings → Notifications → Calls → *Ring during Do Not Disturb*) names its number or
-  contact (a number under nine digits only exactly); a missed call still becomes a timeline pin.
-- **Answer on speaker** (`call.answer_on_speaker`): a call answered on the watch moves to the loudspeaker
-  through callaudiod (GNOME Calls, Plasma Dialer), unless a headset or Bluetooth audio is in use.
-
-### Dark Mode follows the desktop (PebbleOS 4.48)
-
-With *Follow desktop appearance* on (`appearance.follow_desktop`, Settings → Firmware & language → Watch
-appearance, or the switch above Dark Mode in Watch preferences), the watch's Dark Mode follows this device's
-light/dark style: the desktop portal's `color-scheme` (GNOME, Phosh and Plasma all serve it), read when it turns on
-or stoandl starts and followed from then on through the portal's change signal, with no polling; stoandl never
-starts the portal itself, it reads it once the session has. Dark turns Dark Mode on, light turns it off (GNOME's and
-Phosh's Default, "no preference" to the portal, is light; this overrides a Scheduled Dark Mode). Besides that first
-read, stoandl only writes when the desktop's style really changes, so a change made on the wrist stays until the next
-flip or the next stoandl start; turning the switch off leaves the watch as it is. While it is on, Dark Mode is locked
-in the GUI (*Follows your desktop*, the `fromdesktop` flag) and a `watch.darkMode` pin is not applied. For a watch
-older than 4.48 the value is held back like any newer setting and sent once the watch is updated. Local only
-([TESTING §5.99](../TESTING.md)).
-
-### Watch settings the watch's firmware can't take yet
-
-What a watch's firmware takes now comes from one table in libpebble3 (fork), and stoandl shows it
-([TESTING §5.80](../TESTING.md)):
-
-- **Newer prefs:** on firmware too old for a pref (the 14 of PebbleOS main on 4.47.x: dark mode, touch,
-  speaker, theme colour, …) `ListWatchPrefs` flags it `needsfw`, and the GUI's Watch preferences put such rows
-  read-only in a last collapsed group, *Needs newer watch firmware*. The dark-mode schedule sits under Dark Mode.
-- **Newer options:** wind in m/s or knots needs PebbleOS 4.42 (4.41 resets the watch to Automatic), the vibe
-  scores Double Pulse Medium to Imperial 4.38. An older watch isn't offered them; one set anyway (a `watch.*`
-  pin, `settings set`) waits until the watch is updated, and `settings set` says so.
-- **Unknown values:** a code the watch holds that libpebble3 has no option for (a vibe score newer than it)
-  reads `Unknown (n)` instead of the default, is written back as it is, and `settings reset` resets it.
-- **Standby Mode:** before PebbleOS 4.43 switching it off from stoandl only takes effect once the watch toggles
-  it, charges or restarts; the row's help says so.
-
-### Quiet Time schedules (PebbleOS 4.42)
-
-PebbleOS 4.42 replaced the weekday and weekend Quiet Time hours with up to five schedules, each on every day,
-weekdays, weekends or chosen days, and moved the old two into the first two when it updated. libpebble3 (fork)
-now reads and writes them (`qtSchedule0` to `qtSchedule4`; upstream doesn't have them yet), and stoandl shows them
-([TESTING §5.81](../TESTING.md)):
-
-- **Watch settings:** on a watch with 4.42 or later, `stoandl settings` and the GUI's Watch preferences list
-  *Schedule 1* to *Schedule 5* under Quiet Time instead of the four weekday and weekend rows, which that firmware
-  only mirrors from the first two schedules. `stoandl settings set qtSchedule2 Mon,Wed 22:00-07:00` adds one
-  (`weekdays`, `weekends`, `every day` or day names; `off …` keeps it but turns it off; `none` deletes it), and
-  stoandl no longer sends the old keys to such a watch. In the GUI a schedule's switch turns it on or off and a
-  tap opens it (days, hours, Delete); the unused ones are one *Add schedule* row. Older firmware and the Time
-  Steel keep the weekday and weekend rows. A watch paired before the fork knew the schedules is asked for all
-  its settings once on its next connect, so the ones it already has show up.
-- **The rule:** a period past midnight belongs to the day it starts (a Wednesday 22:00–07:00 schedule covers
-  Thursday 02:00), except in a schedule carried over from the old weekday or weekend hours, which keeps the old
-  rule until its days change.
-- **Quiet Time pause:** `power.quiet_time_link_off` follows the schedules on a 4.42 watch once it has synced one:
-  the link pauses while any schedule that is on is active; an older watch keeps the weekday and weekend rule even
-  with schedules stored ([deep-sleep.md](deep-sleep.md#quiet-time-pause)).
-- **Plugins:** the built-in Watch Settings plugin leaves the weekday and weekend keys out on such a watch and
-  refuses a write of them, naming the schedules.
-
-### Weather: the watch's temperature unit, the full forecast, night backlight
-
-Three upstream weather features, from the same Open-Meteo request and the same `weather.enabled` opt-in (nothing
-new is contacted) ([TESTING §5.82](../TESTING.md)):
-
-- **Temperature unit:** weather follows the watch's Temperature setting (`unitsTemperature`, PebbleOS 4.45), so a
-  watch on miles and °C gets Celsius and its "Below freezing" warning at 0 °C. Automatic, and firmware before
-  4.45, keep the distance units. A change of either refetches at once, and so does a watch that wants another
-  unit as it connects (the Time Steel and the Time 2 taking turns). The Weather plugin labels by the same rule.
-- **The full forecast:** a Time 2 or Round 2 (the v4 weather record, PebbleOS 4.39+) gets the 7-day list, today's
-  and tomorrow's hourly curve, UV, wind (sent in mph; the watch shows its own unit), feels-like, humidity,
-  precipitation and the place's UTC offset; firmware that reads hourly precipitation (PebbleOS 4.48) gets that
-  too, to be tested ([TESTING §5.82l](../TESTING.md)). Older
-  watches keep the v3 record. The Weather plugin's `hourly_*` and `daily_*` series are filled from it.
-- **Night backlight follows the sun** (`weather.backlight_sun_times`, on by default, as upstream): each refresh
-  sets the Time 2's *Change Backlight Color at Night* times to the main place's sunrise and sunset (PebbleOS
-  4.42), unless that is off or the watch's time zone is set by hand. The two times now list as `HH:MM`
-  (`stoandl settings set lightColorSunriseMinute 6:45`); the GUI puts the switch under the night colour and shows
-  the times read-only while weather sync sets them (one daemon rule, which the `watch.*` pins follow too).
 
 ### Find my phone
 
@@ -1079,41 +1594,6 @@ No new egress: weather sync stays under `weather.enabled`, the plugin's requests
 the key needs `plugins.enabled`. Off-device: `PluginWeatherTest`, `WeatherProviderTest`, `PreferredSourcesTest`,
 `ConfigSchemaTest`, `ServiceForConfigKeyTest`; GUI smoke (`stoandl-smoke: preferred …`). _Implemented — to be
 tested ([TESTING.md §5.93](../TESTING.md))._
-
-### PKJS: WebSocket, audio streams, permission queries
-
-Watchapp companion JS gets three APIs the official app's PKJS has: `WebSocket` (on libpebble3's shared client;
-while plugins are on, refused for a host the app's network permission doesn't cover, and counted in its data
-usage), the watch microphone's audio as `audiostream` events (while plugins are on and the app holds the microphone
-permission; the daemon's libspeex decodes it), and
-`Pebble.permissions.query()`, which answers without asking. Every XHR redirect hop is now checked against the
-app's network permission before it is followed, and https→http is never followed. A `WebSocket` whose
-handshake is redirected fails (`onerror`, then `onclose`), as in a browser, so it never reaches a host the
-check didn't see. Off-device: fork `GraalJsRunnerTest`. _Implemented — to be tested ([TESTING.md 5.77j–l](../TESTING.md))._
-
-### Settings pages: only the app's granted hosts, `Pebble.openUrl`
-
-As in the official app, an app's settings page (served by the daemon, opened in your browser) is held to the
-app's network permission while plugins are on. The page itself, and each redirect on the way to it, must be
-a host the app may reach, and the app's permission request is recorded as for its own requests (asked on the
-watch and the desktop while the app runs on the watch; otherwise answer it in the GUI or with `stoandl perms`).
-A page URL whose own host isn't allowed opens nothing (`stoandl config` says "No config page available"); a
-redirect to such a host, or a reload after the permission was revoked, shows "<app> may not load <host> for its
-settings page" with the command that allows it (`stoandl perms allow <app> <permission>`, the permission the
-check used: `Internet/<host>`, `LocalNetwork`, or `GlobalInternet` for a legacy app); open the settings again
-after allowing it. An app that declares its domains gets a `Content-Security-Policy` naming them (each with its
-subdomains) and the page's own host, on any port, next to the page server: whatever the page fetches, opens a
-`WebSocket` to, frames or posts goes to those hosts only (the browser console shows the refusal), workers are
-refused, and WebRTC is taken away in the page and the same-origin windows it opens or frames. Navigations,
-`window.open` and links to other hosts are cancelled with a console warning (navigations need a browser with
-the Navigation API). This keeps honest pages honest, not a hostile one out: a frame reached as `window[0]`
-keeps WebRTC, and a navigation the browser won't let a page cancel still goes. So a page that loads its scripts
-or fonts from a CDN needs that host granted too. An app allowed every host, and every app while plugins are off,
-loads as before. A settings page from the pbw (`configPage`) also gets `Pebble.openUrl(url)`, whether or not
-its PKJS or plugin is running: the browser asks "Open <url>?" and opens it in a new tab (any host: you saw
-it); only http(s), and it resolves false when declined or when the browser blocks the popup (call it from a
-click). App store links aren't supported. Off-device: `ConfigPageServerTest`, `ConfigPageBridgeTest`. _Implemented — to be
-tested ([TESTING.md §5.86](../TESTING.md))._
 
 ### Several language packs on the watch
 
@@ -1183,29 +1663,6 @@ Off-device: `LanguageControlStatusTest` (the font pack and its slot, `add`, an u
 `LanguageAutoUpdateTest` (the rule, the plan, once per version, the gates), `LanguagePackCatalogTest`,
 `PublishedLanguagePacksTest`.
 
-### Notification history groups, the notification on screen
-
-The watch's notification history (PebbleOS 4.39+) groups notifications by their Sender attribute, else by
-the title. An extension's `notify` can now name one (`sender`, cut to 64 bytes): the Matrix extension sends a
-group room's name, so a room's messages from several people share one group labelled with the room, and a
-direct chat groups under the person. Desktop notifications carry no such hint, so they keep grouping by
-title. The watch groups only once its Group by Sender setting (`notifGroupingRange`) is changed from Never,
-its default: on the watch under Settings → Notifications, or `stoandl settings set notifGroupingRange "1 Day"`
-on PebbleOS 4.48 or later.
-
-`notification.window_state` (off by default; PebbleOS 4.40+, applies from the next connection) asks the
-watch to report which notification its window shows. The owner of the one shown is told: an extension gets
-`onDisplayed`, and the Matrix extension's `mark_read_on_view` (off by default) then sends a read receipt for
-the message, leaving it on the watch. A popup counts as soon as it appears on arrival: the watch can't tell
-whether anyone looks at it. An extension's `replyToDisplayed {text, at?}` replies to the
-notification on screen at that time, whatever its source, through its owner as a wrist reply would, and
-answers with its title; `canReplyToDisplayed {at?}` says beforehand whether one would land (the assistant
-offers its reply tool only then). GUI: the toggle *Tell stoandl what's on screen* under Settings → Notifications → On
-the watch; the Matrix options are in its extension settings form (now a full form). Off-device:
-`SenderAttributeTest`, `DisplayedItemTest`, `LibPebbleConfigProjectionTest`, the Matrix extension's
-`client_test.go`. See [extensions.md](extensions.md#ondisplayed-and-replytodisplayed). _Implemented — to be
-tested ([TESTING.md §5.88](../TESTING.md))._
-
 ### Automatic firmware install in a time window
 
 As in the official app (upstream `ff2707ac`, `0ca3d644`, `30d0d537`), `firmware.auto_update` (off by default)
@@ -1222,96 +1679,6 @@ Updates and downloads; the Watch page's firmware banner shows the install like a
 [configuration.md → Automatic install](configuration.md#automatic-install). Off-device:
 `FirmwareAutoUpdateTest`, `FirmwareCheckLoopTest`, `ConfigSchemaTest`. _Implemented — to be tested ([TESTING.md §5.89](../TESTING.md))._
 
-### Reply to desktop notifications
-
-On Plasma with the `InvokeReply` patch (plasma-workspace, submitted upstream; carried on the phone as
-`plasma-workspace` 99996.7.5-r100 + `plasma-mobile` 6.7.5-r101), a notification whose app offers an
-inline reply — NeoChat, Kaidan, Telegram, Nheko, Ruqola, KDE Connect mirrors — gets a **Reply** action on
-the watch with the canned list from `notification.canned_replies` (the watch also offers emoji, and
-voice on watches with a microphone). The chosen text goes to the app exactly as if typed into the
-popup: stoandl asks plasmashell to send it (`org.kde.NotificationManager.InvokeReply`), because apps
-only accept a reply from the notification server itself. stoandl probes the server for that method at
-start and after every restart, so without the patch no Reply action appears. The app's other actions
-(e.g. Telegram's *Mark as read*) appear on the wrist too, up to three, through the `InvokeAction`
-method every Plasma since 5.19 has. Replies also go out while the phone is locked — answering from the
-wrist is the point. The watch shows *Sent* when plasmashell accepted it and *Failed* otherwise
-(notification already gone, server restarted). Not on GNOME: GNOME Shell has no inline replies at all,
-so reply there per channel (the [Matrix extension](../examples/extensions/matrix)). _To be tested_
-([TESTING.md §5.34](../TESTING.md)).
-
-_Implemented — to be tested ([TESTING.md §5.62](../TESTING.md)):_ a canned reply may contain a comma.
-List settings keep `,` as the separator and take `\,` for a comma inside an item (`\\` for a
-backslash; older files read unchanged), in `stoandl.conf`, `stoandl daemon set` and over D-Bus. The GUI
-edits every list setting (canned replies, dialer apps, contact files, weather locations) as one row per
-item, with add, remove and move up/down.
-
-### Open a notification's app from the wrist
-
-A desktop notification that opens its app when clicked (its `default` action — NeoChat, Telegram, a
-browser's web notification) gets an **Open** action on the watch. Choosing it opens the app as a click on
-the popup would: stoandl asks plasmashell to invoke the action (`org.kde.NotificationManager.InvokeAction(id,
-"default")`, the same method the app's other wrist actions use, in every Plasma since 5.19), and the watch
-shows *Done*. Toggle: `notification.open_action` (default on; the action only appears when the
-notification has a click action and the server supports it). On Wayland the app gets no activation token
-this way, so KWin may only flag it as wanting attention instead of raising it, and on a locked phone it opens
-behind the lock screen. Not on GNOME: GNOME Shell offers no method for another program to click a
-notification, and `ActionInvoked` is only accepted from the notification server, so the action never
-appears there; nor for portal/GTK notifications. Off-device: `DesktopNotifOwnerTest`.
-_Implemented — to be tested ([TESTING.md §5.52](../TESTING.md))._
-
-### Notifications from sandboxed and GTK apps
-
-Two kinds of notification never reach `org.freedesktop.Notifications.Notify`, so the watch never saw
-them: on Plasma ≥ 6.7 a sandboxed (Flatpak) app's portal notification is drawn by plasmashell itself
-(`plasmanotify`), and on GNOME every GApplication app — and every portal notification — goes to
-`org.gtk.Notifications`. stoandl now also watches those calls (passively, as before). A notification
-seen twice on its way (GNOME forwards portal notifications to `org.gtk.Notifications`; Plasma ≤ 6.6
-turns them into a `Notify`) is sent once. Their app name comes from the app's `.desktop` file, so they
-share a per-app mute entry with the same app's `Notify` notifications. They have no reply or actions on
-the wrist; Dismiss works. And when the notification server restarts (plasmashell crash, GNOME Shell
-restart), or appears only after stoandl started (every boot on a phone), the monitor follows it without
-going silent until stoandl's own restart, and forgets the old ids, so a wrist action can't hit a new
-notification that reuses one. _To be tested_ ([TESTING.md §5.34, §5.36](../TESTING.md)).
-
-### Notification layout: app name and markup
-
-The watch draws a notification as the title (bold), the subtitle (the largest bold text on the card), a
-small line, then the body; the phone only chooses which text goes where. stoandl used to put the app
-name in the subtitle, so every NeoChat message carried a large bold "NeoChat" above the text. Now
-`notification.app_name` decides: a small line under the title (`small`, the default), the subtitle
-(`subtitle`, the old look), a header line or the Time 2's banner (`header`, PebbleOS 4.48, under
-[Implemented — to be tested](#notification-cards-on-pebbleos-448-and-older-firmware)) or nothing (`off`). A source's own subtitle (the Matrix extension's room)
-keeps the subtitle, and the app name is left out when it would repeat the title. Each app can override
-it (`stoandl notif style <app> --app-name …`, or the app's notification settings in either GUI), and
-stoandl's own firmware-update notification follows the global setting. Without a subtitle the watch's
-notification list also shows a preview of the message instead of the app name.
-
-Desktop notification bodies are markup, so `&`, `<` and `>` used to arrive as `&amp;`, `&lt;` and
-`&gt;` (NeoChat escapes every message), and other apps' `<b>` or links arrived as raw tags. stoandl now
-turns a body the desktop draws as markup into plain text first: every `Notify` body, and a portal one on
-Plasma ≤ 6.6 (xdg-desktop-portal-kde re-posts it through `Notify`). Other portal and GTK bodies are plain
-text, so a Flatpak NeoChat, which escapes them anyway, still shows `&amp;` on Plasma ≥ 6.7 and GNOME, as
-the desktop does. See
-[configuration.md](configuration.md#per-app-notification-settings). _To be tested_
-([TESTING.md §5.39](../TESTING.md)).
-
-### Phone call notifications
-
-ModemManager (system bus) → `currentCall` → native Pebble call screen; watch Answer/Hangup drive
-`Accept()` / `Hangup()`. Automatic once a modem is present. _To be tested. [TESTING.md §5](../TESTING.md)._
-Which calls ring during Do Not Disturb and answering on the loudspeaker: see
-[above](#do-not-disturb-on-the-watch-quiet-notifications-calls-that-ring-answer-on-speaker).
-
-### Missed-call sync
-
-Unanswered incoming calls become timeline pins via libpebble3's `MissedCallSyncer` (backed by an
-in-memory `SystemCallLog` fed by the call monitor). _To be tested._
-
-### Caller-ID resolution
-
-DE-agnostic vCard lookup (`contacts.vcard_paths`, suffix-matched), with the dialer's own notification
-title as fallback. See [configuration.md](configuration.md#caller-id-resolution). _To be tested._
-
 ### Vibration test and custom vibrations
 
 `stoandl notif vibe-test <name|ms,ms,…|default>` and a **Test** button next to each vibration in the
@@ -1323,19 +1690,6 @@ extension's `vibe` and `calendar.reminder_vibe` all take them; `stoandl notif vi
 Firmware before 4.9.97 can't play custom vibrations, and the test says so. An on-demand action with no
 new config key. See [configuration.md](configuration.md#per-app-notification-settings). _To be tested_
 ([TESTING.md §5.18a–5.18d](../TESTING.md)).
-
-### Notification filtering
-
-Free-text allow/block **filters** (matched live against app name + title + body) mute or gate
-individual conversations regardless of app; `call.dialer_apps` holds back the dialer's redundant call
-notification while the call is up. Notifications with the `transient` hint aren't forwarded unless an
-allow filter matches. (Per-app muting is a separate, hardware-verified feature above.)
-
-```sh
-stoandl notif filter add <regex> block|allow   # matched against app name + title + body
-```
-
-See [configuration.md](configuration.md#per-app-notification-settings). _To be tested._
 
 ### Forward only while the screen is off or locked
 
@@ -1382,18 +1736,6 @@ first run) moves a watchface to the top of the locker order when it becomes the 
 live. Off-device: `HealthProfileTest`, `MprisSkipTest`, `LibPebbleConfigProjectionTest`.
 _Implemented — to be tested ([TESTING.md §5.54](../TESTING.md))._
 
-### 5-minute heart-rate interval
-
-PebbleOS 4.39.0 added a 5-minute heart-rate measurement interval (code 4 in its `HRMonitoringInterval`).
-libpebble3 knew only codes 0–3 and threw on any other, so when the watch synced 5 minutes stoandl answered
-"invalid data", kept the old interval and later wrote it back to the watch. The fork now names 5 minutes, and
-it keeps any interval code a newer firmware adds as is (it is sent back unchanged until someone picks a
-different interval) instead of throwing. `stoandl health profile set hrm_interval 5min` and the GUI's Health
-profile page offer it; with no watch connected, or one older than 4.39.0, the daemon refuses it and says why,
-and `GetHealthProfile` leaves it out of the intervals it advertises, so the GUI doesn't offer it.
-Off-device: `HealthProfileTest`, fork `HrmPreferencesValueTest`.
-_Implemented — to be tested ([TESTING.md §5.63](../TESTING.md))._
-
 ### Factory reset / reset to recovery
 
 Reset the connected watch — the companion to the firmware tooling, for un-bricking a bad flash or
@@ -1428,85 +1770,6 @@ to whatever watchapp asks — enable with `geolocation.enabled`. _To be tested �
 location-using watchapp. [TESTING.md §5.12](../TESTING.md)._ See
 [configuration.md](configuration.md#geolocation).
 
-### Extensions (companion apps)
-
-A plug-in system so you can add your own host-side integrations (Matrix, Signal, Discord, SMS, "find
-my phone", …) in any language, the way Android PebbleKit companion apps work but driving
-**notifications** so no watchapp is needed (a watchapp companion is *also* supported via AppMessage
-when wanted). Each extension is a child process stoandl spawns and supervises, speaking
-newline-delimited JSON-RPC over stdio; capabilities are user-granted in `stoandl.conf`.
-
-```sh
-stoandl ext install matrix.tar.gz   # extract to ~/.config/stoandl/ext/, sideload any bundled .pbw,
-                                     # enable + hotplug-start (no daemon restart)
-stoandl ext list                    # installed extensions + enabled/running state
-stoandl ext enable <name>           # add to the run-list and start (disable to stop + drop)
-stoandl ext restart <name>          # restart one after editing it
-stoandl ext uninstall <name>        # stop, remove its dir, and remove any watchapp it installed
-```
-
-Fully wired end to end — the D-Bus `Ext*` catalog and the GUI **Plugins** screen too — and it's the
-**umbrella mechanism** that delivers the *Send text / reply* item below (each channel becomes a
-per-channel extension) and makes *find my phone* trivial (a watch action that runs host code — ~20
-lines, no watchapp). No libpebble3 fork change. Extensions run as you, like any script — there's no
-sandbox. Two extensions ship in [`examples/extensions/`](../examples/extensions): a full **Matrix**
-client — messages on the wrist + canned replies + on-demand image previews, end-to-end-encrypted — and
-**find-my-phone**. A ~40-line per-language helper (e.g. `stoandl_ext.py`) is shipped as a template.
-_Find-my-phone (Ring + Stop) is hardware-verified ([TESTING.md §5.26](../TESTING.md)); the
-notification core and install/hotplug paths are built + smoke-tested but not yet run on hardware._
-Design + wire protocol: [extensions.md](extensions.md).
-
-Secret settings: a schema field marked `secret` is kept in the keyring (or the 0600 secrets file), shown
-in the GUI form as a password field with *Clear*, and handed only to that extension; a plaintext one in
-its `config` file is moved out. A `required` field keeps the extension stopped until it is set. Extensions
-can also hold off a suspend for up to a minute (`keepAwake`). _To be tested ([TESTING.md §5.49](../TESTING.md))._
-
-_Implemented — to be tested ([TESTING.md §5.71](../TESTING.md)):_ `stoandl ext config <name> [<key>
-[<value>|--unset]]` lists and sets an extension's settings from the CLI (a secret is prompted without
-echo, never taken from the command line); `stoandl ext install <dir>` installs straight from an unpacked
-directory (staged, so a failed install keeps the old version running); the "needs setup" alert says where to
-set it up (the GUI's extension settings, or `stoandl ext config`), and an extension quarantined after 5
-rapid failures raises a "<name> stopped" alert with its last stderr line and a *Restart* button. `stoandl
-ext list` and the GUI show that last error line; a schema field can carry a `description` and `help`.
-Extensions get `synthesize` (text to speech, below) and an immediate `-32601` for a method the daemon
-doesn't know. A reusable watch speaker receiver ships in
-[`examples/extensions/watchlib/`](../examples/extensions/watchlib/) ([speaker-stream.md](speaker-stream.md)).
-
-### Phones that deep-sleep (suspend-aware daemon)
-
-For a phone that suspends whenever the screen is off: a logind delay lock makes a suspend wait until
-a notification in flight has reached the watch; weather/calendar/firmware checks count real time and
-run right after a resume when overdue; pairing-window scans run with the display off too, but only
-while the phone is awake (stopped for every suspend); a reconnecting watch catches up on the
-notifications it missed ([below](#missed-notification-catch-up)); an optional datalog pause while the
-display is off (health and battery data then arrive when the screen is next on, when stoandl asks the
-watch for the backlog). Groundwork for keeping the watch link across suspend ("Mode B", needs host kernel
-work). _Partially verified on hardware (OnePlus 6, postmarketOS, 2026-09-29): in Mode A, notifications
-while the phone is awake and the logind delay lock work. Delivery of notifications that arrive with a
-push wake (catch-up after reconnect) is fixed and to be tested. Mode B is untested
-([TESTING.md §5.32](../TESTING.md))._
-Details: [deep-sleep.md](deep-sleep.md).
-
-_Implemented — to be tested ([TESTING.md §5.37](../TESTING.md)):_ the Quiet Time pause
-(`power.quiet_time_link_off`, GUI *Pause watch connection during Quiet Time*, off by default). During the
-watch's scheduled Quiet Time, with the display off for 10 min, the watch link is paused, so the phone's
-radio doesn't serve an idle link all night. It comes back when the window ends or the display comes on,
-and the watch then gets the notifications from the pause. It stays on if calls may interrupt Quiet Time.
-
-No idle polling: while the phone is awake and nothing changes, stoandl no longer wakes up every few
-seconds. The display state is sampled only while the datalog pause or the Quiet Time link pause follows it,
-and the D-Bus listeners (notification monitor, ModemManager, MPRIS) wait for their connection to end
-instead of polling it, so an idle daemon on the OnePlus 6 should drop from about 5 wakeups/s to near 0.
-_To be tested ([TESTING.md §5.73](../TESTING.md))._
-
-Faster BLE reconnect: the BlueZ connector now notices a link that comes up while it waits to retry,
-instead of only when its 5 s wait ends. Before, a reconnect was usually noticed only at the end of that
-wait: 5.05 s after `connect() starting` after a resume on the phone, and 5.1–5.7 s (sometimes ~10.5 s)
-on the desktop. After a Mode A resume the watch should be back about 5 s sooner. The ~2.9 s from resume
-to `connect() starting` is unchanged: bluetoothd's drop delivery plus libpebble3's 2.5 s reconnect
-settle. The log line `connected and services resolved (N ms after connect())` shows the time. _To be
-tested ([TESTING.md §5.32h](../TESTING.md))._
-
 ### Pictures in notifications and album art
 
 On watches that show pictures (Pebble Time 2 / Round 2, emery and gabbro), stoandl serves them over the
@@ -1528,35 +1791,6 @@ watch's imaging endpoint, as the official app does:
 Decoding uses Java's ImageIO: PNG, GIF and BMP everywhere, JPEG with the full JRE (`openjdk25-jre` on
 Alpine/postmarketOS, which the package depends on; the daemon logs `Images: png gif bmp jpeg` at start).
 _To be tested_: [TESTING §5.45](../TESTING.md).
-
-### Voice dictation
-
-The watch's microphone works as on the official app: Voice in a notification's Reply menu, and the
-dictation API watchapps use. stoandl decodes the watch's Speex audio (libspeex) and hands it to a
-speech-to-text backend of your choice (`voice.backend`, off by default): a **local engine** run as a
-command (whisper.cpp's `whisper-cli`, `parakeet-cli`, or any script printing the text; no audio leaves
-the machine), or an **OpenAI-compatible HTTP service** (a `whisper-server` on the LAN, or a hosted one with
-an API key kept in the keyring). The text goes back to the watch within its 15 s window and from there to
-the reply path, like a canned reply (Plasma with InvokeReply, extensions' `onReply`). `stoandl voice test
-<file>` transcribes a file through the same backend. Extensions get `transcribe`: the Matrix extension
-puts the text of voice notes into their notification. Engines and models for old hardware:
-[voice.md](voice.md). _To be tested_: [TESTING §5.46](../TESTING.md).
-
-_Implemented — to be tested ([TESTING §5.46l](../TESTING.md)):_ a fallback engine (`voice.fallback_backend`,
-none by default) answers when the first one isn't ready, fails, hears nothing or runs out of time. As in the
-official app, the first engine then gets 7 of the 14 seconds the watch waits and the fallback the rest; file
-transcriptions (`stoandl voice test`, voice notes) fall back too.
-
-_Implemented — to be tested ([TESTING §5.79](../TESTING.md)):_ on PebbleOS 4.47 and later a watch dictation
-no longer splits the time: when the first engine gives up, stoandl tells the watch it retries with the second
-(a model on this device, or a network service), the watch restarts its wait and shows that it is retrying, and
-each engine gets the full time. The Reminders app's voice sessions (a kind stoandl can't serve) are refused
-with "unavailable" instead of the watch waiting out its timeout.
-
-_Implemented — to be tested ([TESTING §5.46m–o](../TESTING.md)):_ NVIDIA Canary 180M flash
-(`canary-180m`, run by transcribe.cpp's `transcribe-cli`) as a local model for English, German, Spanish and
-French: 3–4x faster than Parakeet on a phone, in the language set in `voice.language`, which it requires
-(with `auto` it isn't used: told a wrong language, Canary translates). [voice.md](voice.md#canary-transcribecpp).
 
 ### Weather for classic watchfaces
 
@@ -1584,49 +1818,6 @@ off; only the typed name is sent, and only when you search. D-Bus `SearchWeather
 `AddWeatherLocation`. Off-device: `WeatherPlacesTest`, `WeatherSearchArgsTest`.
 _Implemented — to be tested ([TESTING.md §4.18](../TESTING.md))._
 
-### Plugins
-
-The official app's plugin system (phone-side data sources and actions for watchfaces and watchapps, with
-app permissions), on the computer: built-in Weather, Music, Calendar, Phone (battery, Wi-Fi/cellular),
-Watch Settings, Watch State and Find My Phone ([Find my phone](#find-my-phone)); the plugin a `.pbw` ships, run in GraalJS; and extensions that serve
-sources over their pipe. Permission requests are asked on the watch and the desktop (Allow / Deny), and
-answered in the GUI or with `stoandl perms`; plugins' secure storage is in the keyring. A `.pbw`'s own
-settings page talks to its plugin while open, through the daemon's page server. Off by default
-(`plugins.enabled`). OAuth sign-in (store broker) isn't available. [plugins.md](plugins.md). _To be
-tested_: [TESTING §5.48](../TESTING.md).
-
-### App permissions: effective status, closed apps, Ask later
-
-`stoandl perms list <app>` and the GUI show what a permission means now, as the official app does
-(libpebble3 `appPermissionStatuses`): `granted` / `denied`, **allowed automatically** (undecided, but
-`plugins.permission_policy` lets it through), **waiting** (the app must ask) or **blocked** (global
-internet for an app that declares its domains). `stoandl perms` and the GUI
-banners now include requests from apps that have closed since they asked (they used to be invisible and the
-app stayed refused). **Later** (`perms later <app> [permission]`, the banner's and the dialog's Later)
-stops the prompts and banners for a request without deciding it (libpebble3 `markPermissionRequestsSeen`);
-`reset` makes it ask again. In the GUI each app row has a **Permissions** button (badged while a request
-waits) that opens the app's permissions: status, last use, Allow / Deny, a switch for decided ones, Reset.
-No new settings: nothing is asked or sent that wasn't before — closed apps are listed, not prompted, and
-putting off is always the user's own action. Off-device: `PluginsTest`; GUI smoke (`stoandl-smoke: perms`).
-_Implemented — to be tested ([TESTING.md §5.48m–q](../TESTING.md))._
-
-### App permissions: reasons, required, dangerous; prompts that outlive their app
-
-A manifest's reason for each permission and whether the app needs it (**required** / **optional**; nothing
-when it doesn't say) reach `perms list`, the desktop prompt (`• label — reason`, required ones marked) and the
-GUI's Permissions dialog (the reason under the label, a Required / Optional chip, "<app> needs these to work"
-while a required one waits or is denied); the request banners carry the reason too. Notifications are the
-**dangerous** kind: asked even under the Never policy, and marked in the dialog. A prompt from an app that stops
-while the request still waits (a watchface's PKJS, a plugin read) stays up on the watch and the desktop until 5
-minutes after it was posted, as upstream's request notifier does, and goes at once when the request is answered
-or put off; answering one of several no longer re-alerts, and an answer sets only what is still undecided. A list
-too long for the watch's 512-byte body ends in "and N more — answer in stoandl" with no Allow on the wrist. With
-plugins off, the watch microphone stays refused: audio streams, and on PebbleOS 4.43+ the local capture the watch
-grants per app from the AppDB permissions word (capability bit 27). The same word's health bits are enforced from PebbleOS v4.48.0 (`f29e0fb56`): an app
-that declares Health gets no health data until it is allowed, and with plugins off no bits are sent
-([TESTING.md §5.85j](../TESTING.md)). No new settings. Off-device: `PluginsTest`, `PermissionPrompterTest`; GUI smoke
-(`stoandl-smoke: perms`). _Implemented — to be tested ([TESTING.md §5.85](../TESTING.md))._
-
 ### App data usage and the plugin action log
 
 What each watchapp sent and received over the network in the last 7 or 30 days (`stoandl perms usage [days]`,
@@ -1643,94 +1834,6 @@ Faces → **Data usage** (each app opens into its domains, a 7/30-day period), a
 its **Network (30 days)** and **Recent plugin actions** (the last 10, failures in red). No new settings.
 Off-device: `PluginsTest`; GUI smoke (`stoandl-smoke: data usage`, `perms network`). _Implemented — to be
 tested ([TESTING.md §5.90](../TESTING.md))._
-
-### Ask Claude (assistant extension)
-
-Ask Claude a question from the wrist with your own Anthropic API key: reply to an "Ask Claude"
-notification by voice or with a preset, and the answer comes back as a notification card (paged, with
-Reply for follow-ups and Retry on errors); or open the bundled **Assistant** watchapp, which dictates at
-once and streams the answer in. A Go extension in
-[`examples/extensions/assistant/`](../examples/extensions/assistant/) on the official Anthropic Go SDK;
-the key lives in the keyring, conversations persist 24 h in a 0600 file (`keep_history`), web search is
-a separate opt-in, and `stoandl-assistant bench` compares the three models' latency and cost. No fork
-change. Guide: [assistant.md](assistant.md). _Built and tested offline (a fake streaming endpoint drives
-the request, notification and watchapp paths); not yet run against the real API or on a watch
-([TESTING.md §5.50](../TESTING.md))._
-
-_Implemented — to be tested ([TESTING.md §5.69](../TESTING.md)):_ the Assistant app **reads answers aloud**
-on the watch speaker (Pebble Time 2 / 2 Duo) through stoandl's text to speech: `speak = always` by default,
-inert until `tts.backend` is set; Hold Down replays or stops an answer; Select, Back, an incoming call or
-notification stop it; quiet in Quiet Time (Hold Down still plays). Speech never plays during dictation
-(the receiver is held off, so the microphone doesn't hear the speaker), and the watch drops a stream that
-stalls for 35 s. The sleep hold ("reading an answer aloud") lasts only while it reads. German and English
-answers pick a voice of that language. [assistant.md → Reading answers aloud](assistant.md#reading-answers-aloud).
-
-_Implemented — to be tested ([TESTING.md §5.76](../TESTING.md)):_ **to-dos by voice.** "Don't let me forget
-to call the garage tomorrow at five" becomes a to-do in your list, with the due time and a reminder, in the
-same single request (Claude's `add_todo` call carries the confirmation it speaks). The daemon writes it to
-`calendar.todos` (a CalDAV list of an existing calendar account, or a local `.ics`/vdir) through the new
-extension method `addTodo`, and keeps a to-do the server can't take now until a later calendar sync sends
-it. Also `stoandl calendar todo`. [assistant.md → To-dos](assistant.md#to-dos).
-
-_Implemented — to be tested ([TESTING.md §5.94](../TESTING.md)):_ **tools like Core's Index agent.** Claude
-answers "what's the weather tomorrow" from stoandl's plugin sources (`read_watch_data`: the daemon's new
-extension method `readPlugin`, the result rendered with every time series keyed by local time as upstream's
-`ModelTimeRendering`, then a second request), runs plugin actions such as "pause the music" only after **Do
-it** on a wrist card (`run_watch_action` → `invokePlugin`; off by default), sets timers and reminders as
-timeline pins that buzz (`set_timer`, `set_reminder` → the new `addReminder`), appends notes to a Markdown
-file per day (`add_note`, with `notes_dir`), and replies to the notification the Assistant app was opened over
-(`reply_to_notification` → `replyToDisplayed`; off by default, needs `notification.window_state`). Each is a
-setting in the extension's form (`tools.*`, `notes_dir`), so the GUI shows them with no QML change.
-`listPlugins`, `readPlugin` and `invokePlugin` act as the host and inherit `plugins.enabled`; the host
-trusts the extension, so the wrist confirmation is the extension's. Deferred: sending new messages (needs
-extension-to-extension routing) and reminders by place. Off-device: `ExtPluginCallsTest`, `ExtRemindersTest`,
-the assistant's `tools_test.go`. [assistant.md → Tools](assistant.md#tools),
-[extensions.md](extensions.md#listplugins-readplugin-invokeplugin-the-plugins-as-the-host).
-
-### Missed-notification catch-up
-
-A reconnecting watch also gets the notifications posted while it was disconnected. This covers Mode A
-push wakes on a phone that drops the link on suspend, and a watch that was out of range. It is bounded
-by `notification.catch_up_minutes` (default 60; 0 = upstream behaviour; a change applies from the next
-connection, no restart), and never reaches back past the
-daemon's start or the watch's pairing. Nothing the watch already has is re-sent, and stoandl's own
-alerts about a watch that can't connect stay on the desktop. Implemented in the libpebble3 fork
-(`NotificationCatchUp`, `NotificationConfig.missedNotificationCatchUpMs`, default 0 there); the fork's
-jvmTest covers the threshold rule. See
-[configuration.md → Missed notifications](configuration.md#missed-notifications-catch-up).
-_Implemented — to be tested ([TESTING.md §5.32b](../TESTING.md))._
-
-### musl (postmarketOS / Alpine): bundled SQLite
-
-libpebble3's SQLite driver ships a JNI library built for glibc that calls `__isnan`, which musl lacks.
-The JVM crashed at the first floating-point value in the database, which was the health sync right
-after pairing. On musl, stoandl now loads a tiny built-in `__isnan` shim
-([tools/isnan-shim](../tools/isnan-shim/)) into the global symbol namespace before the database opens,
-so no `LD_PRELOAD` is needed. If the cache can't hold it, a temp copy is loaded instead; only if that
-fails too is there an `SQLite: could not provide __isnan` ERROR, naming a ready `LD_PRELOAD` fix. The
-SQLite library is also extracted once to `~/.cache/stoandl/native/` instead of a new
-`/tmp/androidx_sqliteJni*.tmp` on every start. _Built; verified off-device on a real musl JVM (Alpine
-openjdk25: x86_64 natively, aarch64 under qemu-user). Without the fix it reproduces the phone's exact
-`avgFinalize+0xc4` crash; with it `AVG()` works and the daemon starts cleanly. Not yet run on the phone
-([TESTING.md §5.32a](../TESTING.md))._
-
-### Manual disconnect
-
-`stoandl watch disconnect` (GUI: Watch page → *Disconnect*) drops the watch link and keeps every watch
-disconnected until `stoandl watch connect` (or `stoandl watch connect <name>` to resume on a particular
-watch; GUI: the *Watch disconnected* banner's *Connect*). A pairing window (`watch pair`, `watch repair`) also
-ends it, and it is refused while a firmware or language update runs. It pauses the link in memory (libpebble3's `holdDisconnected`) rather than clearing the watch's
-persisted connection goal, so nothing is left that would keep a later launch from reconnecting on its own.
-With `connection.disconnect_persists` (default on, as in the official app) the pause also lasts across a
-daemon restart; set it off and a restart reconnects. While paused nothing reaches the watch (calls neither);
-notifications posted meanwhile arrive after `connect` (paused time doesn't count towards the catch-up window).
-
-It applies to every watch: stoandl links one watch at a time, and a paused link moves to no other watch.
-It stacks with the Quiet Time pause (`power.quiet_time_link_off`): the link is
-off while either holds it, so Quiet Time ending doesn't undo a manual disconnect, and `connect` inside the
-Quiet Time window takes effect when the window ends (Connect says so). `stoandl watch list` and the GUI's
-Watch page show either pause (D-Bus `LinkPause`). _Implemented — to be tested
-([TESTING.md §5.55](../TESTING.md))._
 
 ### Multiple concurrent Pebble watches
 
@@ -1750,99 +1853,6 @@ Pebbles to verify. _To be tested._ Known gaps before multi-watch is fully usable
   range first; a classic watch pairs via the BR/EDR inquiry, which no
   longer waits for an arming BLE watch._
 
-### Settings: one page per topic, help on every row
-
-The GUI's settings are rebuilt around the daemon's schema: a landing list with *Watch preferences*, ten
-topic pages (Notifications, Weather, Calendar, Music, Voice, Health & battery, Apps & plugins, Connection &
-power, Firmware & language, Developer), *Backup & restore*, *Diagnostics & developer* and *About* (both
-versions and a copyable support line). One control per key: the separate Sync screen, the second calendar
-*discover* switch and the Alerts app-name combo are gone; each service master is the first row of its page,
-and forwarding off shows as a "Forwarding is off [Turn on]" banner on the Alerts and Watch tabs. Every row
-has a help button (?) with what the one-line description leaves out — also on long-press, right-click and
-F1 — and says what it contacts when it makes stoandl reach a server. A row that only matters while another
-setting has a value is locked (its control, not its help) and says "· Used when …"; `Advanced` sections
-are collapsed. A search covers labels, descriptions, help, keys and watch preferences. The daemon side is
-`GetConfigSchema`'s columns 12–16 (`page`, `help`, `requires`, `default`, `egress`) and the `ListWatchPrefs`
-columns 9–11; the CLI's `stoandl daemon list` groups by page › section and `daemon get <key>` prints the
-help, default, "used when" and "contacts" lines. Combo labels were reworded (tokens unchanged, see
-[configuration.md](configuration.md)). _Implemented — to be tested ([TESTING.md §5.66, §5.67](../TESTING.md))._
-
-### Settings apply live: hand edits, ConfigChanged, Restart from the GUI
-
-Every setting applies the same way whichever way it is changed: the GUI, `stoandl daemon set`,
-`stoandl sync enable|disable` (now an alias of the key), the daemon itself (a finished voice download), or
-**a hand edit of `stoandl.conf`**, which the daemon picks up half a second after the file settles (an
-editor's save, `sed -i`, a restore). Each changed key is logged and announced with the D-Bus signal
-`ConfigChanged`, so an open GUI page updates at once. `notification.catch_up_minutes` is live now too
-(from the next connection), which leaves six keys that need a restart (`chat.enabled` joined them); for those the GUI says "(after
-restart)" and offers *Restart now*, which restarts stoandl through systemd's user manager (D-Bus `Restart`,
-also `stoandl daemon restart`; it works from the Flatpak, and refuses during a pairing window or an
-update). _Implemented — to be tested ([TESTING.md §5.66, §5.73](../TESTING.md))._
-
-### Watch preferences: sections, help, reset
-
-Watch preferences come grouped the way the GUI shows them (Quick launch, Backlight & display, Theme,
-Notifications & timeline, Quiet Time, Vibration, Speaker, Music, Time, units & language, Health, Motion & menus,
-Advanced), with help text
-and "only matters when" rules from the daemon (the backlight timeout and intensity rows need the Advanced
-backlight preset, except on firmware too old to have the preset). *Reset to defaults* (`stoandl settings
-reset`, D-Bus `ResetWatchPrefs`) puts every changed preference back, pinned `watch.*` lines included. The
-GUI shows the notification timeout in seconds. _Implemented — to be tested ([TESTING.md §5.66,
-§5.67](../TESTING.md))._
-
-### Text to speech
-
-stoandl can read text aloud (`tts.backend`, off by default): **Piper** with a downloaded voice or
-**espeak-ng** on this machine, a custom command, or an OpenAI-compatible speech server (opt-in egress, its
-own API key). The assistant uses it to read answers on the watch speaker (above); any extension can, through
-`synthesize`, which returns the audio already encoded for the watch speaker. `stoandl voice say <text>` and
-the GUI's *Test voice* play on this device (`pw-play`, `paplay` or `aplay`); `stoandl voice stop` stops it.
-`stoandl voice download piper-de-thorsten-low` (or `piper-en-kathleen-low`) fetches a voice and turns text
-to speech on; with one German and one English voice installed, German and English text each get their own
-voice. The text is never logged and the system stays awake while it speaks. Setup, voices and licences:
-[voice.md → Text to speech](voice.md#text-to-speech). _Implemented — to be tested ([TESTING.md
-§5.68](../TESTING.md))._
-
-### CLI: `stoandl status`, exit codes, faster start
-
-`stoandl status` shows the daemon, the watch (state, transport, battery), forwarding and the global mute,
-the sync services, a firmware update a recent check found (no new request), running or finished watch
-tasks, extensions, waiting permission requests, speech to text and text to speech, at a glance; it exits 0
-with a watch connected, 1 without. Every command exits 0 done, 1 failed, 2 usage error, 3 daemon not
-running, with one wording for D-Bus errors ("stoandl isn't running — systemctl --user start stoandl",
-"stoandl is still starting", "versions differ", "didn't answer in time"); commands that wait on the watch
-get 120 s instead of 15. The CLI logs to stderr only (never into the daemon's `/tmp/stoandl.log`), and its
-JVM starts from a class-data archive it writes on the first run after an install (about 470 → 270 ms on
-x86). `STOANDL_LOG=DEBUG` covers all of stoandl's own code. Packaging: one launcher (the JAR's manifest
-grants native access, so no restricted-method warnings), a slimmer reproducible JAR without foreign
-natives, an APK post-install message with the `systemctl --user enable --now stoandl` step, and
-`install.sh --remote` copies an rsync delta. _Implemented — to be tested ([TESTING.md §5.70](../TESTING.md))._
-
-### Daemon startup and watch tasks
-
-The daemon takes its public D-Bus name only once it is ready (behind a private
-`de.yoxcu.stoandl.Instance` guard that keeps a second daemon out), so a GUI that sees it appear can call
-at once; the CLI and the GUI say "stoandl is starting" meanwhile. Sideload, screenshot, watch logs and core
-dump run as daemon watch tasks (`TaskStatus`/`TaskChanged`), and the daemon serves D-Bus calls on 12 threads
-instead of 4, so a slow transfer or firmware check no longer freezes the GUI's other calls. _Implemented —
-to be tested ([TESTING.md §5.73](../TESTING.md))._
-
-### GUI quality of life
-
-On top of the settings pages: worded errors ("Your stoandl daemon is older than this app", "didn't answer
-in time") and a daemon-down screen that tells not running from starting from crash-looping (with *Start
-daemon* outside the Flatpak); long actions run without blocking the UI, with a thin progress bar;
-pairing a second watch, *Re-pair* on a stuck watch, a Bluetooth Classic offer and a retry hint in the pair
-dialog; a screenshot preview with *Open* / *Open folder*, and *Open folder* for watch logs and core dumps
-(also from the Flatpak); per-app mute kinds and schedules in Alerts (temporary mutes only for an app that
-forwards), the global mute as its own state with a Watch-tab chip; a custom vibration editor with *Test*;
-Ping and a speech-to-text recording test; an extension's last error with a *Restart* button; installing a
-`.pbl` language pack or an extension folder from a file picker; pull to refresh; *Sync now* (only services
-with a source) apart from *Check for updates*; confirmations for what can't be undone and *Undo* for a
-deleted filter; empty states that offer the one setting that fills them and say what it contacts; and a
-layout that fits a 360 px phone. _Implemented — to be tested on hardware; smoke-tested against the mock
-daemon ([TESTING.md §5.67, §5.75](../TESTING.md))._
-
 ## Not yet implemented
 
 ### Send text / reply
@@ -1852,9 +1862,9 @@ notifications now work ([above](#reply-to-desktop-notifications)); elsewhere a g
 notification bus is still impossible ([why](#why-generic-notification-reply-isnt-viable)). The path that
 works everywhere, GNOME included, is **per-channel, bypassing the notification bus**: **Matrix** already ships as an extension
 ([`examples/extensions/matrix`](../examples/extensions/matrix), mautrix-go + pure-Go goolm; long-poll
-`/sync` → watch, canned reply → same room, E2EE handled) — built + smoke-tested, not yet run on a real
-account/watch. Sending **SMS** from the watch's own Send Text app now works through ModemManager
-([above](#send-text-from-the-watch-sms-through-modemmanager)); replying to a received SMS is still to build. The watch side is shared by every channel (a `Response` action
+`/sync` → watch, canned reply → same room, E2EE handled), in daily use and signed off on the watch
+([TESTING.md §5.26, §5.49, §5.71](../TESTING.md)). Sending **SMS** from the watch's own Send Text app goes through
+ModemManager ([above](#send-text-from-the-watch-sms-through-modemmanager), to be tested); replying to a received SMS is still to build. The watch side is shared by every channel (a `Response` action
 carrying canned text). _(The reply *mechanism* — the Extensions umbrella — is done, above.)_
 
 ### Per-chat notification settings
@@ -1891,9 +1901,6 @@ clients, and a departure from stoandl's account-free design. The LAN **Developer
 cross-NAT browser IDE. Revisit only if Core exposes a documented token path. (Mechanically it's small
 once a token exists: emit it into `proxyTokenProvider` and flip `lanDevConnection=false`.)
 
-### Voice / dictation
-
-Moved to "Implemented — to be tested" (Voice dictation).
 ### Battery level over Bluetooth Classic
 
 `stoandl watch battery` works over BLE but not Classic, and this is **structural, not just unwired**.

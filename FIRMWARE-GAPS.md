@@ -1,41 +1,35 @@
-# Firmware gaps: PebbleOS through v4.38.2
+# Firmware gaps: PebbleOS through v4.48.3
 
 This is the implementation view for the `pebbleos-changelog` reviews: what to do, in what order, and how.
-The per-item dispositions live in [docs/pebbleos-changelog-review.md](docs/pebbleos-changelog-review.md)
-(review 5, 2026-09-28, watermark v4.36.2 → **v4.38.2**). This file replaces the review-4 edition
-(v4.31 → v4.36.2), and two of that edition's calls are corrected here:
+The per-item dispositions live in [docs/pebbleos-changelog-review.md](docs/pebbleos-changelog-review.md).
+This edition was written for review 5 (2026-09-28, v4.36.2 → v4.38.2), which corrected two calls of the review-4
+edition: the heartbeat layout was **not** handled (§1.1), and the weather v3 risk was a false alarm while two
+*other* weather regressions were real (§1.3, §1.4). Reviews 6 (2026-10-17, → v4.41.2) and 7 (2026-12-15,
+→ v4.48.3) are recorded in the review log; its "Open items as of review 7" is the current list, and the items
+that touch a section here are folded into it.
 
-- The heartbeat layout was **not** handled (§1.1).
-- The weather v3 risk was a false alarm, but two *other* weather regressions are real (§1.3, §1.4).
+Each item says whether it is implemented and names its TESTING rows. An implemented item is _TBT_ until its row
+passes. "Signed off" means its TESTING section was signed off by daily use: on 2026-12-16 (OnePlus 6 and a Time 2
+on PebbleOS 4.48.3), or on 2026-10-15 for §5.33.
 
-Each item says whether it is implemented. Everything implemented is _TBT_ on hardware until its TESTING row passes.
+**Status (2026-12-16).** The fork is on upstream libpebble3 `1117046d` (Room 58), promoted to `stoandl`, after
+the bumps to `e6b5138e`, `ec2156cc` and `de47e36f` (§3); each bump's hardware pass is signed off (`de47e36f`'s
+but a few rows). Every upstream commit §2 lists came with the first of them, and the VibeScore patterns came from
+upstream with `de47e36f`. Every item of §1, §2 and §4.1–§4.4 is implemented, and so are the downgrade handling and
+the digest check of §4.5 and all of §5 but the Quick Launch "Nothing" action (live HR is dropped). Review 6 added
+the 5-minute HR interval, `dndNotificationBacklight` and Toggle Touch (TESTING §5.63, §5.64, 5.5r, all signed off).
+Review 7 added the 573 B heartbeat layout (§1.1), the 4.48 prefs, among them `notifGroupingRange`, which 4.48.0
+made syncable (TESTING 5.77q, §5.98, signed off), and the language-pack additions (§5.1).
 
-**Status (2026-09-29).** The libpebble3 bump (§3) is done on fork branch `stoandl-bump`, on upstream `e6b5138e`
-(`433fef18` plus the ar_SA pack). It brought every upstream commit §2 lists. The §1 host fixes and the §4.5
-downgrade handling are implemented too. None of it has run on a watch yet: the bump's hardware pass is
-[TESTING §5.33](TESTING.md), and each item below names its own rows. Still open: the fork-only VibeScore patch
-(§2), §4 apart from §4.1 and §4.5, and §5 apart from the languages note.
+**Still open.**
+- Hardware rows: 4.4–4.4d (weather units), 5.29M (heartbeat layouts), 5.11e–5.11i and 5.77h (firmware), 5.45
+  (pictures, album art), 5.53 and 5.54a (§5.4), 5.77y and 5.103 (language packs), 5.105 (the 4.48 update).
+- Code: firmware auto-resume on reconnect and the eng-dash source (§4.5); the dev connection, the QEMU transport
+  and reverse PPoG v2 (§4.6); the Quick Launch "Nothing" action and the `off` label (§5.2).
+- Elsewhere: the PebbleOS issue about `textStyle` is not filed, and the GUIs don't show the built-in languages
+  note (§1.6); the fork tip before `1117046d` (`1082b201`) has no bisect-baseline tag yet (§3, step 16).
 
-**Review 6 (2026-10-17, v4.38.2 → v4.41.2)** adds a few items and is recorded only in the review log
-([docs/pebbleos-changelog-review.md](docs/pebbleos-changelog-review.md) § Review 6):
-- a fork fix for the watch's new 5-minute HR interval, which the fork rejected (implemented, to be tested: TESTING §5.63);
-- the `dndNotificationBacklight` pref (implemented, to be tested: TESTING §5.64);
-- the Toggle Touch Quick Launch action (§5.2; implemented, to be tested: TESTING §5.5r);
-- optional SpO2 and notification-window-state support;
-- dropping live HR via `0x180D` (§5.4);
-- hardware re-tests on the 4.41.x watch.
-
-**libpebble3 `de47e36f` (2026-11-26).** The fork moved onto upstream `de47e36f` (§3, hardware pass
-[TESTING §5.77](TESTING.md)). It changes three items here: libpebble3 now does the downgrade through recovery
-itself (§4.5), the `language` watch pref is gone upstream (packs set the language; on firmware with several
-packs `stoandl language use` switches between them and English), and upstream's 4.39 HRM interval rule replaces
-the daemon's copy.
-
-**Review 7 (2026-12-15, v4.41.2 → v4.48.3)** closes review 6's open item 6: v4.48.0 whitelists
-`notifGroupingRange`, with 14 more keys the fork gates at that tag (`FW_4_48`). Its items are in the review
-log ([docs/pebbleos-changelog-review.md](docs/pebbleos-changelog-review.md) § Review 7).
-
-## Sources and method
+## Sources and method (review 5)
 
 - **Changelog.** The Notion changelog carries notes only for **v4.38.1** in this window. v4.37.0, v4.38.0,
   v4.38.2 and five backport tags have empty release bodies.
@@ -51,14 +45,14 @@ log ([docs/pebbleos-changelog-review.md](docs/pebbleos-changelog-review.md) § R
 
 | # | What | Why first | Effort | Needs bump? | Status |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Cherry-pick upstream `90b9caa3` (health parser) into the fork | Data loss: fw 4.38.0/4.38.1 minute records drop **all** steps and HR. A future fw will likely send v14 again, and then it loses everything on every watch | trivial | no | Done with the bump; TBT 5.219 |
-| 2 | Heartbeat `(567, 3)` layout row | Battery insights' power pie, drain bars and notification overlay have been **dark since fw 4.33** | trivial | no | Done; TBT 5.29M |
-| 3 | Weather: UTF-8 string length (`cf8f33e4`) + units from `unitsDistance` | Non-ASCII locations never update; warnings say "Below freezing" on warm days | trivial + small | no | Done (UTF-8 with the bump); TBT 4.4–4.4c, 5.33i |
+| 1 | Cherry-pick upstream `90b9caa3` (health parser) into the fork | Data loss: fw 4.38.0/4.38.1 minute records drop **all** steps and HR. A future fw will likely send v14 again, and then it loses everything on every watch | trivial | no | Done: in the fork since the `e6b5138e` bump (an ancestor of today's `stoandl`, whose parser reads v14 records, SpO2 bytes included); signed off 5.219 |
+| 2 | Heartbeat `(567, 3)` layout row | Battery insights' power pie, drain bars and notification overlay have been **dark since fw 4.33** | trivial | no | Done, through 573 B / v3 (fw 4.48); TBT 5.29M |
+| 3 | Weather: UTF-8 string length (`cf8f33e4`) + units from `unitsDistance` | Non-ASCII locations never update; warnings say "Below freezing" on warm days | trivial + small | no | Done; UTF-8 signed off (5.33i); units TBT 4.4–4.4c (the 4.45 temperature unit on top is signed off, 5.82) |
 | 4 | Firmware "latest" = max semver | A backport release can hide newer fw, and a PRF watch would flash the backport | small | no | Done; TBT 5.11f, 5.11g |
-| 5 | Small correctness fixes: notification timeout ≥15 s, all-day at UTC midnight, session distance ×100, sleep-card cherry-picks, `textStyle` docs | Each is a wrong result in a shipped feature | trivial each | no | Done (sleep card and timeout floor with the bump); TBT 5.219d, 5.56a, 5.30b, 5.33k |
-| 6 | libpebble3 bump to `433fef18` (§3) | Unlocks notification images, album art, weather v4, new prefs, QEMU testing, firmware resume/CRC | 4–6 d + 1–2 d HW | — | Done on fork branch `stoandl-bump` (`e6b5138e`); hardware pass TESTING §5.33, then promote |
-| 7 | Host features independent of the bump (§5) | `pebbleos-translations` packs (4.38 removed built-in languages), Quick Launch actions, MPRIS seek | small each | no | Done; TBT 5.77y, 5.103 (packs), 5.5q–r (Quick Launch), 5.43c–d (seek) |
-| 8 | Features on top of the bump (§4) | New prefs → weather v4 → album art → notification images, by value for effort | 0.5–3 d each | yes | Open, except the schedule pref (§4.1) and downgrades (§4.5) |
+| 5 | Small correctness fixes: notification timeout ≥15 s, all-day at UTC midnight, session distance ×100, sleep-card cherry-picks, `textStyle` docs | Each is a wrong result in a shipped feature | trivial each | no | Done; signed off: timeout floor and sleep card (5.33, 5.33k), `textStyle` (5.30b, in §5.5), session distance (5.219d), all-day dates (5.56a) |
+| 6 | libpebble3 bumps (§3) | Unlocks notification images, album art, weather v4, new prefs, QEMU testing, firmware resume/CRC | 4–6 d + 1–2 d HW | — | Done: on `1117046d` (Room 58), promoted to `stoandl`; every bump's hardware pass signed off (§5.77 except rows h, n–o, s, x–z) |
+| 7 | Host features independent of the bump (§5) | `pebbleos-translations` packs (4.38 removed built-in languages), Quick Launch actions, MPRIS seek | small each | no | Done but the Quick Launch "Nothing" action; signed off: 5.5q–r and 5.77r (Quick Launch), 5.43c–d (seek); TBT 5.77y, 5.103 (packs), 5.54a (`hrm_activity`), 5.53 (fully charged) |
+| 8 | Features on top of the bump (§4) | New prefs → weather v4 → album art → notification images, by value for effort | 0.5–3 d each | yes | Done: prefs (§4.1), weather v4 (signed off, 5.82), album art and notification images (TBT 5.45), downgrades (TBT 5.11e, 5.77h), digest check (TBT 5.11i), reminder vibe. Open: firmware auto-resume, eng-dash, dev connection, QEMU, reverse PPoG v2 |
 
 ---
 
@@ -116,20 +110,20 @@ the DLS writer and the source tree: session tag 87, byte-array type, system UUID
   from the DB over `health.export_days`: until those days age out, the file mixes old rows (`active_kcal`
   = the resting value) with new ones. `daily.ndjson` is unaffected (minute data). Release-note it (TESTING
   5.219); a one-off swap of the old rows is possible but needs a reliable "done" marker.
-- **Done with the bump, to be tested (TESTING 5.219).** `90b9caa3` is in `stoandl-bump`. The old overlay
-  rows are not rewritten (release note).
+- **Done with the `e6b5138e` bump, signed off by daily use (TESTING 5.219).** `90b9caa3` is in the fork's history (an
+  ancestor of `stoandl`). The old overlay rows are not rewritten (release note).
 - **Not fixed upstream: session distance.** The overlay distance is `distance_meters` on the wire, but it is
   stored as `distanceCm`, and `HealthExporter.kt:120` divides by 100. Change that line to
   `put("distance_m", s.distanceCm)`. Line `:165` is minute-level and really is cm, so it is fine. Past NDJSON
   rows stay wrong: overlays are consume-once.
-  - **Done, to be tested (TESTING 5.219d).** Sessions export metres now. The DB rows were always right, so
+  - **Done, signed off by daily use (TESTING 5.219d).** Sessions export metres now. The DB rows were always right, so
     the next export rewrites the rows inside `health.export_days`; older rows keep the 1/100 value, and
     `docs/configuration.md` says so.
 - **Sleep card.** Cherry-pick `7de45f8a` then `42cbc5a4`. Fork `HealthStatsSync.kt:107-113` writes epoch
   seconds into the watch's bedtime/wake fields, and `:155-158` writes zero typicals.
-  - **Done with the bump, to be tested (TESTING 5.33k).** Both are in `stoandl-bump`.
-- **HW check.** After moving the watch to 4.38.2, see whether the next sync backfills the 4.38.0/4.38.1 gap
-  (`MAX(timestamp)` did not advance).
+  - **Done with the `e6b5138e` bump, signed off (TESTING 5.33k).** Both are in the fork's history.
+- **HW check (moot).** After moving the watch to 4.38.2, see whether the next sync backfills the 4.38.0/4.38.1 gap
+  (`MAX(timestamp)` did not advance). No result is recorded here, and the watch has since moved on to 4.48.3.
 
 ### 1.3 Weather: non-ASCII strings rejected (fw ≥4.34.0)
 
@@ -140,8 +134,8 @@ the DLS writer and the source tree: session tag 87, byte-array type, system UUID
   the record `E_INVALID_ARGUMENT`. The row stays dirty with no error surfaced.
 - **Fix.** Cherry-pick upstream `cf8f33e4` (helper `serializedWeatherStringsLength()`). Independently, make the
   `else` phrase ASCII ("Unknown").
-- **Done with the bump, to be tested (TESTING 5.33i).** `cf8f33e4` is in `stoandl-bump`. With the length in
-  UTF-8 bytes the "—" phrase is valid, so it stays.
+- **Done with the `e6b5138e` bump, signed off (TESTING 5.33i).** `cf8f33e4` is in the fork's history. With the
+  length in UTF-8 bytes the "—" phrase is valid, so it stays.
 
 ### 1.4 Weather: warning thresholds follow the watch's `unitsDistance` (fw ≥4.37.0)
 
@@ -151,12 +145,14 @@ the DLS writer and the source tree: session tag 87, byte-array type, system UUID
 - **Fix, and a single-source-of-truth cleanup.** Read the unit from
   `libPebble.healthSettings.first().imperialUnits` (the value `stoandl health profile units` already writes),
   and drop `weather.units` from config, schema, GUI and docs. This is what upstream `e501ff12` did.
-- **Done, to be tested (TESTING 4.4-4.4c).** `WeatherSync` reads the unit from
+- **Done, to be tested (TESTING 4.4–4.4c).** `WeatherSync` reads the unit from
   `healthSettings.imperialUnits` on every sync and re-fetches when it changes. It also writes that value to
   the watch when weather starts: libpebble3 syncs the units row only once something has written it, and
   reads an unwritten row as metric while the watch stays on Miles. `weather.units` is gone from config,
   schema and docs; a leftover line is ignored with a warning. The GUIs render the schema, so they drop the
   combo on their own; only stoandl-gui's mock daemon lists it by hand.
+- **Refined since, signed off (TESTING §5.82).** From PebbleOS 4.45 weather follows the watch's own Temperature
+  pref (`unitsTemperature`); Automatic and older firmware keep the distance units, as above.
 
 ### 1.5 Firmware check: backports hijack "latest"
 
@@ -187,15 +183,15 @@ the DLS writer and the source tree: session tag 87, byte-array type, system UUID
 - **All-day events.** `ICalParser.kt:177` uses `atStartOfDay(ZoneId.systemDefault())`. The fw applies
   `time_local_to_utc` to all-day timestamps (`item.c`), so anchor to **UTC midnight**. Absolute-time VALARMs
   on all-day events (`:203-206`) need the same compensation.
-  - **Done, to be tested (TESTING 5.56a).** `ICalParser` anchors dates to UTC midnight and moves an absolute
+  - **Done, signed off by daily use (TESTING 5.56a).** `ICalParser` anchors dates to UTC midnight and moves an absolute
     alarm on an all-day occurrence into that frame (its host-local wall-clock time, read as UTC); relative
     alarms already were frame-independent. `ICalParserTest` covers both across host zones, and
     `calendar dump` reads all-day dates in UTC.
 - **`textStyle` (fw ≥4.38.1).** It now only seeds `notifTextSize` once (never `systemTextSize`); neither of
   those real keys is phone-syncable. Reword `packaging/stoandl.conf.example:93` and the pref description.
   Raising the missing whitelist entries with PebbleOS is worth a short issue.
-  - **Done, to be tested (TESTING 5.30b).** `conf.example` and `docs/configuration.md` say what `textStyle`
-    sizes on each firmware (notifications up to 4.36, the whole UI on 4.37, the UI but not notifications on
+  - **Done, signed off (TESTING 5.30b, a row of §5.5).** `conf.example` and `docs/configuration.md` say what
+    `textStyle` sizes on each firmware (notifications up to 4.36, the whole UI on 4.37, the UI but not notifications on
     4.38.0, a one-shot notification seed from 4.38.1), and `WatchPrefsControl` appends that to the pref's
     description (libpebble3 has none), so `stoandl settings` and the GUI show it. The PebbleOS issue is not filed.
 - **Dead backlight prefs.** `lightDynamicIntensity` and `dynBacklightMinThreshold` are rejected by every current
@@ -210,7 +206,7 @@ the DLS writer and the source tree: session tag 87, byte-array type, system UUID
   - **Done, to be tested (TESTING 5.11h).** When an update crosses 4.38.0 (4.37.0 on asterix),
     `firmware check`/`update` print the note and the watch and desktop update notifications add a sentence;
     `docs/configuration.md` has it under Firmware updates and Language packs. The GUIs don't show it (as of
-    stoandl-gui `b44470d`); they could derive it from the `CheckFirmware` `ok:` record (board, current,
+    stoandl-gui v0.5.1); they could derive it from the `CheckFirmware` `ok:` record (board, current,
     latest) with the same rule.
 
 ---
@@ -219,8 +215,11 @@ the DLS writer and the source tree: session tag 87, byte-array type, system UUID
 
 These are commonMain, self-contained, and a safer interim than the 517-commit bump.
 
-**Superseded by the bump (§3):** every upstream commit below, and the `WatchPrefEntity.kt` diff, came with
-`e6b5138e`. The fork-only VibeScore 15-20 / `dndTouchBacklight` patch is not done.
+**All done.** Every upstream commit below, and the `WatchPrefEntity.kt` diff, came with the `e6b5138e` bump (§3).
+The fork-only patch became unnecessary: VibeScore 15–20 and `dndTouchBacklight` came from upstream with
+`de47e36f` (`69ebabf5`, `5644b51c`). The fork adds the patterns' 4.38 option gate (`VIBE_SCORES_4_38`) and keeps
+an enum code it doesn't know verbatim (`e1f3a531`), which fixes the display bug in the last row (TESTING §5.80,
+signed off).
 
 | Commit(s) | Fixes | Notes |
 | --- | --- | --- |
@@ -228,7 +227,7 @@ These are commonMain, self-contained, and a safer interim than the 517-commit bu
 | `7de45f8a` → `42cbc5a4` | Watch sleep card (typicals, seconds-of-day) | Order matters. |
 | `cf8f33e4` | Weather UTF-8 string length | §1.3. |
 | `WatchPrefEntity.kt` diff `e4180ffc..433fef18` (185 lines, one file) | New prefs (QT schedule, `dndAutoDismiss`, `musicShowAlbumArt`, `lightPreset`, `lightDynamicMode`, `unitsWind`, `language`); removes the dead ones; notification-timeout min 15 s | Brings the new `ScheduleWatchPref` type, so `WatchPrefsControl` and both GUIs need the §4.1 work. Trim `WatchLanguage` to Custom/English for fw ≥4.38. |
-| fork-only patch | `VibeScore` 15-20 (DoublePulseMedium, PebbleMorse, Heartbeat, DoubleTap, Wave, Imperial) + `dndTouchBacklight` | Not upstream. The patterns exist only on Core boards with fw ≥4.38.0. Also fixes a display bug: a watch-picked id ≥15 decodes to the default, so a pinned `watch.vibeScore*` overwrites it. `dndTouchBacklight` needs no `minFirmware`: every whitelist since v4.9.179 has it. |
+| fork-only patch | `VibeScore` 15-20 (DoublePulseMedium, PebbleMorse, Heartbeat, DoubleTap, Wave, Imperial) + `dndTouchBacklight` | Upstream since `de47e36f` (above). The patterns exist only on Core boards with fw ≥4.38.0. Also fixes a display bug: a watch-picked id ≥15 decodes to the default, so a pinned `watch.vibeScore*` overwrites it. `dndTouchBacklight` needs no `minFirmware`: every whitelist since v4.9.179 has it. |
 
 ---
 
@@ -239,9 +238,9 @@ These are commonMain, self-contained, and a safer interim than the 517-commit bu
 | Upstream base | When | Fork history | Hardware pass |
 | --- | --- | --- | --- |
 | `e6b5138e` (`433fef18` plus the ar_SA pack; 518 commits past `e4180ffc`) | 2026-09-29 | merged once, rebuilt as a linear history on `stoandl-bump`; old tip tagged `stoandl-e4180ffc` | [TESTING §5.33](TESTING.md), signed off by daily use; tip tagged `stoandl-bump-e6b5138e` |
-| `ec2156cc` (plugins, app permissions) | 2026-10-15 | rebased; promoted to `stoandl` on 2026-10-20 | [TESTING §5.44](TESTING.md), daily use; tip `a17e32d5` (tag it `stoandl-ec2156cc` when the next bump is promoted) |
-| `de47e36f` (362 commits) | 2026-11-26 | merged as `dd37ec6a` on `stoandl-bump-de47e36f`, plus the port's fork commit; a merge, so `stoandl` fast-forwarded to it (2026-11-30, with the feature run; the old tip is tagged `stoandl-ec2156cc`) | [TESTING §5.77](TESTING.md) |
-| `1117046d` (45 commits: Chat, hidden apps, calendar icons, `LibPebbleStrings`, the health-settings loop fix) | 2026-12-15 | merged on `stoandl-bump-1117046d`, the Room renumbering (58) and the JVM seams (strings, Chat, the router's `canReplyToDisplayedNotification`) in the merge commit | [TESTING §5.97](TESTING.md) |
+| `ec2156cc` (plugins, app permissions) | 2026-10-15 | rebased; promoted to `stoandl` on 2026-10-20 | [TESTING §5.44](TESTING.md), signed off by daily use; tip `a17e32d5`, tagged `stoandl-ec2156cc` |
+| `de47e36f` (362 commits) | 2026-11-26 | merged as `dd37ec6a` on `stoandl-bump-de47e36f`, plus the port's fork commit; a merge, so `stoandl` fast-forwarded to it (2026-11-30, with the feature run; the old tip is tagged `stoandl-ec2156cc`) | [TESTING §5.77](TESTING.md), signed off by daily use (2026-12-16) except rows h, n–o, s and x–z |
+| `1117046d` (45 commits: Chat, hidden apps, calendar icons, `LibPebbleStrings`, the health-settings loop fix) | 2026-12-15 | merged on `stoandl-bump-1117046d`, the Room renumbering (58) and the JVM seams (strings, Chat, the router's `canReplyToDisplayedNotification`) in the merge commit; `stoandl` fast-forwarded to it on 2026-12-15; the old tip `1082b201` has no tag yet | [TESTING §5.97](TESTING.md), signed off by daily use (2026-12-16) |
 
 The runbook for `433fef18` (its file-by-file conflict table, the silent breaks, the daemon drift) is this
 section in `git show d71897b:FIRMWARE-GAPS.md`.
@@ -427,16 +426,23 @@ hook conflicts (the dominant part), one mechanical actual per new expect, one `J
   toggles, `musicShowAlbumArt`, `lightPreset`, `lightDynamicMode`, `unitsWind`, `language`.
 - **Needs work: the `schedule` type.** It needs a time-range widget in the Kirigami page (the GTK
   front-end was retired 2026-10-15). Until then it shows a read-only fallback row.
-  - **Done, to be tested (TESTING 5.33j).** The daemon lists and sets it (type `schedule`, `HH:MM-HH:MM`,
+  - **Done, signed off (TESTING 5.33j).** The daemon lists and sets it (type `schedule`, `HH:MM-HH:MM`,
     `settings set` and `watch.*`). The GUI edits it as a validated text row under its `…Enabled` switch
     (stoandl-gui `9f2d2d6`).
-- **Optional polish:**
+- **Optional polish: done.** Each is a `requires` row (`WatchPrefText.requiresOf`) or a section there:
   - Show the schedule hours only while their toggle is on.
   - Hide the preset-managed backlight prefs unless `lightPreset = Advanced` (upstream app `0d3c8a93`).
-  - File `units*` and `language` under Display (today they fall into "Other").
-- **HW check:** does a phone-written `lightPreset` apply its bundle, or only store the value?
+  - File `units*` and `language` under Display (today they fall into "Other"). They have a section of their own,
+    "Time, units & language".
+- **HW check: answered.** Before PebbleOS 4.48 a phone-written `lightPreset` is only stored; from 4.48
+  (`3af373d83`) it applies its bundle, so stoandl skips pins of the bundled keys while the preset isn't Advanced
+  (TESTING §5.98, signed off).
 
 ### 4.2 Weather v4: ~1 d
+
+**Done, signed off (TESTING §5.82).** The same Open-Meteo request fills the v4 days and hours for a watch that
+takes the record (PebbleOS 4.39+ on the Time 2 and Round 2; wind in mph); older watches keep v3. The notes below
+are the original plan.
 
 After the bump the v4 record (minor 5) goes out automatically when the watch advertises bit 24, but with
 sentinel extras. To fill it, extend the Open-Meteo request in `WeatherSync`. This is the same endpoint, so
@@ -507,7 +513,7 @@ not 4.36 (`a0f41c0eb`). The notes below are the original plan.
   - CRC check against the `.pbz` manifest (`4224d7ba`).
   - Watch-side resume on a manual re-run (`c9894f45`).
 - **Needs work: auto-resume on reconnect.** It needs the `updateFirmware(FoundUpdate)` path instead of
-  `sideloadFirmware(Path)`.
+  `sideloadFirmware(Path)`. Not done: the online update still downloads the `.pbz` and sideloads it.
 - **⚠️ Downgrades (`2461f781`).**
   - **What happens:** sideloading an *older* `.pbz` on a dual-slot watch (obelix/getafix) reboots it into PRF
     without transferring anything, and stoandl maps that to "reboot:" = success.
@@ -537,13 +543,15 @@ not 4.36 (`a0f41c0eb`). The notes below are the original plan.
   newest release. Hardware rows: TESTING §5.105.
 - **Optional anywhere: digest check.** The GitHub API returns `digest: sha256:…` per asset; verify downloads
   with it. This needs no bump.
+  - **Done, to be tested (TESTING 5.11i).** A download is checked against GitHub's asset digest or the cohorts
+    `sha-256` (`FirmwareBundle`) before it reaches the watch.
 - **eng-dash (`dash.repebble.com/api/ota/latest`).** An optional opt-in source that gives release notes and
-  staged rollout, but sends the watch serial.
+  staged rollout, but sends the watch serial. Not done.
 
 ### 4.6 Also in the bump
 
-All of these are in `stoandl-bump`. The zero-code ones need nothing from stoandl (TESTING §5.33 covers the
-ones a user sees); the others still need stoandl work.
+All of these came with `e6b5138e`. The zero-code ones need nothing from stoandl (TESTING §5.33, signed off, covers
+the ones a user sees); of the others only the reminder vibe is done.
 
 - **Zero code:**
   - calendar reminders' Dismiss/Snooze menu (`d1cffc9e`) and re-sync-on-edit (`9672cdd0` + `5ee093d0`)
@@ -551,14 +559,16 @@ ones a user sees); the others still need stoandl work.
     sports cards show anything)
   - PPoG/protocol-runner no longer wedging on slow consumers (`29ffc7cf`)
   - PutBytes race fix (`1a0e0b54`)
-- **Needs a `WatchConfig` knob:** calendar reminder vibe override (`77344fc2`).
-- **Dev connection:** `startDevConnection(forceLan)` could replace the `lanDevConnection` pin.
+- **Needs a `WatchConfig` knob:** calendar reminder vibe override (`77344fc2`). Done: `calendar.reminder_vibe`,
+  projected as `overrideCalendarVibePattern` (TESTING 5.43b, signed off).
+- **Dev connection:** `startDevConnection(forceLan)` could replace the `lanDevConnection` pin. Not done.
 - **QEMU emulator transport** (`38fd4c68`, `2b038eb1`, commonMain). v4.38.2 releases ship `qemu_*` images, and
   the fw's serial carrier survived the NimBLE-everywhere change. A `stoandl qemu connect host:port` would give
-  **hardware-free testing in this BLE-less sandbox**: notifications, prefs, weather, PKJS.
+  **hardware-free testing in this BLE-less sandbox**: notifications, prefs, weather, PKJS. Not done.
 - **Reverse PPoG v2** (`45894a23`; fw ≥4.24.0, all Core boards on 4.38). The watch hosts PPoGATT, so BlueZ is
   only a GATT client. That could retire the peripheral GATT app and its suspend/re-register wedge class for
-  Core watches. Experimental knob, heavy HW testing.
+  Core watches. Experimental knob, heavy HW testing. Not done: forward PPoG stays pinned
+  (`useReversedPpogV2 = false`).
 
 ---
 
@@ -593,12 +603,13 @@ moved the remaining legacy list to the server.
 
 ### 5.2 Quick Launch actions
 
-**Mostly done, to be tested (TESTING §5.5q, §5.5r).** `QuickLaunchActions` (`WatchPrefsControl.kt`) names Quiet
-Time, Backlight, Motion Backlight, Airplane Mode, Timeline Past/Future and Toggle Touch, and the GUI's dropdown
-offers them. Toggle Touch is registered only under `CONFIG_TOUCH` (obelix = emery, getafix = gabbro; v4.39.0
+**Mostly done, signed off (TESTING 5.5q, 5.5r, 5.77r).** `QuickLaunchActions` (`WatchPrefsControl.kt`) names
+libpebble3's `SystemAppIDs.SYSTEM_SHORTCUTS`: Quiet Time, Backlight, Motion Backlight, Airplane Mode, Timeline
+Past/Future, Toggle Touch and, since `de47e36f`, Clear Notifications. The GUI's dropdown offers them. Toggle
+Touch is registered only under `CONFIG_TOUCH` (obelix = emery, getafix = gabbro; v4.39.0
 `system_app_registry_list.json` id −102). stoandl offers it only for such a watch on ≥4.39.0, and the fork's
-`QuickLaunchActionSupport` doesn't send it to any other watch. Clear notifications and Nothing are not in the
-table yet, and `off` is still labelled Off.
+`QuickLaunchActionSupport` doesn't send it to any other watch; it also keeps Clear Notifications off firmware
+before 4.38.0. Still open: Nothing is not in the table, and `off` is still labelled Off.
 
 - **The gap (as found).** stoandl resolves quick-launch values only against the locker, so no *action* is selectable, and
   the defaults render as raw UUIDs.
@@ -622,14 +633,14 @@ table yet, and `off` is still labelled Off.
 ### 5.4 Health
 
 - **Health profile toggle.** Expose `hrm_activity` (`hrmActivityTrackingEnabled`) in `Get/SetHealthProfile`;
-  it drives 4.38's scene-adaptive activity HR.
+  it drives 4.38's scene-adaptive activity HR. Done, to be tested (TESTING 5.54a).
 - **Live HR: dropped (review 6).** Not possible: NimBLE, which every Core board runs since 4.38, implements no GATT
   Heart Rate Service (fw `e0ef66a3b`), so no `0x180D` is exposed. The original note follows for the record.
   Live HR via the watch's standard GATT Heart Rate service `0x180D`/`0x2A37`: 1 s notify, a per-device
   on-watch permission prompt, HRM watches over BLE only. Implement BlueZ-direct from the daemon, or as a fork
   `HrmWatcher` modelled on `BatteryWatcher`. Default off (battery).
 - **"Watch fully charged" desktop alert** (`alerts.battery_full`), from battery level. The GATT level is
-  BLE-only; Classic watches need the heartbeat SoC.
+  BLE-only; Classic watches need the heartbeat SoC. Done, to be tested (TESTING §5.53).
 
 ---
 
@@ -647,8 +658,8 @@ table yet, and `off` is still labelled Off.
 - **`.pbl` install flow.** Unchanged by the fw i18n rework (PutBytes FILE `lang`).
 - **Notification send/dismiss contract.** Unchanged upstream: `sendDeletions = false`, `insertOrReplace`,
   action dispatch.
-- **Watch capability flags.** Unchanged v4.36.2 → v4.38.2. The fork lacks bits 17, 18 and 24, which arrive with
-  the bump.
+- **Watch capability flags.** Unchanged v4.36.2 → v4.38.2. Bits 17, 18 and 24, which the fork lacked then, came
+  with the bump.
 
 ---
 
