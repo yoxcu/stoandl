@@ -1,6 +1,7 @@
 package de.yoxcu.stoandl.pebble
 
 import de.yoxcu.stoandl.config.StoandlConfig
+import de.yoxcu.stoandl.store.StoreHosts
 import io.rebble.libpebblecommon.BleConfig
 import io.rebble.libpebblecommon.LibPebbleConfig
 import io.rebble.libpebblecommon.NotificationConfig
@@ -39,7 +40,10 @@ import kotlin.time.Duration.Companion.minutes
  * (`plugins.*`; `enablePlugins` is the master switch PluginRegistry, LockerPluginLoader and AppPermissions
  * follow live), the locker's face order (`apps.order_faces_by_last_used`), `music.seek_when_available`
  * (read by Android's music control only; MprisMusicControl applies the same key itself) and the Send Text app's
- * replies (`chat.replies`, ChatManager's replies record, live).
+ * replies (`chat.replies`, ChatManager's replies record, live). The pbw download gate (`pbwDownloadHosts`,
+ * the fork's): the chosen stores' download hosts while `store.enabled` is on with a store in `store.sources`,
+ * else none, so by default libpebble3 never downloads a locker app's pbw on its own (the store installs
+ * through the daemon, which places the pbw itself).
  */
 fun libPebbleConfigOf(cfg: StoandlConfig): LibPebbleConfig = LibPebbleConfig(
     bleConfig = BleConfig(legacyReversedPPoG = false, useReversedPpogV2 = false),
@@ -60,6 +64,7 @@ fun libPebbleConfigOf(cfg: StoandlConfig): LibPebbleConfig = LibPebbleConfig(
         orderWatchfacesByLastUsed = cfg.appsOrderFacesByLastUsed,
         musicSeekWhenAvailable = cfg.musicSeekWhenAvailable,
         notificationWindowState = cfg.notificationWindowState,
+        pbwDownloadHosts = StoreHosts.pbwDownloadHosts(cfg),
     ),
     notificationConfig = NotificationConfig(
         missedNotificationCatchUpMs = cfg.notificationCatchUpMinutes.minutes.inWholeMilliseconds,

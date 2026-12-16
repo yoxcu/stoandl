@@ -3,6 +3,8 @@ package de.yoxcu.stoandl.config
 import de.yoxcu.stoandl.notification.AppNamePlacement
 import de.yoxcu.stoandl.plugin.ComplicationSlot
 import de.yoxcu.stoandl.plugin.PreferredSources
+import de.yoxcu.stoandl.store.StoreHosts
+import de.yoxcu.stoandl.store.StoreSourceId
 import de.yoxcu.stoandl.util.ConfFile
 import de.yoxcu.stoandl.voice.ModelKind
 import de.yoxcu.stoandl.voice.VoiceModels
@@ -377,6 +379,7 @@ private val S_BATTERY = ConfigSection(P_HEALTH, "Battery")
 
 private const val P_APPS = "Apps & plugins"
 private val S_APPS = ConfigSection(P_APPS, "Apps")
+private val S_STORE = ConfigSection(P_APPS, "App store")
 private val S_PLUGINS = ConfigSection(P_APPS, "Plugins and permissions")
 
 private const val P_CONNECTION = "Connection & power"
@@ -839,6 +842,31 @@ val GUI_CONFIG_FIELDS: List<ConfigField> = listOf(
         help = "Watchapps and faces that ask for your position (navigation, sports, many weather faces) get it from " +
             "GeoClue: street level, or GPS for apps that ask for high accuracy. Off by default because any app " +
             "that asks gets your location.") { it.geolocation },
+    toggle("store.enabled", S_STORE, "App store",
+        "Find and install watchfaces and apps from an online store",
+        help = "Searching, app pages, pictures and installs go through stoandl and only happen when you use them " +
+            "(plus the daily update check, if on). Choose the stores below: Core Devices' Pebble App Store, " +
+            "Rebble's App Store, or both; with none chosen nothing is contacted. A search sends its text and your " +
+            "watch's models to the store's search service. No account is used. Apps you installed stay when you " +
+            "turn this off, but the watch can't download one of them again until it is back on; installing a " +
+            ".pbw file always works.",
+        egress = StoreHosts.egressText()) { it.storeEnabled },
+    list("store.sources", S_STORE, "Stores",
+        "The stores to use, first preferred: core, rebble or both",
+        help = "core is Core Devices' Pebble App Store, rebble is Rebble's App Store. Many apps are in both: a " +
+            "search shows each once, from the first store listed that has a build for your watch, and names the " +
+            "other. An install remembers its store, and its updates come from that store. Empty: no store is " +
+            "contacted.",
+        requires = "store.enabled=true", placeholder = "core, rebble",
+        validate = { StoreSourceId.invalid(ConfList.decode(it)) }) { c -> c.storeSources.map { it.token } },
+    toggle("store.check_updates", S_STORE, "Check for app updates",
+        "Once a day, look for newer versions of apps installed from a store",
+        help = "Asks each store about the apps you installed from it (their ids only) once a day, starting 10 " +
+            "minutes after stoandl starts or this is turned on, and tells you here and on the watch when there " +
+            "are newer versions, with an Update button. It never installs on its own. Without it you see " +
+            "updates on an app's page and with Check now in the Store tab.",
+        requires = "store.enabled=true",
+        egress = StoreHosts.updateCheckEgressText()) { it.storeCheckUpdates },
     toggle("plugins.enabled", S_PLUGINS, "Plugins",
         "Data and actions from this device that apps can use",
         help = "Lets watchapps use built-in plugins (weather, music, calendar, phone, watch settings, preferences), plugins an " +

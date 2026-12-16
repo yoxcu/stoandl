@@ -7,7 +7,7 @@ stoandl is a **headless daemon for Linux** — that's the whole point. Every oth
 OS and usually a cloud account. stoandl runs as a systemd user service on a Linux phone (postmarketOS)
 with no UI and no sign-in, talking to the watch over Bluetooth — BLE for modern watches, Bluetooth
 Classic for classic-era ones. Many gaps below are deliberate consequences of that (no health
-dashboard, no account-backed app store); others are genuine TODOs.
+dashboard, no store account); others are genuine TODOs.
 
 Features are grouped by readiness. **[Working today](#working-today)** is implemented and verified on
 hardware, by a test run or by daily use (the 2026-12-16 sign-off: a OnePlus 6 on postmarketOS with a
@@ -1483,6 +1483,44 @@ layout that fits a 360 px phone. _Signed off by daily use (2026-12-16; [TESTING.
 Implemented but not yet fully verified on hardware — each entry's note says what's confirmed and
 what's still pending. Test plan: [TESTING.md](../TESTING.md).
 
+### App store (Pebble App Store and Rebble App Store)
+
+_Implemented — to be tested ([TESTING.md §5.106](../TESTING.md)):_ search and install watchfaces and watch apps from
+Core Devices' **Pebble App Store** and/or **Rebble's App Store**, without an account, from the CLI or the GUI's
+Store tab (a segment on the Apps page beside Faces, Apps and Plugins). Off by default and opt-in per store:
+`store.enabled` and `store.sources` (`core`, `rebble` or both, first preferred; empty until you choose, and the GUI's
+turn-on card asks which and names the hosts). Every request goes through the daemon, only to the chosen stores' hosts
+(checked in code, https only, a download's redirects each checked), only when you search, open an app or install.
+
+```sh
+stoandl store                              # on or off, the stores and the hosts each contacts
+stoandl store search weather --faces       # the connected watch's boards; --all, --board <codename>, --page N
+stoandl store info core:543448c932035c992b000019
+stoandl store install rebble:52cc44e045ffdd31dd000180 https://apps.repebble.com/<id> pebble://appstore/<id>
+stoandl store updates --check [--install]  # newer versions in the store each app came from
+```
+
+A search asks every chosen store and shows each app once (merged by uuid), from the first store with a build the
+watch runs (by libpebble3's variant table: a Time 2 takes emery, basalt, diorite and aplite builds), and names the
+other store. Pictures reach the GUI through the daemon as `data:` URIs, so the GUI never contacts a store. An
+install runs as the sideload task with its progress, checks the download (16 MiB at most, the app's uuid, a build
+for the watch) and becomes a **real locker entry** with the store's data, as in the official app, through a small
+fork door (`installStoreApp`); `stoandl apps list` flags it `store` and its updates come from the store it came
+from. A fork gate (`pbwDownloadHosts`) keeps libpebble3 from downloading any app on its own unless the store is on,
+and then only from the chosen stores' download hosts (16 MiB at most, and only the app asked for). Updates show on an app's page and search row, with `stoandl
+store updates`, and, with `store.check_updates` on, once a day as a notice on the watch and the desktop with an
+Update button. Searches, pages and pictures are cached in memory only. Based on MopMonkee47's stoandl PR #4 and gui
+PR #1.
+
+Off-device: `StoreSourcesTest` (the source table, the host rules, the egress text equal to the table), the parsers
+of both stores on captured answers (`StoreParsingTest`), `StoreCompatTest`, `StoreRefsTest`, `StoreCatalogTest`
+(caches, merge by uuid, partial failure, bulk vs one id at a time), `StoreRecordsTest`, `StoreLockerEntryTest`,
+`StoreHttpTest` (the size caps, redirect hops, a stalled body), `StoreServiceTest` (nothing contacted while off, the
+shared update check, `pending:`), `StoreInstallTest`,
+`StoreImagesTest`, `StoreUpdateCheckerTest`, `StoreCliTextTest`, `WatchTasksTest`, `LockerAppsTest`,
+`LibPebbleConfigProjectionTest`; the fork's `StoreInstallJvmTest` and `PbwDownloadGateJvmTest`; the GUI's mock
+smoke turns the store on, searches, opens an app and installs it.
+
 ### Hide a watchapp from the watch launcher
 
 _Implemented — to be tested ([TESTING.md §5.101](../TESTING.md)):_ as in the official app (libpebble3 `54497071`,
@@ -1883,11 +1921,12 @@ side via `PlatformCalendarActionHandler`). Needs full attendee/self detection **
 scheduling (iTIP), so it's CalDAV-only — read-only `.ics`/feed sources can't write back. Calendar
 display + reminders are done (above).
 
-### Account-backed app store
+### Store account and cloud locker
 
-Rebble appstore browse/install and cloud locker sync (`fetchLocker()`) still stubbed; needs an
-account/token. (Local locker management — list/launch/remove/sideload/backup — is already done,
-above.)
+Signing in to a store: cloud locker sync (`fetchLocker()`, Rebble's `/api/v1/locker` with a boot.rebble.io
+token), adding to and removing from the account's locker on install and remove, hearts, and a store timeline
+token. Browsing, installing and updating without an account is done ([App store](#app-store-pebble-app-store-and-rebble-app-store),
+to be tested); local locker management — list/launch/remove/sideload/backup — is done too (above).
 
 ### CloudPebble cloud proxy
 

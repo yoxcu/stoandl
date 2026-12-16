@@ -94,6 +94,9 @@ unchanged). A starter file is shipped at [`packaging/stoandl.conf.example`](../p
 | `weather.place_search` | bool | `false` | Let `stoandl weather search <city>` and the GUI's *Find a location* look a city up by name (Open-Meteo geocoding) to add it to `weather.locations`; the found coordinates are rounded to 4 decimals and a same-named entry is replaced. Off by default — it sends the typed name to a web service, and only when you search. Refused while `weather.enabled` is off. Read live. |
 | `weather.enabled` | bool | `true` | Master switch for weather sync, the first row of the GUI's Settings → Weather (`stoandl sync enable\|disable weather` is an alias). Weather runs only when this is on **and** a source is configured — turning it off stops the sync while leaving the locations in place. |
 | `geolocation.enabled` | bool | `false` | Expose the device's GeoClue2 position to watchapps (`navigator.geolocation` in PKJS, location-aware sports/GPS apps). Off by default — it shares your location with whatever watchapp asks. Shares weather's GeoClue provider (one client at a time, one fix cache) and its `weather.gps_desktop_id` identity. See [Geolocation](#geolocation). |
+| `store.enabled` | bool | `false` | The app store (`stoandl store`, the GUI's Store tab): search, app pages, pictures and installs from the stores in `store.sources`, all through stoandl and only when you use them (plus the daily check, if on). Off by default, it contacts the chosen stores' hosts: `appstore-api.repebble.com`, `appsearch.cluster.repebble.com`, `assets.repebble.com` and `pebble-appstore-backend.497e529f13ec4afbfce4dfe3cfd3634d.r2.cloudflarestorage.com` (Pebble App Store); `appstore-api.rebble.io`, `7683ow76eq-dsn.algolia.net`, `assets2.rebble.io` and `storage.googleapis.com` (Rebble App Store). Apps installed stay when it's off, but the watch can't download one of them again until it is back on. See [App store](#app-store). Live. |
+| `store.sources` | list | *(empty)* | The stores to use, first preferred: `core` (Core Devices' Pebble App Store), `rebble` (Rebble's App Store) or both. Empty: no store is contacted, so turning the store on means choosing one. An app in both shows once, from the first store listed with a build for your watch. Requires `store.enabled`. Live. |
+| `store.check_updates` | bool | `false` | Once a day (first 10 minutes after stoandl starts or this is turned on), ask each chosen store about the apps installed from it (their store ids only) and say on the watch and the desktop when there are newer versions, with an Update button. Never installs on its own. Contacts `appstore-api.repebble.com` (Pebble App Store) and `appstore-api.rebble.io` (Rebble App Store), only those of the stores chosen. Requires `store.enabled`. Live. |
 | `apps.order_faces_by_last_used` | bool | `false` | Move a watchface to the top of the locker order whenever it becomes the active face (libpebble3 `orderWatchfacesByLastUsed`, which the official app turns on at first run). Off by default so the order you set (`stoandl apps order`, the GUI) stays as it was. Live. |
 | `plugins.enabled` | bool | `false` | Plugins: phone-side data sources and actions watchfaces and watchapps use (upstream's plugin system): the built-in ones (weather, music, calendar, phone state, watch settings, watch state, find my phone: the watch rings this device), the plugin a `.pbw` ships, and extensions that serve sources. Also turns on app permissions for every watchapp's PKJS. Off by default: no plugin code runs and nothing is fetched. While off, every permission is allowed except the watch microphone (audio streams, local capture on PebbleOS 4.43+). See [plugins.md](plugins.md). |
 | `plugins.permission_policy` | string | `ask_if_exfiltrating` | When an app must ask before using a permission: `ask_if_exfiltrating` (only when the data could leave this machine), `always_ask`, or `never_ask` (everything granted; explicit denials stand), which still asks for the dangerous kind (your notifications). |
@@ -514,6 +517,67 @@ users=
 Without it GeoClue denies the request and `getCurrentPosition` returns an error. GeoClue is a local
 system-bus service — no web egress — though a watchapp may of course send the fix onward over its own
 PKJS `XMLHttpRequest`.
+
+## App store
+
+stoandl can search and install watchfaces and watch apps from two stores, as the official apps do:
+
+- **`core`**: Core Devices' **Pebble App Store** (the one the Core app uses);
+- **`rebble`**: **Rebble's App Store** (the one the Rebble-patched Pebble app uses).
+
+Many apps are in both, sometimes with different builds. Both are off until you choose:
+
+```
+store.sources = core, rebble     # or one of them; the first is preferred
+store.enabled = true
+```
+
+or the GUI's Store tab (on the Apps page), whose turn-on card names the hosts and lets you pick the stores. Then:
+
+```sh
+stoandl store search weather --faces     # for the connected watch's boards; --all for any, --board <codename>
+stoandl store info core:543448c932035c992b000019
+stoandl store install rebble:52cc44e045ffdd31dd000180   # also a store link, pebble://appstore/<id>, a bare id
+stoandl store updates --check            # newer versions of the apps installed from a store; --install
+```
+
+**What is contacted, and when.** Nothing while `store.enabled` is off or `store.sources` is empty (every store
+call answers `disabled:` with how to turn it on). Once on, only when you use it:
+
+| Request | Pebble App Store | Rebble App Store | What it sends |
+|---|---|---|---|
+| Search | `appsearch.cluster.repebble.com` | `7683ow76eq-dsn.algolia.net` | the search text, the type and your watch's boards, with the store's published search-only key |
+| App page, update check | `appstore-api.repebble.com` | `appstore-api.rebble.io` | the app's store id (an update check: the ids of the apps installed from that store) and your watch's board |
+| Pictures | `assets.repebble.com` | `assets2.rebble.io` | the picture's address; only pictures a page shows, fetched by stoandl, never by the GUI |
+| Download (install) | `appstore-api.repebble.com`, which redirects to `pebble-appstore-backend.…r2.cloudflarestorage.com` | `storage.googleapis.com` (`/rebble-pbws/`) | nothing but the request |
+
+Every request is checked against that table before it is made: https only, the default port, no other host,
+and a download's redirects (at most 3) each checked. No account is used: no hearts, no cloud locker, no
+timeline token from a store. Searches and pages are kept in memory (10 minutes, an hour), pictures too (a
+day, 16 MiB in all); none of it is written to disk, and turning the store off forgets it.
+
+**An install** downloads the `.pbw` (16 MiB at most), checks it is the app and has a build for the watch, and
+installs it as a real locker entry with the store's data (store id, developer, hearts, links), as the official
+app does. It runs as the sideload task, so it can't overlap `stoandl apps install`. Where an app came from is
+that entry alone: `stoandl apps list` flags it `store`, and its updates come from that store. A `.pbw`
+installed over it later makes it a plain sideload again, and the other way round.
+
+**libpebble3 never downloads on its own.** The watch may ask for an app whose `.pbw` isn't cached (above 50 MB
+of cached store apps, the oldest go). libpebble3 then downloads it from the app's store link, but only from
+the chosen stores' download hosts while the store is on (the fork's `pbwDownloadHosts`, every redirect hop
+checked); off, nothing is downloaded and the watch can't open that app until the store is on again or you
+reinstall it.
+
+**Updates.** An app's page, its search row and `stoandl store updates` say when the store it came from has a
+newer version (the version text differs). With `store.check_updates` on, stoandl asks once a day (Core in one
+request per 100 apps, Rebble one app at a time, half a second apart) and tells you on the watch and the
+desktop, once per version per daemon run (a restart may tell you again), with an Update button; an update
+without a build for your watch is listed but not offered. An update doesn't open the app on the watch; the watch
+takes the new build the next time it opens.
+
+Listings and pictures come from the Pebble App Store (Core Devices) and the Rebble App Store; the apps are
+their authors'. Please keep to the stores' terms: no bulk downloading. The store client is based on
+MopMonkee47's stoandl PR #4.
 
 ## Music / now-playing
 

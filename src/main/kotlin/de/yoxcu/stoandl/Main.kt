@@ -36,6 +36,8 @@ import de.yoxcu.stoandl.ext.extConfigPayload
 import de.yoxcu.stoandl.ext.extConfigTable
 import de.yoxcu.stoandl.ext.extConfigValue
 import de.yoxcu.stoandl.firmware.FirmwareControl
+import de.yoxcu.stoandl.store.StoreCliText
+import de.yoxcu.stoandl.store.StoreService
 import de.yoxcu.stoandl.language.LanguagePackCatalog
 import de.yoxcu.stoandl.notification.AppNamePlacement
 import io.rebble.libpebblecommon.notification.DefaultVibePattern
@@ -66,7 +68,7 @@ internal const val EXIT_FAILURE = 1
 internal const val EXIT_USAGE = 2
 internal const val EXIT_UNREACHABLE = 3
 
-private val CTL_COMMANDS = setOf("status", "watch", "apps", "settings", "notif", "ext", "weather", "calendar", "health", "datalog", "firmware", "language", "screenshot", "logs", "support", "reset", "developer", "sync", "backup", "restore", "config", "daemon", "fakecall", "voice", "plugins", "perms", "chat")
+private val CTL_COMMANDS = setOf("status", "watch", "apps", "store", "settings", "notif", "ext", "weather", "calendar", "health", "datalog", "firmware", "language", "screenshot", "logs", "support", "reset", "developer", "sync", "backup", "restore", "config", "daemon", "fakecall", "voice", "plugins", "perms", "chat")
 
 private const val LOGBACK_CONFIG_PROPERTY = "logback.configurationFile"
 private const val HTTP_KEEPALIVE_PROPERTY = "jdk.httpclient.keepalive.timeout"
@@ -180,6 +182,7 @@ private fun printUsage() {
     row("", "         power|faces|heartbeat] · find")
     row("apps", "list launch install remove order")
     row("", "hide show")
+    row("store", "sources search info install updates")
     row("settings", "list · set <id> <value> · reset")
     row("notif", "list mute unmute style vibe-test filter")
     row("chat", "list add remove move status send")
@@ -252,6 +255,7 @@ private fun ctl(args: Array<String>) {
     }
     when (args[0]) {
         "apps" -> ctlApps(args.drop(1))
+        "store" -> ctlStore(args.drop(1))
         "firmware" -> ctlFirmware(args.drop(1))
         "language" -> ctlLanguage(args.drop(1))
         "notif" -> ctlNotif(args.drop(1))
@@ -2008,6 +2012,126 @@ private fun appLaunchOrRemove(launch: Boolean, query: String?) {
     }
 }
 
+// ---- store group (app store) --------------------------------------------------------------------------
+// The CLI shape (search, info, install) is MopMonkee47's (stoandl PR #4, f6036e0); everything goes through the
+// daemon now, which is the only one that contacts a store. `apps install` stays file-only.
+
+private const val STORE_USAGE = "Usage: stoandl store [sources] | search [text…] [--faces|--apps] [--all|--board <codename>] " +
+    "[--page N] [--limit N] | info <ref> [--board <codename>] | install <ref>… | updates [--check] [--install]\n" +
+    "  <ref>: core:<id>, rebble:<id>, a store id, a store link, pebble://appstore/<id>, or an installed app's uuid"
+
+private fun ctlStore(rest: List<String>) {
+    when (rest.firstOrNull() ?: "sources") {
+        "sources", "status" -> storeSources()
+        "search" -> storeSearch(rest.drop(1))
+        "info", "show" -> storeInfo(rest.drop(1))
+        "install" -> storeInstall(rest.drop(1))
+        "updates" -> storeUpdates(rest.drop(1))
+        else -> {
+            System.err.println(STORE_USAGE)
+            System.exit(EXIT_USAGE)
+        }
+    }
+}
+
+/** GetConfig as a map (key → value). */
+private fun configMap(control: StoandlControl): Map<String, String> =
+    control.GetConfig().associate { it.substringBefore('\t') to it.substringAfter('\t', "") }
+
+/** `store` / `store sources`: whether the store is on, which stores and the hosts each contacts. */
+private fun storeSources() = withControl { control ->
+    StoreCliText.sourcesText(control.StoreSources(), configMap(control)).forEach(::println)
+    println()
+    println(STORE_USAGE)
+}
+
+/** `store search [text…]`: the chosen stores, merged; one line per app. */
+private fun storeSearch(args: List<String>) {
+    val parsed = StoreCliText.parseSearchArgs(args)
+    if (parsed !is StoreCliText.SearchArgs) {
+        System.err.println(parsed); System.err.println(STORE_USAGE); System.exit(EXIT_USAGE); return
+    }
+    withControl(CTL_SLOW_REPLY_TIMEOUT_MS) { control ->
+        val resp = control.SearchStore(parsed.type, parsed.query, parsed.platform, parsed.limit, parsed.offset)
+        val (kind, body) = splitStatus(resp)
+        if (kind != "ok") { handleStatusResponse(resp); return }
+        val watchName = if (parsed.platform.isNotEmpty()) null else runCatching {
+            control.ListWatches().map { it.split('\t') }.firstOrNull { it.getOrNull(1) == "connected" }?.get(0)
+        }.getOrNull()
+        val (out, err) = StoreCliText.searchText(body, parsed, watchName)
+        err.forEach(System.err::println)
+        out.forEach(::println)
+    }
+}
+
+/** `store info <ref> [--board <codename>]`: one app's page. */
+private fun storeInfo(args: List<String>) {
+    var board = ""
+    var ref: String? = null
+    var i = 0
+    while (i < args.size) {
+        when (val a = args[i]) {
+            "--board", "--platform" -> board = args.getOrNull(++i) ?: run {
+                System.err.println(STORE_USAGE); System.exit(EXIT_USAGE); return
+            }
+            "--all" -> board = "all"
+            else -> if (ref == null) ref = a else { System.err.println(STORE_USAGE); System.exit(EXIT_USAGE); return }
+        }
+        i++
+    }
+    if (ref.isNullOrBlank()) { System.err.println(STORE_USAGE); System.exit(EXIT_USAGE); return }
+    withControl(CTL_SLOW_REPLY_TIMEOUT_MS) { control ->
+        val resp = control.StoreDetails(ref, board)
+        val (kind, body) = splitStatus(resp)
+        if (kind != "ok") { handleStatusResponse(resp); return }
+        StoreCliText.infoText(body).forEach(::println)
+    }
+}
+
+/** How long `store updates --check` follows a check that answers pending: (the daemon's per-id lookups). */
+private const val STORE_CHECK_FOLLOW_MS = 15 * 60_000L
+
+/** How long `store install` follows the task: the daemon's own limit for [n] apps, and a little. */
+private fun storeTaskWaitMs(n: Int): Long =
+    StoreService.taskLimitMs(n) + 15_000L
+
+/** Install [refs] through the daemon's sideload task, each new phase on stderr. */
+private fun runStoreInstall(control: StoandlControl, refs: List<String>) {
+    val resp = awaitTask(control, "sideload", storeTaskWaitMs(refs.size), onRunning = { System.err.println(it) }) {
+        control.InstallStoreApp(refs)
+    }
+    handleStatusResponse(resp)
+}
+
+/** `store install <ref>…`: download from the store and install, as one task. */
+private fun storeInstall(refs: List<String>) {
+    if (refs.isEmpty() || refs.any { it.startsWith("--") }) { System.err.println(STORE_USAGE); System.exit(EXIT_USAGE); return }
+    withControl(CTL_SLOW_REPLY_TIMEOUT_MS) { control -> runStoreInstall(control, refs) }
+}
+
+/** `store updates [--check] [--install]`: the last check (or a new one), and with --install every update. */
+private fun storeUpdates(args: List<String>) {
+    val unknown = args.filter { it != "--check" && it != "--install" }
+    if (unknown.isNotEmpty()) { System.err.println(STORE_USAGE); System.exit(EXIT_USAGE); return }
+    val check = "--check" in args
+    val install = "--install" in args
+    withControl(CTL_SLOW_REPLY_TIMEOUT_MS) { control ->
+        var resp = control.StoreUpdates(check)
+        // A long check answers pending: and goes on; asking again joins it (or takes it, just ended).
+        val giveUpAt = System.currentTimeMillis() + STORE_CHECK_FOLLOW_MS
+        if (check && resp.startsWith("pending:")) System.err.println("Still checking…")
+        while (check && resp.startsWith("pending:") && System.currentTimeMillis() < giveUpAt) resp = control.StoreUpdates(true)
+        val (kind, body) = splitStatus(resp)
+        if (kind == "none") {
+            System.err.println("Not checked yet: stoandl store updates --check"); System.exit(EXIT_FAILURE); return
+        }
+        if (kind != "ok") { handleStatusResponse(resp); return }
+        StoreCliText.updatesText(body, System.currentTimeMillis()).forEach(::println)
+        val refs = StoreCliText.updateRefsOf(body)
+        if (install && refs.isNotEmpty()) runStoreInstall(control, refs)
+    }
+}
+
 private fun ctlExt(rest: List<String>) {
     val sub = rest.firstOrNull() ?: "list"
     withControl(CTL_SLOW_REPLY_TIMEOUT_MS) { control ->
@@ -2480,13 +2604,13 @@ private fun printAppList(records: List<String>) {
         println("No apps in locker (is a watch connected and synced?)")
         return
     }
-    // record: uuid \t type \t order \t flags \t title \t developer
-    data class Row(val title: String, val type: String, val developer: String, val flags: String, val uuid: String)
+    // record: uuid \t type \t order \t flags \t title \t developer \t version \t store
+    data class Row(val title: String, val type: String, val developer: String, val flags: String, val uuid: String, val store: String = "")
     val rows = records.mapNotNull { rec ->
         val f = rec.split('\t')
-        if (f.size < 6) null else Row(title = f[4], type = f[1], developer = f[5], flags = f[3], uuid = f[0])
+        if (f.size < 6) null else Row(title = f[4], type = f[1], developer = f[5], flags = f[3], uuid = f[0], store = f.getOrElse(7) { "" })
     }
-    val header = Row("NAME", "TYPE", "DEVELOPER", "FLAGS", "UUID")
+    val header = Row("NAME", "TYPE", "DEVELOPER", "FLAGS", "UUID", if (rows.any { it.store.isNotEmpty() }) "STORE" else "")
     val all = listOf(header) + rows
     val wName = all.maxOf { it.title.length }
     val wType = all.maxOf { it.type.length }
@@ -2498,6 +2622,7 @@ private fun printAppList(records: List<String>) {
         append(r.developer.padEnd(wDev)); append("  ")
         append(r.flags.padEnd(wFlags)); append("  ")
         append(r.uuid)
+        if (r.store.isNotEmpty()) append("  ").append(r.store)
     }
     println(render(header))
     rows.forEach { println(render(it)) }
@@ -2710,16 +2835,27 @@ private const val TASK_WAIT_MS = WatchTasks.MAX_RUN_MS + 15_000L
 
 /** Start a daemon watch task ([kind]: sideload, screenshot, logs, coredump) with [start] and follow it
  *  through TaskStatus to its end: the start's own reply when it didn't start, else the task's result. */
-private fun awaitTask(control: StoandlControl, kind: String, start: () -> String): String {
+private fun awaitTask(
+    control: StoandlControl,
+    kind: String,
+    waitMs: Long = TASK_WAIT_MS,
+    onRunning: ((String) -> Unit)? = null,
+    start: () -> String,
+): String {
     val started = start()
     if (started != "ok:started") return started
-    val deadline = System.currentTimeMillis() + TASK_WAIT_MS
+    val deadline = System.currentTimeMillis() + waitMs
+    var last = ""
     while (System.currentTimeMillis() < deadline) {
         Thread.sleep(300)
         val status = control.TaskStatus(kind)
         if (!status.startsWith("running:")) return status
+        if (status != last) {
+            last = status
+            onRunning?.invoke(status.removePrefix("running:"))
+        }
     }
-    return "error:still running after ${TASK_WAIT_MS / 60_000} min (stoandl keeps at it; see: stoandl status)"
+    return "error:still running after ${waitMs / 60_000} min (stoandl keeps at it; see: stoandl status)"
 }
 
 /**
@@ -3097,6 +3233,10 @@ private fun ctlStatus() = withControl { control ->
 
     val exts = ask { control.ExtList() }.orEmpty().map { it.split('\t') }.filter { it.getOrNull(2) == "enabled" }
     if (exts.isNotEmpty()) println("Extensions: " + exts.joinToString(", ") { "${it[0]} ${it.getOrElse(3) { "" }}" })
+    ask { configMap(control) }?.let { cfg ->
+        val on = cfg["store.enabled"] == "true" && cfg["store.sources"].orEmpty().isNotBlank()
+        StoreCliText.statusLine(cfg, if (on) ask { control.StoreUpdates(false) } else null, System.currentTimeMillis())
+    }?.let(::println)
     ask { control.PermPending() }?.takeIf { it.isNotEmpty() }?.let {
         println("Permission requests: ${it.size} waiting (stoandl perms pending)")
     }

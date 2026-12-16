@@ -5,6 +5,7 @@ package de.yoxcu.stoandl.config
 import de.yoxcu.stoandl.notification.AppNamePlacement
 import de.yoxcu.stoandl.plugin.ComplicationSlot
 import de.yoxcu.stoandl.plugin.PreferredSources
+import de.yoxcu.stoandl.store.StoreSourceId
 import de.yoxcu.stoandl.util.ConfFile
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.rebble.libpebblecommon.NotificationConfig
@@ -176,6 +177,15 @@ data class StoandlConfig(
      *  the same GeoClue identity as weather ([weatherGpsDesktopId] / `weather.gps_desktop_id`). Off by
      *  default: it shares the device's location with whatever watchapp asks, so it's opt-in. */
     val geolocation: Boolean,
+    /** The app store (`store/`): search, app pages, pictures and installs from the stores in [storeSources], all
+     *  through the daemon and only when asked. Off by default (egress); with no store chosen nothing is contacted. */
+    val storeEnabled: Boolean,
+    /** `store.sources`: the stores to use, first preferred (an app in both is offered from the first with a build
+     *  for the watch). Empty by default: turning the store on asks which. Unknown tokens and repeats are dropped. */
+    val storeSources: List<StoreSourceId>,
+    /** `store.check_updates`: once a day, ask the chosen stores for newer versions of the apps installed from them
+     *  and say so (never installs). Off by default; does nothing without [storeEnabled] and a store. */
+    val storeCheckUpdates: Boolean,
     /** Watch "advanced settings" to push: `watch.<prefId>` config keys, mapped prefId → raw value.
      *  Applied (authoritatively) on each watch connect. See `stoandl settings` for the available ids. */
     val watchPrefs: Map<String, String>,
@@ -554,6 +564,11 @@ data class StoandlConfig(
                 weatherInterceptPkjs = parseBool(map["weather.intercept_pkjs"]),
                 weatherPlaceSearch = parseBool(map["weather.place_search"]),
                 geolocation = parseBool(map["geolocation.enabled"]),
+                storeEnabled = parseBool(map["store.enabled"]),
+                storeSources = StoreSourceId.parseList(list("store.sources")) { entry ->
+                    log.warn { "Ignoring store.sources entry '$entry' (expected core or rebble, each once)" }
+                },
+                storeCheckUpdates = parseBool(map["store.check_updates"]),
                 // `watch.<prefId> = value` keys are applied to the watch's settings BlobDB.
                 watchPrefs = map.entries
                     .filter { it.key.startsWith("watch.") && it.key.length > "watch.".length }
@@ -655,6 +670,8 @@ data class StoandlConfig(
                     "weatherIntervalMinutes=${cfg.weatherIntervalMinutes}, " +
                     "weatherGps=${cfg.weatherGps}, weatherPins=${cfg.weatherPins}, weatherBacklightSunTimes=${cfg.weatherBacklightSunTimes}, weatherLocationSource=${cfg.weatherLocationSource}, " +
                     "geolocation=${cfg.geolocation}, " +
+                    (if (cfg.storeEnabled) "store=${cfg.storeSources.joinToString("+") { it.token }.ifEmpty { "none chosen" }}" +
+                        (if (cfg.storeCheckUpdates) " (update check)" else "") + ", " else "") +
                     "watchPrefs=${cfg.watchPrefs.keys}, musicControl=${cfg.musicControl}, " +
                     "musicVolume=${cfg.musicVolume}, calendarIcsPaths=${cfg.calendarIcsPaths}, " +
                     "calendarDiscover=${cfg.calendarDiscover}, calendarIcalUrls=${cfg.calendarIcalUrls.size}, " +

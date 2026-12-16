@@ -22,6 +22,12 @@ watch — but it does most of what the official Android/iOS Pebble companion app
 weather, music, calendar, firmware flashing, language packs, health sync, battery insights and
 screenshots. All headless — from the CLI, with no phone, no account and no UI.
 
+It can also install watchfaces and apps from an **app store**: optionally, off until you turn it on, from Core
+Devices' Pebble App Store and/or Rebble's App Store, with no account (`stoandl store search|info|install|updates`,
+or the GUI's Store tab; [configuration](docs/configuration.md#app-store)). The store client is based on
+MopMonkee47's stoandl PR #4 and gui PR #1. Store listings come from the Pebble App Store (Core Devices) and the
+Rebble App Store; apps © their authors.
+
 It's also **extensible**: an [extension system](docs/extensions.md) lets you plug in your own
 host-side integrations — Matrix, Signal, SMS, "find my phone", anything — in any language, driving
 watch notifications (with replies and actions) and optionally shipping their own watchapp. A Matrix

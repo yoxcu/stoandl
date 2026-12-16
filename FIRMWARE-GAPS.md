@@ -273,6 +273,17 @@ a `Flow`. Rather than re-publicise upstream declarations on every bump, stoandl 
   `AppPermissions`, `NetworkGate`, voice and the locker, so `plugins.enabled = false` keeps its meaning. The
   verbatim unknown HRM code, the `minFirmware` gates and the Quick Launch action gates (Toggle Touch, Clear
   Notifications) stay too.
+- **Fork-only store hooks.** Two `// stoandl:` hooks in `locker/Locker.kt`, which upstream changes often, carry
+  the daemon's app store. The **pbw download gate**: `WatchConfig.pbwDownloadHosts` (`LibPebbleConfig.kt`, after
+  `enablePlugins`; `null` = upstream's any host, empty = no download, a list = https to those hosts only, every
+  redirect hop checked through `requestCheckingRedirects` on a client that doesn't follow redirects itself) read
+  by `StaticLockerPBWCache.handleCacheMiss`, which takes a `WatchConfigFlow` for it; the daemon projects it from
+  `store.enabled`/`store.sources` (closed by default). The **install door**: `Locker.installStoreApp` (behind
+  `JvmLibPebble.installStoreApp`), a store's web `LockerEntry` through upstream's `asEntity`, its platforms from
+  the `.pbw`, the `.pbw` cached under the store's version, local state kept on an update. At a bump, check that
+  `handleCacheMiss` is still the only pbw download (`prefetchStaleAppUpdates` and the watch's AppFetch go through
+  `getPBWFileForApp`), that `asEntity` and `insertOrReplaceAndOrder` keep their shape, and run
+  `PbwDownloadGateJvmTest` and `StoreInstallJvmTest`.
 - **Fork-only protocol.** PebbleOS 4.47's dictation service retry (voice message `0x04`, setup flags bit 1)
   is the fork's alone: upstream had none at `de47e36f`. It lives in `ServiceRetryMessage` (`packets/Voice.kt`),
   `SessionSetupRequest.serviceRetry` and `voice/DictationServiceRetry.kt`, an internal context element

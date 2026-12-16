@@ -21,8 +21,9 @@ private val log = KotlinLogging.logger {}
  * pattern pairing, firmware and language installs already use. Before, the call blocked a D-Bus worker in
  * runBlocking for as long as the transfer ran and froze the GUI that waited on it.
  *
- * One task of a kind at a time (a second start answers `busy:`); different kinds may overlap. A kind's
- * status is `idle:` until its first start, `running:<what>` while it runs, then its result, which stays
+ * One task of a kind at a time (a second start answers `busy:`); different kinds may overlap. The sideload
+ * task is started by `SideloadApp` and by `InstallStoreApp`. A kind's status is `idle:` until its first start,
+ * `running:<what>` while it runs (a task may change `<what>` with [progress]), then its result, which stays
  * until the next start: `ok:<…>`, `none:<msg>`, `notready:<msg>` or `error:<msg>`.
  */
 class WatchTasks(
@@ -43,8 +44,10 @@ class WatchTasks(
     fun status(kind: Kind): String = states[kind] ?: IDLE
 
     /** Start [work] as [kind] unless one is running: `ok:started` or `busy:<msg>`. [running] says what it
-     *  does while it runs. [work] returns the task's result; a throw becomes `error:<message>`. */
-    fun start(kind: Kind, running: String, work: suspend () -> String): String {
+     *  does while it runs ([progress] may change it). [work] returns the task's result; a throw becomes
+     *  `error:<message>`. [maxRunMs]: this start's time limit (a store install of several apps takes longer
+     *  than one sideload). */
+    fun start(kind: Kind, running: String, maxRunMs: Long = this.maxRunMs, work: suspend () -> String): String {
         val runningStatus = "running:$running"
         var started = false
         states.compute(kind) { _, cur ->
@@ -73,6 +76,17 @@ class WatchTasks(
             onChange(kind, result)
         }
         return "ok:started"
+    }
+
+    /** Replace [kind]'s `running:` text with [running] (a download's percentage, the next phase) and signal it.
+     *  Nothing while [kind] isn't running: a late update can't overwrite the result. */
+    fun progress(kind: Kind, running: String) {
+        val next = "running:$running"
+        var changed = false
+        states.computeIfPresent(kind) { _, cur ->
+            if (cur.startsWith("running:") && cur != next) next.also { changed = true } else cur
+        }
+        if (changed) onChange(kind, next)
     }
 
     private val Kind.busyText: String get() = when (this) {

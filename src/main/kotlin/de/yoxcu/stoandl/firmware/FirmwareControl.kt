@@ -3,25 +3,18 @@
 package de.yoxcu.stoandl.firmware
 
 import de.yoxcu.stoandl.config.StoandlConfig
-import de.yoxcu.stoandl.notification.watchFields
-import de.yoxcu.stoandl.notification.watchText
 import de.yoxcu.stoandl.pebble.isCoreDevice
+import de.yoxcu.stoandl.pebble.sendWatchNotice
 import de.yoxcu.stoandl.util.connectedDevice
 import io.github.oshai.kotlinlogging.KotlinLogging
-import io.rebble.libpebblecommon.SystemAppIDs
 import io.rebble.libpebblecommon.connection.CommonConnectedDevice
 import io.rebble.libpebblecommon.connection.ConnectedPebbleDevice
 import io.rebble.libpebblecommon.connection.LibPebble
 import io.rebble.libpebblecommon.connection.endpointmanager.FirmwareUpdateTrigger
 import io.rebble.libpebblecommon.connection.endpointmanager.FirmwareUpdater.FirmwareUpdateStatus
 import io.rebble.libpebblecommon.connection.endpointmanager.isRelease
-import io.rebble.libpebblecommon.connection.endpointmanager.timeline.CustomTimelineActionHandler
 import io.rebble.libpebblecommon.database.entity.QuietTimeSchedule
-import io.rebble.libpebblecommon.database.entity.buildTimelineNotification
-import io.rebble.libpebblecommon.packets.blobdb.TimelineActionType
-import io.rebble.libpebblecommon.packets.blobdb.TimelineIcon
 import io.rebble.libpebblecommon.services.FirmwareVersion
-import io.rebble.libpebblecommon.services.blobdb.TimelineActionResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -45,7 +38,6 @@ import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
-import kotlin.time.Clock
 import kotlin.time.Instant
 
 private val log = KotlinLogging.logger {}
@@ -424,7 +416,7 @@ class FirmwareControl(
         if (running.isRecovery || FirmwareTag.parse(target)?.compareNumbers(FirmwareTag.of(running)) != 0) return
         if (!autoTargets.remove(dev.serial, target)) return
         val body = "${dev.displayName()} was updated to ${running.stringVersion}."
-        sendWatchNotice("PebbleOS updated", body, updateButton = false)
+        watchNotice("PebbleOS updated", body, updateButton = false)
         log.info { "Sent firmware-updated notification: $body" }
         notifyDesktop?.invoke("PebbleOS updated", body, null)
     }
@@ -557,7 +549,7 @@ class FirmwareControl(
         val languageNote = if (dropsBuiltInLanguages(info.board, info.current, info.latest)) {
             " It removes the built-in translations: a watch not in English needs a language pack afterwards."
         } else ""
-        val sent = sendWatchNotice(
+        val sent = watchNotice(
             "Firmware update",
             "${info.latest} is available (you're on ${info.current}). Choose Update to install it.$languageNote",
             updateButton = true,
@@ -579,43 +571,15 @@ class FirmwareControl(
         )
     }
 
-    /** A direct watch notification from stoandl, with an Update button (it flashes the latest firmware) or
-     *  only Dismiss. False when libpebble3 isn't there. */
-    private suspend fun sendWatchNotice(title: String, body: String, updateButton: Boolean): Boolean {
+    /** A direct watch notification from stoandl ([de.yoxcu.stoandl.pebble.sendWatchNotice]), with an Update
+     *  button (it flashes the latest firmware) or only Dismiss. False when libpebble3 isn't there. */
+    private suspend fun watchNotice(title: String, body: String, updateButton: Boolean): Boolean {
         val lp = libPebbleRef.get() ?: return false
-        // Laid out like every forwarded notification, with stoandl as the app (notification.app_name).
-        val fields = watchFields(
-            appName = "stoandl",
-            title = title,
-            subtitle = null,
-            body = body,
-            placement = config.notificationAppName,
-        )
-        val notif = buildTimelineNotification(
-            // Same parent the desktop notifications use, so the watch round-trips our Update action.
-            parentId = SystemAppIDs.ANDROID_NOTIFICATIONS_UUID,
-            timestamp = Clock.System.now(),
-        ) {
-            attributes {
-                watchText(fields)
-                tinyIcon { TimelineIcon.NotificationFlag }
-            }
-            actions {
-                if (updateButton) action(TimelineActionType.Generic) { attributes { title { "Update" } } }   // actionId 0
-                action(TimelineActionType.Dismiss) { attributes { title { "Dismiss" } } }
-            }
+        val action: Pair<String, suspend () -> Unit>? = if (!updateButton) null else "Update" to {
+            val result = update()
+            log.info { "Watch-triggered firmware update: $result" }
         }
-        // Per-item action override (no global handler needed): the Update button kicks off the flash.
-        val handlers = if (!updateButton) null else mapOf<UByte, CustomTimelineActionHandler>(
-            0.toUByte() to {
-                scope.launch {
-                    val result = update()
-                    log.info { "Watch-triggered firmware update: $result" }
-                }
-                TimelineActionResult(true, TimelineIcon.ResultSent, "Updating…")
-            }
-        )
-        lp.sendNotification(notif, handlers)
+        sendWatchNotice(lp, config.notificationAppName, scope, title, body, action, actionDone = "Updating…")
         return true
     }
 

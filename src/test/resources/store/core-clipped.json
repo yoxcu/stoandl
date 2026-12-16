@@ -1,0 +1,243 @@
+{
+ "data": [
+  {
+   "author": "Jnm",
+   "battery_impact": {
+    "emery": {
+     "level": "negligible",
+     "modes": [
+      {
+       "mode": "default",
+       "level": "negligible"
+      }
+     ],
+     "app_version": "3.2",
+     "computed_at": "2026-10-26T04:21:22.313Z",
+     "algorithm_version": 1
+    }
+   },
+   "capabilities": [
+    "configurable"
+   ],
+   "category": "Faces",
+   "category_id": "528d3ef2dc7b5f580700000a",
+   "category_color": "ffffff",
+   "categories": [
+    {
+     "id": "528d3ef2dc7b5f580700000a",
+     "name": "Faces",
+     "slug": "faces",
+     "color": "ffffff"
+    }
+   ],
+   "changelog": [
+    {
+     "version": "3.2",
+     "published_date": "2026-03-02T14:14:03.844",
+     "release_notes": "Support for Pebble time 2 and Pebble Round 2"
+    },
+    {
+     "version": "3.2",
+     "published_date": "2016-05-14T08:13:24",
+     "release_notes": "Added option for BT Alerts"
+    }
+   ],
+   "companions": {
+    "android": null,
+    "ios": null
+   },
+   "compatibility": {
+    "aplite": {
+     "supported": true,
+     "firmware": {
+      "major": 3
+     }
+    },
+    "basalt": {
+     "supported": true,
+     "firmware": {
+      "major": 3
+     }
+    },
+    "chalk": {
+     "supported": true,
+     "firmware": {
+      "major": 3
+     }
+    },
+    "diorite": {
+     "supported": true,
+     "firmware": {
+      "major": 3
+     }
+    },
+    "emery": {
+     "supported": true,
+     "firmware": {
+      "major": 3
+     }
+    },
+    "flint": {
+     "supported": true,
+     "firmware": {
+      "major": 3
+     }
+    },
+    "gabbro": {
+     "supported": true,
+     "firmware": {
+      "major": 3
+     }
+    },
+    "android": {
+     "supported": true
+    },
+    "ios": {
+     "supported": true,
+     "min_js_version": 1
+    }
+   },
+   "hardware_platforms": [
+    {
+     "sdk_version": "5.78",
+     "pebble_process_info_flags": 73,
+     "name": "aplite",
+     "description": "",
+     "images": {
+      "icon": "https://assets.repebble.com/apps/52a207a0a38509f36600003c/icons/small.png",
+      "list": "https://assets.repebble.com/apps/52a207a0a38509f36600003c/icons/large.png",
+      "screenshot": "https://assets.repebble.com/apps/52a207a0a38509f36600003c/screenshots/aplite/screenshot-0.png"
+     }
+    },
+    {
+     "sdk_version": "5.86",
+     "pebble_process_info_flags": 265,
+     "name": "diorite",
+     "description": "",
+     "images": {
+      "icon": "https://assets.repebble.com/apps/52a207a0a38509f36600003c/icons/small.png",
+      "list": "https://assets.repebble.com/apps/52a207a0a38509f36600003c/icons/large.png",
+      "screenshot": ""
+     }
+    },
+    {
+     "sdk_version": "5.86",
+     "pebble_process_info_flags": 137,
+     "name": "basalt",
+     "description": "",
+     "images": {
+      "icon": "https://assets.repebble.com/apps/52a207a0a38509f36600003c/icons/small.png",
+      "list": "https://assets.repebble.com/apps/52a207a0a38509f36600003c/icons/large.png",
+      "screenshot": "https://assets.repebble.com/apps/52a207a0a38509f36600003c/screenshots/basalt/screenshot-0.png"
+     }
+    },
+    {
+     "sdk_version": "5.87",
+     "pebble_process_info_flags": 393,
+     "name": "flint",
+     "description": "",
+     "images": {
+      "icon": "https://assets.repebble.com/apps/52a207a0a38509f36600003c/icons/small.png",
+      "list": "https://assets.repebble.com/apps/52a207a0a38509f36600003c/icons/large.png",
+      "screenshot": ""
+     }
+    },
+    {
+     "sdk_version": "5.86",
+     "pebble_process_info_flags": 201,
+     "name": "chalk",
+     "description": "",
+     "images": {
+      "icon": "https://assets.repebble.com/apps/52a207a0a38509f36600003c/icons/small.png",
+      "list": "https://assets.repebble.com/apps/52a207a0a38509f36600003c/icons/large.png",
+      "screenshot": "https://assets.repebble.com/apps/52a207a0a38509f36600003c/screenshots/chalk/screenshot-0.png"
+     }
+    },
+    {
+     "sdk_version": "5.87",
+     "pebble_process_info_flags": 457,
+     "name": "gabbro",
+     "description": "",
+     "images": {
+      "icon": "https://assets.repebble.com/apps/52a207a0a38509f36600003c/icons/small.png",
+      "list": "https://assets.repebble.com/apps/52a207a0a38509f36600003c/icons/large.png",
+      "screenshot": ""
+     }
+    },
+    {
+     "sdk_version": "5.87",
+     "pebble_process_info_flags": 329,
+     "name": "emery",
+     "description": "",
+     "images": {
+      "icon": "https://assets.repebble.com/apps/52a207a0a38509f36600003c/icons/small.png",
+      "list": "https://assets.repebble.com/apps/52a207a0a38509f36600003c/icons/large.png",
+      "screenshot": ""
+     }
+    }
+   ],
+   "created_at": "2013-12-06T17:21:36",
+   "description": "Huge digits that do not fit in the screen!\r\n\r\nVersions Available : date/nodate, day/month, month/day, and week day in Danish, Dutch, English, French, German, Italien, Spanish or Swedish, minutes in small or big digits, all configurable from within the Pebble Phone App !",
+   "developer_id": "529994c0e627ce7ba1000050",
+   "developer_claimed": true,
+   "contactable": true,
+   "header_images": [],
+   "hearts": 1214,
+   "icon_image": {
+    "28x28": "",
+    "48x48": ""
+   },
+   "icon_tintable": false,
+   "id": "52a207a0a38509f36600003c",
+   "latest_release": {
+    "id": "49b539936b6b477cbc216d73",
+    "js_md5": null,
+    "js_version": -1,
+    "pbw_file": "https://appstore-api.repebble.com/api/assets/pbw/52a207a0a38509f36600003c/3.2/df4324e3-55d0-4809-8eaa-db7f16bedb19.pbw",
+    "published_date": "2026-03-02T14:14:03.844",
+    "release_notes": "Support for Pebble time 2 and Pebble Round 2",
+    "settings_page_state": "page_loads",
+    "companion_android_state": "no_companion",
+    "companion_ios_state": "no_companion",
+    "version": "3.2"
+   },
+   "links": {
+    "add": "https://a",
+    "add_flag": "https://appstore-api.rebble.io/api/v0/applications/52a207a0a38509f36600003c/add_flag",
+    "add_heart": "https://appstore-api.repebble.com/api/v1/apps/id/52a207a0a38509f36600003c/heart",
+    "remove": "https://b",
+    "remove_flag": "https://appstore-api.rebble.io/api/v0/applications/52a207a0a38509f36600003c/remove_flag",
+    "remove_heart": "https://appstore-api.repebble.com/api/v1/apps/id/52a207a0a38509f36600003c/heart",
+    "share": "https://apps.repebble.com/52a207a0a38509f36600003c"
+   },
+   "list_image": {
+    "144x144": "https://assets.repebble.com/apps/52a207a0a38509f36600003c/icons/large.png",
+    "80x80": "https://assets.repebble.com/apps/52a207a0a38509f36600003c/icons/small.png"
+   },
+   "published_date": "2014-05-03T10:18:45",
+   "screenshot_hardware": "basalt",
+   "screenshot_images": [
+    {
+     "144x168": "https://assets.repebble.com/apps/52a207a0a38509f36600003c/screenshots/basalt/screenshot-0.png"
+    }
+   ],
+   "source": "https://github.com/Jnmattern/Clipped_2.0",
+   "title": "Clipped",
+   "type": "watchface",
+   "uuid": "4b92dabd-6f7d-462c-879b-e21ae0dd69ef",
+   "visible": true,
+   "website": null,
+   "icon_resource_id": 1,
+   "plugin": null,
+   "config_page": null,
+   "manifest_version": 1,
+   "uses_permissions": [],
+   "pebblekit2_packages": []
+  }
+ ],
+ "limit": 1,
+ "offset": 0,
+ "links": {
+  "nextPage": null
+ }
+}

@@ -71,6 +71,25 @@ class LibPebbleConfigProjectionTest {
     }
 
     @Test
+    fun `the pbw download gate is closed unless the store is on with a store chosen`() {
+        val core = de.yoxcu.stoandl.store.StoreSourceId.CORE
+        val rebble = de.yoxcu.stoandl.store.StoreSourceId.REBBLE
+        fun hosts(c: StoandlConfig) = libPebbleConfigOf(c).watchConfig.pbwDownloadHosts
+        assertEquals(emptyList(), hosts(base), "closed by default, not libpebble3's null (any host)")
+        assertEquals(emptyList(), hosts(base.copy(storeEnabled = false, storeSources = listOf(core, rebble))))
+        assertEquals(emptyList(), hosts(base.copy(storeEnabled = true, storeSources = emptyList())))
+        assertEquals(listOf("storage.googleapis.com"), hosts(base.copy(storeEnabled = true, storeSources = listOf(rebble))))
+        assertEquals(
+            listOf(
+                "appstore-api.repebble.com",
+                "pebble-appstore-backend.497e529f13ec4afbfce4dfe3cfd3634d.r2.cloudflarestorage.com",
+                "storage.googleapis.com",
+            ),
+            hosts(base.copy(storeEnabled = true, storeSources = listOf(core, rebble))),
+        )
+    }
+
+    @Test
     fun `calendar knobs follow the config`() {
         val lp = libPebbleConfigOf(base.copy(calendarReminders = false, calendarShowDeclined = true, calendarReminderVibe = "pulses"))
         assertFalse(lp.watchConfig.calendarReminders)

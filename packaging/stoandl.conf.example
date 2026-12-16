@@ -316,6 +316,18 @@ music.seek_when_available = true
 # default: it discloses your location to whatever watchapp asks for it.
 geolocation.enabled = false
 
+# ── App store ──────────────────────────────────────────────────────────────────────────────────
+# Search and install watchfaces and apps from an online store (`stoandl store`, the GUI's Store tab):
+# Core Devices' Pebble App Store (core) and/or Rebble's App Store (rebble). Off by default: it contacts
+# the chosen stores' hosts (see docs/configuration.md); nothing goes out until you search, open an app or
+# install. Installed apps stay when it is turned off; the watch can't download one again until it is on.
+store.enabled = false
+# Which stores, first preferred (an app in both comes from the first with a build for your watch).
+# Example: store.sources = core, rebble
+store.sources =
+# Once a day, check the stores for newer versions of apps installed from them and say so (never installs).
+store.check_updates = false
+
 # ── Datalog ────────────────────────────────────────────────────────────────────────────────────
 # Capture data logged by custom watchapps via the PebbleKit DataLogging API. Frames are written
 # append-only as NDJSON, one file per (app UUID, tag): ~/.config/stoandl/datalog/<uuid>/<tag>.ndjson.

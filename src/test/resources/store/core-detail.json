@@ -1,0 +1,202 @@
+{
+ "data": [
+  {
+   "author": "Dalpek",
+   "battery_impact": {
+    "emery": {
+     "level": "small",
+     "modes": [
+      {
+       "mode": "default",
+       "level": "small"
+      },
+      {
+       "mode": "seconds",
+       "level": "large"
+      }
+     ],
+     "app_version": "1.81",
+     "computed_at": "2026-10-26T04:21:22.313+00:00",
+     "algorithm_version": 1
+    }
+   },
+   "capabilities": [
+    "configurable",
+    "health",
+    "location"
+   ],
+   "category": "Faces",
+   "category_id": "528d3ef2dc7b5f580700000a",
+   "category_color": "ffffff",
+   "categories": [
+    {
+     "id": "528d3ef2dc7b5f580700000a",
+     "name": "Faces",
+     "slug": "faces",
+     "color": "ffffff"
+    }
+   ],
+   "changelog": [
+    {
+     "version": "1.81",
+     "published_date": "2026-05-17T18:44:35.701",
+     "release_notes": "New LCD-inspired face colors—white, green, cyan, and amber. Designed to better emulate the look of a classic LCD panel."
+    },
+    {
+     "version": "1.8",
+     "published_date": "2026-05-17T18:28:27.508",
+     "release_notes": "New LCD-inspired face colors—white, green, cyan, and amber. Designed to better emulate the look of a classic LCD panel."
+    }
+   ],
+   "companions": {
+    "android": null,
+    "ios": null
+   },
+   "compatibility": {
+    "aplite": {
+     "supported": false,
+     "firmware": {
+      "major": 3
+     }
+    },
+    "basalt": {
+     "supported": false,
+     "firmware": {
+      "major": 3
+     }
+    },
+    "chalk": {
+     "supported": false,
+     "firmware": {
+      "major": 3
+     }
+    },
+    "diorite": {
+     "supported": false,
+     "firmware": {
+      "major": 3
+     }
+    },
+    "emery": {
+     "supported": true,
+     "firmware": {
+      "major": 3
+     }
+    },
+    "flint": {
+     "supported": false,
+     "firmware": {
+      "major": 3
+     }
+    },
+    "gabbro": {
+     "supported": true,
+     "firmware": {
+      "major": 3
+     }
+    },
+    "android": {
+     "supported": true
+    },
+    "ios": {
+     "supported": true,
+     "min_js_version": 1
+    }
+   },
+   "hardware_platforms": [
+    {
+     "sdk_version": "5.95",
+     "pebble_process_info_flags": 329,
+     "name": "emery",
+     "description": "Retro LCD Quartz Watchface for Pebble Time 2.  \r\nInspired by classic LCD watchfaces, this design blends nostalgia with modern Pebble Time 2 performance.\r\nSmooth animated seconds.\r\n\r\nFirst Row: Date and step count\r\nSecond Row: Bold, easy‑to‑read time\r\nThird Row: Battery level and weekday (starting on Sunday)",
+     "images": {
+      "icon": "https://assets.repebble.com/icons/31cfe29ecd814df4b5ca8bb4/small/c6eb12fe-f2e6-47bc-bb9d-e926e789bb4d.png",
+      "list": "https://assets.repebble.com/icons/31cfe29ecd814df4b5ca8bb4/large/4008b166-629d-432d-af89-90254f767616.png",
+      "screenshot": "https://assets.repebble.com/screenshots/31cfe29ecd814df4b5ca8bb4/emery/41cfa779-05c7-4016-8781-a19dba809356.gif"
+     }
+    },
+    {
+     "sdk_version": "5.95",
+     "pebble_process_info_flags": 457,
+     "name": "gabbro",
+     "description": "",
+     "images": {
+      "icon": "https://assets.repebble.com/icons/31cfe29ecd814df4b5ca8bb4/small/c6eb12fe-f2e6-47bc-bb9d-e926e789bb4d.png",
+      "list": "https://assets.repebble.com/icons/31cfe29ecd814df4b5ca8bb4/large/4008b166-629d-432d-af89-90254f767616.png",
+      "screenshot": "https://assets.repebble.com/screenshots/31cfe29ecd814df4b5ca8bb4/gabbro/58c03d9d-ceb0-4841-b509-e4ed5aae9ac1.png"
+     }
+    }
+   ],
+   "created_at": "2026-03-23T03:21:18.422",
+   "description": "Retro LCD Quartz Watchface for Pebble Time 2.  \r\nInspired by classic LCD watchfaces, this design blends nostalgia with modern Pebble Time 2 performance.\r\nSmooth animated seconds with option to disable.\r\n\r\nFirst Row: Date (configurable) and Complication: Step count / Temperature (C or F)\r\nSecond Row: Bold, easy‑to‑read time\r\nThird Row: Battery level and weekday (configurable)\r\n\r\nTags: LCD, Retro, Digital, Casio, Seiko, Timex, Classic.",
+   "developer_id": "55023b8faab67cd8c7000049",
+   "developer_claimed": true,
+   "contactable": true,
+   "header_images": [
+    {
+     "720x320": "https://assets.repebble.com/banners/31cfe29ecd814df4b5ca8bb4/emery/95d913e9-b60f-4bf2-a6de-fe7eb12be81a.png",
+     "orig": "https://assets.repebble.com/banners/31cfe29ecd814df4b5ca8bb4/emery/95d913e9-b60f-4bf2-a6de-fe7eb12be81a.png"
+    }
+   ],
+   "hearts": 2584,
+   "icon_image": {
+    "28x28": "",
+    "48x48": ""
+   },
+   "icon_tintable": false,
+   "id": "31cfe29ecd814df4b5ca8bb4",
+   "latest_release": {
+    "id": "814d4100282948f3bb239329",
+    "js_md5": null,
+    "js_version": -1,
+    "pbw_file": "https://appstore-api.repebble.com/api/assets/pbw/31cfe29ecd814df4b5ca8bb4/1.81/d6d7a5e5-385a-492f-8a57-6c3f891ec41e.pbw",
+    "published_date": "2026-05-17T18:44:35.701",
+    "release_notes": "New LCD-inspired face colors—white, green, cyan, and amber. Designed to better emulate the look of a classic LCD panel.",
+    "settings_page_state": "no_page",
+    "companion_android_state": "no_companion",
+    "companion_ios_state": "no_companion",
+    "version": "1.81"
+   },
+   "links": {
+    "add": "https://a",
+    "add_flag": "https://appstore-api.rebble.io/api/v0/applications/31cfe29ecd814df4b5ca8bb4/add_flag",
+    "add_heart": "https://appstore-api.repebble.com/api/v1/apps/id/31cfe29ecd814df4b5ca8bb4/heart",
+    "remove": "https://b",
+    "remove_flag": "https://appstore-api.rebble.io/api/v0/applications/31cfe29ecd814df4b5ca8bb4/remove_flag",
+    "remove_heart": "https://appstore-api.repebble.com/api/v1/apps/id/31cfe29ecd814df4b5ca8bb4/heart",
+    "share": "https://apps.repebble.com/31cfe29ecd814df4b5ca8bb4"
+   },
+   "list_image": {
+    "144x144": "https://assets.repebble.com/icons/31cfe29ecd814df4b5ca8bb4/large/4008b166-629d-432d-af89-90254f767616.png",
+    "80x80": "https://assets.repebble.com/icons/31cfe29ecd814df4b5ca8bb4/small/c6eb12fe-f2e6-47bc-bb9d-e926e789bb4d.png"
+   },
+   "published_date": null,
+   "screenshot_hardware": "emery",
+   "screenshot_images": [
+    {
+     "144x168": "https://assets.repebble.com/screenshots/31cfe29ecd814df4b5ca8bb4/emery/41cfa779-05c7-4016-8781-a19dba809356.gif"
+    },
+    {
+     "144x168": "https://assets.repebble.com/screenshots/31cfe29ecd814df4b5ca8bb4/emery/9a14a95e-4932-4971-acb7-b53e1c6abf72.png"
+    }
+   ],
+   "source": null,
+   "title": "Quartz by Dalpek",
+   "type": "watchface",
+   "uuid": "770c45ec-5c7d-4198-8334-d261ec515ffb",
+   "visible": true,
+   "website": null,
+   "icon_resource_id": 42,
+   "plugin": null,
+   "config_page": null,
+   "manifest_version": 1,
+   "uses_permissions": [],
+   "pebblekit2_packages": []
+  }
+ ],
+ "limit": 1,
+ "offset": 0,
+ "links": {
+  "nextPage": null
+ }
+}

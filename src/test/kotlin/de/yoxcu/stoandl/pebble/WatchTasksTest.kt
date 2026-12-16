@@ -74,6 +74,33 @@ class WatchTasksTest {
     }
 
     @Test
+    fun `progress replaces the running text and signals it, only while the task runs`() {
+        val release = CompletableDeferred<Unit>()
+        tasks.start(Kind.SIDELOAD, "Looking up core:x") { release.await(); "ok:Installed" }
+        tasks.progress(Kind.SIDELOAD, "Downloading Quartz 1.82 (40%)")
+        assertEquals("running:Downloading Quartz 1.82 (40%)", tasks.status(Kind.SIDELOAD))
+        tasks.progress(Kind.SIDELOAD, "Downloading Quartz 1.82 (40%)")   // the same text: no second signal
+        // Another kind that isn't running is left alone.
+        tasks.progress(Kind.LOGS, "Reading")
+        assertEquals("idle:", tasks.status(Kind.LOGS))
+        release.complete(Unit)
+        awaitEnd(Kind.SIDELOAD)
+        tasks.progress(Kind.SIDELOAD, "Installing Quartz 1.82")   // late: the result stays
+        assertEquals("ok:Installed", tasks.status(Kind.SIDELOAD))
+        assertEquals(
+            listOf("running:Looking up core:x", "running:Downloading Quartz 1.82 (40%)", "ok:Installed"),
+            changes.filter { it.first == "sideload" }.map { it.second },
+        )
+    }
+
+    @Test
+    fun `a start may give its own time limit`() {
+        tasks.start(Kind.SIDELOAD, "Installing", maxRunMs = 100) { CompletableDeferred<String>().await() }
+        awaitEnd(Kind.SIDELOAD)
+        assertEquals("error:the watch stopped answering", tasks.status(Kind.SIDELOAD))
+    }
+
+    @Test
     fun `kinds parse from their tokens only`() {
         assertEquals(Kind.COREDUMP, Kind.of("coredump"))
         assertEquals(Kind.LOGS, Kind.of(" Logs "))

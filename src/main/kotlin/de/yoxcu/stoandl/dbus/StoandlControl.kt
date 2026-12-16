@@ -17,7 +17,8 @@ interface StoandlControl : DBusInterface {
     /** The version of the running daemon (from `git describe` at build time). */
     fun Version(): String
 
-    /** Start installing the `.pbw` at the absolute [path] onto the watch, as the `sideload` task: returns
+    /** Start installing the `.pbw` at the absolute [path] onto the watch, as the `sideload` task (which
+     *  [InstallStoreApp] also runs): returns
      *  `ok:started` (follow it with [TaskStatus]/[TaskChanged]), `busy:<msg>` (one is already running) or
      *  `error:No such file: <path>`. The task ends `ok:Sideloaded <file>` or `error:<msg>` (e.g. an invalid
      *  .pbw); on firmware 4.46 or later the `ok:` adds a note when the app's menu icon is over 8 KiB, which
@@ -25,16 +26,19 @@ interface StoandlControl : DBusInterface {
     fun SideloadApp(path: String): String
 
     /** The state of the watch task [kind] ∈ {sideload, screenshot, logs, coredump}: `idle:` (none since the
-     *  daemon started), `running:<what>`, or the last one's result, kept until the next start: `ok:<…>`,
+     *  daemon started), `running:<what>` (its text may change while it runs: a store install's phases and
+     *  download percentage), or the last one's result, kept until the next start: `ok:<…>`,
      *  `none:<msg>`, `notready:<msg>` or `error:<msg>` (each starter's KDoc gives its `ok:` shape).
      *  `error:unknown task '<kind>'` for any other kind. [TaskChanged] carries the same string. */
     fun TaskStatus(kind: String): String
 
     /** List the apps in the watch locker. Each entry is a tab-separated record:
-     *  `uuid \t type \t order \t flags \t title \t developer \t version`, where flags is a comma-joined
-     *  subset of {active, sideloaded, config, system, synced, hidden} (`synced` = present on the watch;
+     *  `uuid \t type \t order \t flags \t title \t developer \t version \t store`, where flags is a comma-joined
+     *  subset of {active, sideloaded, store, config, system, synced, hidden} (`synced` = present on the watch;
      *  system apps are always synced; `hidden` = a watchapp left out of the watch's launcher, see
-     *  [SetAppHidden]) and version is the locker version string (empty if unknown).
+     *  [SetAppHidden]; `store` = installed from an app store, see [InstallStoreApp]), version is the locker
+     *  version string (empty if unknown) and store is `<source>:<store id>` for a store app (`unknown:<store id>`
+     *  for a store stoandl doesn't know, whose bare id is the ref [StoreDetails] takes), else empty.
      *  Returns an empty list if libPebble is not ready. */
     fun ListApps(): List<String>
 
@@ -74,6 +78,52 @@ interface StoandlControl : DBusInterface {
 
     /** Reset the system apps to their default locker order. Returns `ok:<msg>` or `notready:<msg>`. */
     fun RestoreSystemAppOrder(): String
+
+    // ---- App store (store.enabled, store.sources). Method names and SearchStore's argument order from
+    // MopMonkee47's stoandl PR #4 (1263d2c). Every method but StoreSources answers `disabled:<how to turn it
+    // on>` before any request while the store is off or no store is chosen. See docs/dbus-interface.md.
+
+    /** The stores stoandl knows, with no request, also while the store is off (the GUI's turn-on picker):
+     *  `id \t title \t chosen(yes|no) \t hosts(comma)`, the stores in `store.sources` first in its order,
+     *  then the rest; `hosts` are every host that store's use contacts. */
+    fun StoreSources(): List<String>
+
+    /** Search the chosen stores, merged by app uuid. [type] `watchface`, `watchapp` or `""` (both); [query]
+     *  `""` lists the stores' popular apps; [platform] `""` (the watch's boards, fits for it), `all` (no board
+     *  filter) or a board codename; [limit] 1–50 and [offset] a multiple of it. Returns
+     *  `ok:<boards(comma)> \t <more(yes|no)> \t <totals>` (`core=1407,rebble=error`), then a line per row:
+     *  `source \t id \t uuid \t type \t title \t author \t hearts \t version \t fits(yes|no|unknown) \t
+     *  binaries(comma) \t image \t installed \t update \t also`; or `disabled:`/`error:`. */
+    fun SearchStore(type: String, query: String, platform: String, limit: Int, offset: Int): String
+
+    /** One app's page: [ref] is `core:<id>`, `rebble:<id>`, a bare id (the chosen stores in order), a store
+     *  link or an installed store app's uuid; [platform] as in [SearchStore]. Returns `ok:<the 14 search columns
+     *  \t published \t category \t capabilities \t companions \t website \t sourceCode \t page \t screenshots
+     *  \t releaseNotes>` then a newline and the description verbatim; `notfound:`, `disabled:` or `error:`. */
+    fun StoreDetails(ref: String, platform: String): String
+
+    /** A store picture (a row's `image`, a screenshot) through the daemon: `ok:data:<mime>;base64,<…>`, or
+     *  `none:` (not a chosen store's picture host, a redirect, over 1 MiB, not PNG/JPEG/GIF/WebP, an HTTP
+     *  error), or `disabled:`; `pending:` when the fetch (which goes on) takes over 3 s: ask again. Kept in
+     *  memory only. */
+    fun StoreImage(url: String): String
+
+    /** Install (or update) store apps, each a ref as in [StoreDetails], as the `sideload` task: `ok:started`
+     *  (follow [TaskStatus]/[TaskChanged]; the `running:` text changes as it goes), `busy:<msg>` (shared with
+     *  [SideloadApp]), `disabled:`, `notready:No watch connected`, or `error:` for a ref that isn't one or not
+     *  1–50 refs, all before any request. The task ends `ok:Installed <title> <version> from <store>` (or
+     *  `Updated <title> <old> → <new>`, `… is already installed …`), `none:No app <id> in <store>` or `error:`;
+     *  for several, `ok:<k> of <n>: …` or `error:<k> of <n> done; …`. A store app is a real locker entry. */
+    fun InstallStoreApp(refs: List<String>): String
+
+    /** The apps installed from a chosen store that have a newer version there. [check] asks the stores now
+     *  (one check at a time, shared; one that ended in the last 30 s answers again); false answers the last check
+     *  with no request. Either way only the updates still pending in the locker are listed. `ok:<checkedAt epoch s>
+     *  \t <failed stores(comma)>`, then a line per update: `uuid \t source \t id \t title \t installed \t latest
+     *  \t fits(yes|no|unknown)`; `none:Not checked yet` (false only), `disabled:`, `error:` when every store
+     *  failed, or `pending:` (true only) when the check takes over 90 s: it goes on, ask again. */
+    fun StoreUpdates(check: Boolean): String
+
     /** Open the settings page of the PKJS app matching [app] (name or UUID; "" = the running one),
      *  launching it first if needed. Returns a loopback `http://127.0.0.1:<port>/<token>/…` URL the
      *  daemon serves the page from, for the caller to open in a browser; Save on the page goes

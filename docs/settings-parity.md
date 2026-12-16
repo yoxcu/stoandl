@@ -12,8 +12,8 @@ daemon get <key>`, or in `gui/tools/config-schema.tsv`, the copy the tests gener
 `requires` naming real keys and options, egress rows off by default, `stoandl.conf.example` at the
 defaults), but the *Applies* column is prose and only a human can keep it honest.
 
-**Scope.** `stoandl.conf` has 100 top-level keys plus two prefix families (`watch.<prefId>`,
-`extension.<name>.<key>`). 96 of them are rendered by the schema-driven Settings pages, which also render
+**Scope.** `stoandl.conf` has 103 top-level keys plus two prefix families (`watch.<prefId>`,
+`extension.<name>.<key>`). 99 of them are rendered by the schema-driven Settings pages, which also render
 two secrets (`voice.api_key`, `tts.api_key`, kept in the keyring, never in the file); the remaining four
 are reachable through a **richer dedicated surface** and are listed in
 [§3](#3-keys-deliberately-not-in-the-schema). Nothing is unreachable.
@@ -188,6 +188,9 @@ is nothing to reconcile. A finished model or voice download writes `voice.local_
 | --- | --- | --- | --- | --- | --- |
 | Apps | `apps.order_faces_by_last_used` | toggle | live | projected into libpebble3's `WatchConfig`, which `Locker` reads per activation | `false` (keeps today's order; the official app turns it on at first run) |
 | Apps | `geolocation.enabled` | toggle | live | read per request in `LiveGeolocation` | `false` |
+| App store | `store.enabled` | toggle | live | read per call by `StoreService` (`disabled:` while off); re-projects libpebble3's pbw download gate (`pbwDownloadHosts`) and clears the store's caches (`reconcile("store")`). Egress: every host of the chosen stores | `false` |
+| App store | `store.sources` | list | live | as `store.enabled`; `core`, `rebble`, each once (`StoreSourceId.invalid`); requires `store.enabled` | _(empty)_ |
+| App store | `store.check_updates` | toggle | live | followed by `StoreUpdateChecker` (`configStore.updates`): the first check 10 min after it holds; requires `store.enabled`. Egress: the chosen stores' REST hosts | `false` |
 | Plugins and permissions | `plugins.enabled` | toggle | live | — | `false` |
 | Plugins and permissions | `plugins.permission_policy` | combo | live | ask_if_exfiltrating/always_ask/never_ask | `When data could leave` |
 | Plugins and permissions | `plugins.ask_legacy_apps` | toggle | live | — | `false` |

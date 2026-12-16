@@ -1,0 +1,174 @@
+{
+ "data": [
+  {
+   "author": "Jnm",
+   "capabilities": [
+    "configurable"
+   ],
+   "category": "Faces",
+   "category_color": "ffffff",
+   "category_id": "528d3ef2dc7b5f580700000a",
+   "changelog": [
+    {
+     "published_date": "Sat, 14 May 2016 08:13:24 GMT",
+     "release_notes": "Added option for BT Alerts",
+     "version": "3.2"
+    },
+    {
+     "published_date": "Sat, 20 Feb 2016 12:01:28 GMT",
+     "release_notes": "Fixed small digits colors for B&W Pebbles",
+     "version": "3.1"
+    }
+   ],
+   "companions": {
+    "android": null,
+    "ios": null
+   },
+   "compatibility": {
+    "android": {
+     "supported": true
+    },
+    "aplite": {
+     "firmware": {
+      "major": 3
+     },
+     "has_binary": true,
+     "supported": true
+    },
+    "basalt": {
+     "firmware": {
+      "major": 3
+     },
+     "has_binary": true,
+     "supported": true
+    },
+    "chalk": {
+     "firmware": {
+      "major": 3
+     },
+     "has_binary": true,
+     "supported": true
+    },
+    "diorite": {
+     "firmware": {
+      "major": 3
+     },
+     "has_binary": false,
+     "supported": true
+    },
+    "emery": {
+     "firmware": {
+      "major": 3
+     },
+     "has_binary": false,
+     "supported": true
+    },
+    "flint": {
+     "firmware": {
+      "major": 3
+     },
+     "has_binary": false,
+     "supported": true
+    },
+    "gabbro": {
+     "firmware": {
+      "major": 3
+     },
+     "has_binary": false,
+     "supported": true
+    },
+    "ios": {
+     "min_js_version": 1,
+     "supported": true
+    }
+   },
+   "created_at": "Fri, 06 Dec 2013 17:21:36 GMT",
+   "description": "Eventually in Color!!\r\nHuge digits that do not fit in the screen! Versions Available : date/nodate, day/month, month/day, and week day in Danish, Dutch, English, French, German, Italien, Spanish or Swedish, minutes in small or big digits, all configurable from within the Pebble Phone App !",
+   "developer_id": "529994c0e627ce7ba1000050",
+   "discourse_url": null,
+   "hardware_platforms": [
+    {
+     "description": "Huge digits that do not fit in the screen!\r\n\r\nVersions Available : date/nodate, day/month, month/day, and week day in Danish, Dutch, English, French, German, Italien, Spanish or Swedish, minutes in small or big digits, all configurable from within the Pebble Phone App !",
+     "images": {
+      "icon": "",
+      "list": "https://assets2.rebble.io/exact/144x168/L91W5NXTCKaDirw4KtQA",
+      "screenshot": "https://assets2.rebble.io/144x168/NhxsQLNRiaGGZbArcgOS"
+     },
+     "name": "aplite",
+     "pebble_process_info_flags": 9,
+     "sdk_version": "5.78"
+    },
+    {
+     "description": "Eventually in Color!!\r\nHuge digits that do not fit in the screen! Versions Available : date/nodate, day/month, month/day, and week day in Danish, Dutch, English, French, German, Italien, Spanish or Swedish, minutes in small or big digits, all configurable from within the Pebble Phone App !",
+     "images": {
+      "icon": "",
+      "list": "https://assets2.rebble.io/exact/144x168/L91W5NXTCKaDirw4KtQA",
+      "screenshot": "https://assets2.rebble.io/144x168/L91W5NXTCKaDirw4KtQA"
+     },
+     "name": "basalt",
+     "pebble_process_info_flags": 9,
+     "sdk_version": "5.78"
+    },
+    {
+     "description": "Huge digits that do not fit in the screen! Versions Available : date/nodate, day/month, month/day, and week day in Danish, Dutch, English, French, German, Italien, Spanish or Swedish, minutes in small or big digits, all configurable from within the Pebble Phone App !",
+     "images": {
+      "icon": "",
+      "list": "https://assets2.rebble.io/exact/180x180/L91W5NXTCKaDirw4KtQA",
+      "screenshot": "https://assets2.rebble.io/180x180/Q47N4ZfnQxqpiOrIQeao"
+     },
+     "name": "chalk",
+     "pebble_process_info_flags": 9,
+     "sdk_version": "5.78"
+    }
+   ],
+   "header_images": "",
+   "hearts": 1088,
+   "icon_image": {
+    "28x28": "",
+    "48x48": ""
+   },
+   "icon_resource_id": 1,
+   "id": "52a207a0a38509f36600003c",
+   "latest_release": {
+    "id": "5736de18b0b8780ea4000008",
+    "js_md5": "e3bcc0d1ece58f7ef7a9b88a4e4297e7",
+    "js_version": -1,
+    "pbw_file": "https://storage.googleapis.com/rebble-pbws/pbw/5736de18b0b8780ea4000008.pbw",
+    "published_date": "Sat, 14 May 2016 08:13:24 GMT",
+    "release_notes": "Added option for BT Alerts",
+    "version": "3.2"
+   },
+   "links": {
+    "add": "https://a",
+    "add_flag": "https://appstore-api.rebble.io/api/v0/applications/52a207a0a38509f36600003c/add_flag",
+    "add_heart": "https://appstore-api.rebble.io/api/v0/applications/52a207a0a38509f36600003c/add_heart",
+    "remove": "https://b",
+    "remove_flag": "https://appstore-api.rebble.io/api/v0/applications/52a207a0a38509f36600003c/remove_flag",
+    "remove_heart": "https://appstore-api.rebble.io/api/v0/applications/52a207a0a38509f36600003c/remove_heart",
+    "share": "https://apps.rebble.io/application/52a207a0a38509f36600003c"
+   },
+   "list_image": {
+    "144x144": "https://assets2.rebble.io/exact/144x144/L91W5NXTCKaDirw4KtQA",
+    "80x80": "https://assets2.rebble.io/exact/80x80/L91W5NXTCKaDirw4KtQA"
+   },
+   "published_date": "Sat, 03 May 2014 10:18:45 GMT",
+   "screenshot_hardware": "basalt",
+   "screenshot_images": [
+    {
+     "144x168": "https://assets2.rebble.io/exact/144x168/L91W5NXTCKaDirw4KtQA"
+    }
+   ],
+   "source": "https://github.com/Jnmattern/Clipped_2.0",
+   "title": "Clipped",
+   "type": "watchface",
+   "uuid": "4b92dabd-6f7d-462c-879b-e21ae0dd69ef",
+   "visible": true,
+   "website": null
+  }
+ ],
+ "limit": 20,
+ "links": {
+  "nextPage": null
+ },
+ "offset": 0
+}

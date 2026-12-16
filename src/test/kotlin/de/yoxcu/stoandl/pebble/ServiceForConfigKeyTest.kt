@@ -70,4 +70,11 @@ class ServiceForConfigKeyTest {
     fun `following the desktop appearance restarts its follower, which pushes the desktop's value once`() {
         assertEquals("appearance", serviceForConfigKey("appearance.follow_desktop"))
     }
+
+    @Test
+    fun `the store switch and its stores re-project the download gate, the update check follows the config itself`() {
+        assertEquals("store", serviceForConfigKey("store.enabled"))
+        assertEquals("store", serviceForConfigKey("store.sources"))
+        assertNull(serviceForConfigKey("store.check_updates"))
+    }
 }

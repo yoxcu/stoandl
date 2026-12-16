@@ -19,7 +19,7 @@ document is the contract between the daemon and any out-of-process front-end.
 > gdbus introspect --session --dest de.yoxcu.stoandl --object-path /de/yoxcu/stoandl
 > ```
 >
-> A live introspection should show the 125 methods below **plus 12 signals** (see
+> A live introspection should show the 140 methods below **plus 12 signals** (see
 > [Twelve signals](#twelve-signals-augment-polling-no-properties)) and no properties.
 
 ## Service summary
@@ -30,7 +30,7 @@ document is the contract between the daemon and any out-of-process front-end.
 | **Bus name** | `de.yoxcu.stoandl` |
 | **Object path** | `/de/yoxcu/stoandl` |
 | **Interface** | `de.yoxcu.stoandl.Control` |
-| **Methods** | 134 |
+| **Methods** | 140 |
 | **Signals** | **12** — `WatchesChanged`, `FirmwareProgress`, `LockerChanged`, `LanguageProgress`, `ExtensionsChanged`, `ExtensionStateChanged`, `PluginsChanged`, `PermissionRequestsChanged`, `CalendarsChanged`, `WatchPrefsChanged`, `ConfigChanged`, `TaskChanged` (reactive layer on top of the poll methods) |
 | **Properties** | **0** |
 | **Activation** | **not** D-Bus-activated — a systemd **user** service ([`packaging/stoandl.service`](../packaging/stoandl.service); also OpenRC via `packaging/stoandl.openrc`). There is no `dbus-1/services/*.service` activation file — a caller that finds the name unowned must start/`enable` the service itself. |
@@ -97,16 +97,16 @@ the public control API — callers never invoke it; BlueZ does.
 
 ### Type signatures
 
-Six types appear across the 125 methods and the signals:
+Six types appear across the 140 methods and the signals:
 
 | Kotlin | D-Bus sig | Plain language |
 |---|---|---|
 | `String` | `s` | string |
 | `Boolean` | `b` | boolean |
-| `Int` | `i` | signed 32-bit int (`SetAppOrder`'s position, the health `offset`, the progress signals' `percent`) |
+| `Int` | `i` | signed 32-bit int (`SetAppOrder`'s position, the health `offset`, `SearchStore`'s `limit`/`offset`, the progress signals' `percent`) |
 | `Long` | `x` | signed 64-bit int (only the `sinceEpoch` of `BatteryHistory`/`BatteryActivity`/`BatteryPower`/`BatteryWatchfaces`) |
 | `Double` | `d` | double (only the coordinates of `AddWeatherLocation`) |
-| `List<String>` | `as` | array of strings (one per record; fields tab-separated) |
+| `List<String>` | `as` | array of strings (one per record; fields tab-separated). The one `as` argument is `InstallStoreApp`'s refs |
 
 There are no struct, dict, variant, or object-path types on the control interface.
 
@@ -115,8 +115,10 @@ There are no struct, dict, variant, or object-path types on the control interfac
 Most methods return a single `String` shaped as **`kind:message`** — a status token, a colon, then
 a human/payload tail. The CLI splits on the first `:` (`splitStatus`/`handleStatusResponse` in
 `Main.kt`). Common kinds: `ok`, `error`, `notready` (libPebble not up / no watch), `notfound`,
-`ambiguous`, plus method-specific ones (`pending`, `timeout`, `disabled`, `idle`, `inprogress`,
-`reboot`, `failed`, `done`, `uptodate`, `noasset`, `busy` (refused while something else runs: a watch task
+`ambiguous`, plus method-specific ones (`pending` (also `StoreImage` and `StoreUpdates(true)` when the work
+takes longer than the call waits: it goes on, ask again), `timeout`, `disabled` (also every store method but
+`StoreSources` while the store is off or no store is chosen, before any request, with how to turn it on), `idle`,
+`inprogress`, `reboot`, `failed`, `done`, `uptodate`, `noasset`, `busy` (refused while something else runs: a watch task
 of that kind, a pairing window, an update, a download), `running` (a watch task in progress), `none`,
 `unknown`, `off`, `unavailable`, `muted`). When a payload has
 multiple fields they are **tab-separated** in the tail (e.g. `ok:<name>\t<level>`).
@@ -243,19 +245,74 @@ good for: [heartbeat-metrics.md](heartbeat-metrics.md).
 | `GetAppIcon` | `(s) → s` | The menu icon of the installed app/face `<uuid>`, extracted **locally** from its cached `.pbw` (no network/appstore) and written as a PNG under `<configDir>/icons/<uuid>.png` (cached after first call). A `none:` is cheap to repeat: the `pbw-cache` listing is kept until that directory's mtime changes, and a `.pbw` without a menu icon isn't reopened. The icon is the resource the watch loads, the one its binary header names. `ok:<abs png path>` / `none:` (no cached `.pbw`, no menu icon, or undecodable) / `notready:` / `error:<msg>`. Fetched lazily per-row by the GUI (kept off `ListApps`). | *(GUI only)* |
 | `LaunchApp` | `(s) → s` | Launch app/face by UUID or name. `ok:`/`notfound:`/`ambiguous:`/`notready:`/`error:`. Waits up to 10 s per watch for it to report the app running; `ok:Launched <title> (no confirmation from the watch)` when one didn't or none is connected (some relaunches, a system face on an aplite, are never acked; the app may well have opened). | `apps launch <name\|uuid>` |
 | `RemoveApp` | `(s) → s` | Uninstall app/face from the locker (system apps refused). | `apps remove <name\|uuid>` |
-| `SideloadApp` | `(s) → s` | Start installing a local `.pbw` (absolute daemon-side path) as the `sideload` [watch task](#watch-tasks): `ok:started` / `busy:<msg>` (one already runs) / `error:No such file: <path>`. The task ends `ok:Sideloaded <file>` or `error:<msg>` (e.g. an invalid `.pbw`); on firmware 4.46 or later the `ok:` adds ` (its launcher icon is over 8 KiB: the watch shows the default icon)` when the menu icon for the watch's platform is over 8192 bytes (PebbleOS `71c1aa06a`; older firmware gets no note, it crashes only when the icon doesn't fit the selector's heap). | `apps install <path.pbw>` (aliases `sideload`, `add`; waits for the task) |
+| `SideloadApp` | `(s) → s` | Start installing a local `.pbw` (absolute daemon-side path) as the `sideload` [watch task](#watch-tasks) (which `InstallStoreApp` also runs, so each is `busy:` while the other runs): `ok:started` / `busy:<msg>` (one already runs) / `error:No such file: <path>`. The task ends `ok:Sideloaded <file>` or `error:<msg>` (e.g. an invalid `.pbw`); on firmware 4.46 or later the `ok:` adds ` (its launcher icon is over 8 KiB: the watch shows the default icon)` when the menu icon for the watch's platform is over 8192 bytes (PebbleOS `71c1aa06a`; older firmware gets no note, it crashes only when the icon doesn't fit the selector's heap). | `apps install <path.pbw>` (aliases `sideload`, `add`; waits for the task) |
 | `OpenConfig` | `(s) → s` | Open the settings page of a PKJS app (name or UUID; launches it if needed). Returns a loopback `http://127.0.0.1:<port>/<token>/…` URL the daemon serves the page from (`data:` Clay pages decoded, `pebblejs://close` rewritten to the daemon), or empty string if none. The caller only opens it in a browser: Save goes from the page to the daemon to the app. The token is single-use and lapses after an hour or when the same app's page is opened again. | `config [app]` |
 | `RunningApp` | `() → s` | The app/face **currently on the watch's screen** (what's running now — may be a launched watchapp, distinct from the `active` watchface flag in `ListApps`). `ok:<title>\t<uuid>` / `none:` / `notready:`. | `watch running` |
 | `SetAppOrder` | `(s,i) → s` | Move the app/face matching `query` to 0-based locker position `order`; syncs to the watch menu via the locker BlobDB. `ok:`/`notfound:`/`ambiguous:`/`error:`. | `apps order <name\|uuid> <pos>` |
 | `SetAppHidden` | `(s,b) → s` | Hide the watchapp matching `query` from the watch's launcher (`hidden` true) or show it again (libpebble3 `setAppHiddenInLauncher`, AppDB flag `0x2`, no firmware gate). It stays installed and `LaunchApp` still opens it; the watch also leaves it out of the Quick Launch picker and Settings → Background App. `ok:` (noting when nothing changed, or that an app not on the watch yet is stored and applied once it syncs) / `notfound:` / `ambiguous:` / `notready:` / `error:` for a system app (upstream's call would silently do nothing), a watchface (it would leave the face list and the default-face choice) or a plugin-only `.pbw`. A change emits `LockerChanged`. | `apps hide\|show <name\|uuid>` |
 | `RestoreSystemAppOrder` | `() → s` | Reset the system apps to their default locker order. | `apps order reset` |
 
-`ListApps` record: `uuid \t type \t order \t flags \t title \t developer \t version` (`version` = the
-locker version string, empty if unknown), where `flags` is a
-comma-joined subset of **`{active, sideloaded, config, system, synced, hidden}`** (`active` = current
+`ListApps` record: `uuid \t type \t order \t flags \t title \t developer \t version \t store` (`version` = the
+locker version string, empty if unknown; `store` = `<source>:<store id>` for an app installed from a store,
+its source read back from the entry's download link, `unknown:<store id>` for a link neither store has (pass the
+bare id to `StoreDetails`), else empty;
+appended, so an older client reading seven columns is unaffected), where `flags` is a
+comma-joined subset of **`{active, sideloaded, store, config, system, synced, hidden}`** (`active` = current
 watchface, `config` = has a Clay/PKJS config page, `system` = built-in, `sideloaded` = installed from
-a `.pbw`, `synced` = present on the watch — system apps are always synced, `hidden` = a watchapp left out
-of the watch's launcher by `SetAppHidden`).
+a `.pbw`, `store` = installed from an app store (a real locker entry, never beside `sideloaded`), `synced` =
+present on the watch — system apps are always synced, `hidden` = a watchapp left out of the watch's launcher
+by `SetAppHidden`).
+
+### App store (`stoandl store`)
+
+Search and install watchfaces and apps from Core Devices' **Pebble App Store** (`core`) and/or **Rebble's App
+Store** (`rebble`), opt-in: `store.enabled` (off by default) and `store.sources` (the stores, first preferred;
+empty by default, so turning the store on means choosing one). Every request goes through the daemon, only to
+the hosts the source table names (`store/StoreSources.kt`, checked by `StoreHosts` before each request, https
+only, a download's redirect hops each checked); nothing goes out until a client searches, opens an app, asks
+for a picture or installs (or the opt-in daily `store.check_updates`). No account: no hearts, no cloud
+locker. Answers and pictures are cached in memory only. Every method but `StoreSources` answers `disabled:<how
+to turn it on>` before any request while the store is off or no store is chosen. The method names and
+`SearchStore`'s argument order come from MopMonkee47's stoandl PR #4 (1263d2c), as does this section's layout.
+
+| Method | In → Out | Purpose | CLI |
+|---|---|---|---|
+| `StoreSources` | `() → as` | The stores, with no request, also while off (the GUI's turn-on picker): `id \t title \t chosen(yes\|no) \t hosts(comma)`, the ones in `store.sources` first in its order, then the rest; `hosts` are all the hosts that store's use contacts (REST, search, pictures, downloads and their redirect host). | `store` / `store sources` |
+| `SearchStore` | `(sssii) → s` | `(type, query, platform, limit, offset)`. `type`: `watchface`, `watchapp` or `""` (both; `faces`/`apps` accepted). `query`: trimmed, at most 100 characters; `""` lists the stores' popular apps. `platform`: `""` = the watch's boards (the connected watch, else the one connected last; its builds' boards via libpebble3's variant table: a Time 2 runs emery, basalt, diorite and aplite builds), fits for it; `all` = no board filter, fits still for the watch; a codename = that board's variants. `limit` 1–50, `offset` a multiple of it (the same page in each store). The stores are searched together, rows interleaved in `store.sources` order and merged by uuid: a row's offer is the first store with a build the watch runs, else the first unknown, else the first, and `also` names the others. `ok:<header>` then `\n<record>` per row; `disabled:`; `error:` (every store failed, a bad offset, type or board: `error:Unknown board <x> (aplite, …)`). | `store search [text…] [--faces\|--apps] [--all\|--board <codename>] [--page N] [--limit N]` |
+| `StoreDetails` | `(ss) → s` | `(ref, platform)`: one app's page, fetched for the board (1 h cache). `ref`: `core:<id>`, `rebble:<id>`, a bare 24-hex id (the chosen stores in order), `pebble://appstore/<id>`, a store web link (`apps.repebble.com/…/<id>`, `apps.rebble.io/…/application/<id>`) or an installed store app's uuid. `ok:<record>\n<description verbatim>`; `notfound:No app <id> in <store or stores>`; `disabled:`; `error:Not a store id or link: <ref>`, `error:<store> isn't chosen in store.sources`, `error:<store> didn't answer: <why>`. For an app installed from the other chosen store, that store is asked for its version too (the `update` column). | `store info <ref> [--board <codename>]` |
+| `StoreImage` | `(s) → s` | A store picture (a row's `image`, a screenshot) through the daemon: `ok:data:<mime>;base64,<…>`; `none:` (not a chosen store's picture host, a redirect, over 1 MiB, not PNG/JPEG/GIF/WebP by its magic bytes, an HTTP error; remembered 10 min); `disabled:`; `pending:` when the fetch takes over 3 s (it goes on in the daemon: ask again; the GUI re-asks after a second). In memory: at most 16 MiB and 512 answers in all, a day each, one fetch in flight per URL and 4 at once; cleared when the store is turned off. | *(GUI only)* |
+| `InstallStoreApp` | `(as) → s` | Install or update store apps, each a ref as in `StoreDetails`, as **one** `sideload` [watch task](#watch-tasks) (time limit 5 min per app, at most 30): `ok:started` / `busy:an app is already being installed` (shared with `SideloadApp`) / `disabled:` / `notready:No watch connected` / `error:Not a store id or link: <ref>` / `error:Give between 1 and 50 apps`, all before any request. The task looks each app up fresh, refuses a type other than watchface or watchapp, a download link outside the store's own, and an app without a build for the watch (before the download), downloads the `.pbw` (16 MiB at most), checks its uuid and builds, and gives it to libpebble3 as a **real locker entry** (`sideloaded=false`, the store's data in `appstoreData`; the fork's `installStoreApp`, the pbw cached under the store's version). A fresh install opens on the watch, an update doesn't (the watch takes it the next time the app opens). Its `running:` text changes: `Looking up <ref>`, `Downloading <title> <version> (<n>%)`, `Installing <title> <version>`, prefixed `<i> of <n>: ` for several. It ends `ok:Installed <title> <version> from <store>` / `ok:Updated <title> <old> → <new>` / `ok:<title> <version> is already installed from <store>` (with ` (replaces the copy from a .pbw file)`/`(… from <store>)`, the oversized-icon note, ` — the watch hasn't confirmed it yet`), `none:No app <id> in <store>` or `error:<why>`; for several, `ok:<k> of <n>: <each>; …` or `error:<k> of <n> done; <title or ref>: <why>; …`. | `store install <ref>…`, `store updates --install` (follow the task, each phase on stderr) |
+| `StoreUpdates` | `(b) → s` | `(check)`: the apps installed from a chosen store with a newer version **string** there (from the store each was installed from; a same-version rebuild isn't one). `true` asks the stores now (their ids only: Core's bulk lookup, 100 a request; Rebble one at a time, 500 ms apart; at most 300); `false` answers the last check with no request (the GUI's badges). One check at a time, shared by every caller and the daily check; one that ended in the last 30 s answers a new `true`. Both list only the updates still pending in the locker now (an app updated or removed since isn't listed). `ok:<checkedAt epoch s> \t <failed stores(comma)>` then `\n<record>` per update; `none:Not checked yet` (`false` only); `disabled:`; `error:<stores> didn't answer` (every store asked failed); `pending:` (`true` only) when the check takes over 90 s: it goes on, ask again (the CLI and GUI do). | `store updates [--check] [--install]` |
+
+`SearchStore` header: `boards(comma) \t more(yes|no) \t totals`, where `boards` are the boards searched (empty:
+any) and `totals` each chosen store's hit count, `error` for one that failed (its rows are missing):
+`core=1407,rebble=error`.
+
+Search record, 14 columns: `source \t id \t uuid \t type \t title \t author \t hearts \t version \t
+fits(yes|no|unknown) \t binaries(comma) \t image \t installed \t update \t also`. `source`, `id`, `version`,
+`fits`, `binaries` and `image` (the list image, kept only on that store's picture host) are the offer's;
+`installed` = `<from>:<version>` with `<from>` ∈ `core|rebble|file|unknown`, empty when not installed; `update`
+= the newer version in the store the installed copy came from, else empty; `also` = `;`-joined
+`source:id:version` of the other stores with this uuid (split each item on its first two colons). `fits` is
+`unknown` without a watch or when the store didn't list builds, never `no`.
+
+Detail record: the 14 search columns, then `published \t category \t capabilities(comma) \t
+companions(comma: android,ios) \t website \t sourceCode \t page \t screenshots(comma) \t releaseNotes`
+(23 columns; `page` = the store's web page for the app, `screenshots` for the board on an allowed picture host,
+`releaseNotes` folded to one line), a newline, and the description verbatim. `also` comes from searches already
+made (no extra request). In every field but the description, tabs and line breaks become spaces.
+
+Update record: `uuid \t source \t id \t title \t installed \t latest \t fits(yes|no|unknown)`.
+
+**Where an app came from** is the locker entry alone: a store install's entry carries its store id and its
+download link, under that store's prefix (installs refuse any other), which is how `ListApps`, the search's
+`installed` column and the update check read its store back. A later `.pbw` sideload of the same uuid replaces
+it with a plain sideloaded entry; a later store install replaces a sideloaded one; the app's data stays.
+
+**libpebble3 never downloads a pbw on its own while the store is off.** The fork's `WatchConfig.pbwDownloadHosts`
+(projected from `store.enabled` and `store.sources`) lists the hosts a locker app's pbw may come from, each
+redirect hop included; it is empty unless the store is on with a store chosen. A store app whose cached pbw
+was evicted (over 50 MB of cached apps) can't reach the watch again until the store is on.
 
 ### Watch settings (`stoandl settings`)
 
@@ -638,7 +695,8 @@ per-service masters (notifications, weather, calendar, music, health, dnd) are o
 | Method | Fields |
 |---|---|
 | `ListWatches` | `name` · `state`(connected/recovery/connecting/disconnected) · `battery`(0–100 or empty) · `transport`(ble/classic or empty) · `color`(#rrggbb or empty) · `accent`(#rrggbb or empty) · `shape`(round/rect) · `updating`(reboot:/prf:`<version>` or empty) |
-| `ListApps` | `uuid` · `type` · `order` · `flags`(⊆ active,sideloaded,config,system,synced,hidden) · `title` · `developer` · `version` |
+| `ListApps` | `uuid` · `type` · `order` · `flags`(⊆ active,sideloaded,store,config,system,synced,hidden) · `title` · `developer` · `version` · `store`(`<source>:<id>`, `unknown:<id>` or empty) |
+| `StoreSources` | `id`(core/rebble) · `title` · `chosen`(yes/no) · `hosts`(comma) |
 | `ListWatchPrefs` | `id` · `type` · `current` · `default` · `allowed` · `flags`(⊆ debug,needsfw,fromweather,fromdesktop) · `name` · `description` · `section` · `help` · `requires` |
 | `ListCalendars` | `id` · `name` · `enabled`/`disabled` · `accountId`(owning source id, `discover`, or empty) · `icon` (pins' TimelineIcon name, empty = the calendar icon) |
 | `ListCalendarSources` | `id`(`caldav:`/`ical:`/`ics:`…) · `type`(caldav/ical/ics) · `url` · `username` · `label` · `lastError` · `lastSync`(epoch s or empty) — never the password |
@@ -666,7 +724,7 @@ polls). The CLI's poll loops document the cadence and terminal states:
 | **Pair / Repair** | `Pair()` / `Repair(name)` | `PairStatus()` | 1.5 s | 145 s | `ok:` (paired), `error:`, `timeout:`; `pending:<msg>` continues (progress, or a `Discovery paused — …`/`BLE scan paused — …`/`Searching again — the phone slept …`/`Scan failed, retrying — …` reason); `confirm:<code>` → answer with `ConfirmPairing(b)` (≤60 s or it declines) |
 | **Firmware flash** | `UpdateFirmware()` / `SideloadFirmware(path)` | `FirmwareStatus()` | 0.8 s | 600 s | `reboot:` or post-activity `notready:` = success; `failed:` = failure; `prf:` continues (restart the activity tracking and the timeout: the flash resumes from recovery after a reconnect) |
 | **Language install** | `InstallLanguage(query)` / `AddLanguage(query)` / `SideloadLanguage(path)` | `LanguageStatus()` | 0.6 s | 180 s | `done:` = success; `failed:` = failure; post-activity `notready:` = disconnected |
-| **Watch tasks** | `SideloadApp(path)` / `TakeScreenshot(path)` / `GatherLogs(path)` / `GetCoreDump(path)` | `TaskStatus(kind)` (+ `TaskChanged`) | 0.3 s | 300 s | `ok:`, `none:`, `notready:`, `error:`; `running:<what>` continues (a CLI that gives up leaves the task running in the daemon) |
+| **Watch tasks** | `SideloadApp(path)` / `InstallStoreApp(refs)` / `TakeScreenshot(path)` / `GatherLogs(path)` / `GetCoreDump(path)` | `TaskStatus(kind)` (+ `TaskChanged`) | 0.3 s | 300 s (a store install: 5 min per app, at most 30) | `ok:`, `none:`, `notready:`, `error:`; `running:<what>` continues, its text may change (a CLI that gives up leaves the task running in the daemon) |
 
 For firmware/language, the start method returns `ok:` (kicked off) and the *snapshot* status is read
 repeatedly. A successful flash/install ends with the watch rebooting, so the link drops and the poll
@@ -676,13 +734,14 @@ before the new kickoff propagates.)
 
 ### Watch tasks
 
-The watch transfers a client used to wait on — `SideloadApp` (`sideload`), `TakeScreenshot`
+The watch transfers a client used to wait on — `SideloadApp` and `InstallStoreApp` (`sideload`), `TakeScreenshot`
 (`screenshot`), `GatherLogs` (`logs`) and `GetCoreDump` (`coredump`) — run as **watch tasks**
 (`pebble/WatchTasks.kt`): the method checks its arguments and answers at once with `ok:started`,
 `busy:<msg>` (that kind already runs; a second one is refused, not queued), `notready:` or `error:`, and the
 transfer goes on in the daemon. `TaskStatus(kind)` then reads `running:<what>` and, when it ends, the
 result (`ok:<…>`/`none:`/`notready:`/`error:`), which stays until the next start of that kind;
-`TaskChanged(kind, status)` announces both edges. An empty `path` lets the daemon pick a timestamped file
+`TaskChanged(kind, status)` announces both edges, and every change of the `running:` text in between (a store
+install's phases and download percentage, at most every 10 %). An empty `path` lets the daemon pick a timestamped file
 in the user's Pictures/Screenshots (screenshots) or Documents/stoandl (logs, coredumps), from the XDG user
 dirs (`user-dirs.dirs`, localized names included), so a sandboxed client needn't know a writable path; the
 `ok:` result names it. A slow BLE transfer therefore no longer holds a D-Bus worker or freezes a GUI.
@@ -852,7 +911,7 @@ until the app is synced, and a hidden row carries a dimmed `hidden` chip).
 | Version / category / capabilities for richer rows | data | dropped from the row | extend `ListApps` row or `AppDetails(s) → s` | **wiring-only** — version/category/caps are already locker fields |
 | Reorder apps (drag-to-reorder) | action | **done** — `SetAppOrder(s query, i order)` + `RestoreSystemAppOrder()` | `SetAppOrder(s query, i order) → s` (+ `RestoreSystemAppOrder`) | **done** — backed by libpebble3 `setAppOrder()`/`restoreSystemAppOrder()`; CLI `apps order <name\|uuid> <pos>` / `apps order reset`; GUI up/down move buttons per row on Apps & Faces + a "Restore default order" action |
 | Per-app permissions (review, revoke, put off) | data + action | **done** — `PermList` (effective status, kind, reason, required), `PermSet` (allow / deny / reset / later), `PermPending` (every app, with running + seen, reason, required) | — | **done** — GUI: a Permissions button on each app row (with a badge while it has a waiting request) opens a dialog listing every permission with its effective status, last use, the app's reason, a Required / Optional chip, a warning icon for the dangerous kind, Allow / Deny, Reset and "Ask later", and says when a required one is missing; the request banners cover apps that aren't running, carry the reasons and offer Later and Review |
-| Install from cloud locker / store (not just a local `.pbw`) | action | only `SideloadApp(path)` | `AddAppFromLocker(s uuid) → s` | **design work** — plumbing exists (`addAppToLocker`/`fetchLocker`) but stoandl is local-only/no-egress; needs a store fetch + egress opt-in |
+| Install from cloud locker / store (not just a local `.pbw`) | action | **store done (opt-in); account locker open** — `StoreSources`, `SearchStore`, `StoreDetails`, `StoreImage`, `InstallStoreApp`, `StoreUpdates` ([App store](#app-store-stoandl-store)) | the account phase: `fetchLocker` (`/api/v1/locker` with a boot.rebble.io token), DELETE on remove, PUT on install, hearts | **design work** for the account (a token in the secret store, merging both stores' entries before `Locker.update`) |
 
 ### Screen 3 — Plugins
 

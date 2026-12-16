@@ -1,5 +1,7 @@
 package de.yoxcu.stoandl.pebble
 
+import de.yoxcu.stoandl.store.InstalledApp
+import de.yoxcu.stoandl.store.StoreSources
 import io.rebble.libpebblecommon.connection.ConnectedPebble
 import io.rebble.libpebblecommon.locker.AppType
 import io.rebble.libpebblecommon.locker.LockerWrapper
@@ -39,12 +41,14 @@ internal fun pickApp(all: List<LockerWrapper>, query: String): AppPick {
 
 /** The `ListApps` flags of [app], comma-joined: `active` when it is the [activeFace], then what the locker
  *  says of it. System apps are always on the watch, so they count as synced (they carry no sync flag); a
- *  system app is never hidden (upstream's `setAppHiddenInLauncher` ignores them). */
+ *  system app is never hidden (upstream's `setAppHiddenInLauncher` ignores them). `store`: installed from an
+ *  app store (a real locker entry with a store id, never beside `sideloaded`). */
 internal fun appFlags(app: LockerWrapper, activeFace: Uuid?): String = buildList {
     if (app.properties.id == activeFace) add("active")
     when (app) {
         is LockerWrapper.NormalApp -> {
             if (app.sideloaded) add("sideloaded")
+            if (isStoreApp(app)) add("store")
             if (app.configurable) add("config")
             if (app.sync) add("synced")
             if (app.hiddenInLauncher) add("hidden")
@@ -55,6 +59,31 @@ internal fun appFlags(app: LockerWrapper, activeFace: Uuid?): String = buildList
         }
     }
 }.joinToString(",")
+
+/** Whether [app] came from an app store: a locker entry that isn't a sideload and carries a store id. */
+internal fun isStoreApp(app: LockerWrapper): Boolean =
+    app is LockerWrapper.NormalApp && !app.sideloaded && app.properties.storeId != null
+
+/** `ListApps`' 8th column: `<source>:<storeId>` for a store app (its store read back from its pbw link,
+ *  `unknown` for a link no store has), else empty. */
+internal fun storeColumn(app: LockerWrapper): String {
+    if (!isStoreApp(app)) return ""
+    val source = StoreSources.ofPbwLink(app.properties.pbwUrl)?.id?.token ?: "unknown"
+    return "$source:${app.properties.storeId}"
+}
+
+/** Where the installed [app] came from, for the store's `installed` column and its update rule: `file` for
+ *  a sideload, the store (or `unknown`) for a store app, with its version and store id. Null for a system app
+ *  and an entry that is neither. */
+internal fun installedFrom(app: LockerWrapper): InstalledApp? {
+    if (app !is LockerWrapper.NormalApp) return null
+    val p = app.properties
+    return when {
+        app.sideloaded -> InstalledApp("file", p.version, null)
+        p.storeId != null -> InstalledApp(StoreSources.ofPbwLink(p.pbwUrl)?.id?.token ?: "unknown", p.version, p.storeId)
+        else -> null
+    }
+}
 
 /** What `SetAppHidden` answers for [app], and whether it calls libpebble3's `setAppHiddenInLauncher` ([apply]). */
 internal data class LauncherVisibility(val answer: String, val apply: Boolean)

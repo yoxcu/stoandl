@@ -177,6 +177,48 @@ class ConfigSchemaTest {
     }
 
     @Test
+    fun `the app store rows are off by default and name every store host`() {
+        val enabled = field("store.enabled")
+        val sources = field("store.sources")
+        val check = field("store.check_updates")
+        listOf(enabled, sources, check).forEach {
+            assertEquals("Apps & plugins", it.page, it.key)
+            assertEquals("App store", it.group, it.key)
+            assertEquals(ConfigApply.LIVE, it.apply, it.key)
+        }
+        assertEquals("false", enabled.defaultValue())
+        assertEquals("", sources.defaultValue(), "no store until one is chosen")
+        assertEquals("false", check.defaultValue())
+        assertEquals("", enabled.requires)
+        assertEquals("store.enabled=true", sources.requires)
+        assertEquals("store.enabled=true", check.requires)
+        assertEquals(de.yoxcu.stoandl.store.StoreHosts.egressText(), enabled.egress)
+        assertEquals(de.yoxcu.stoandl.store.StoreHosts.updateCheckEgressText(), check.egress)
+        assertEquals("", sources.egress, "the stores' hosts are store.enabled's")
+
+        assertEquals("core,rebble", ok(sources, "core, rebble"))
+        assertEquals("rebble", ok(sources, "rebble"))
+        assertEquals("", ok(sources, ""), "empty is no store")
+        assertContains(err(sources, "core, apple"), "expected core, rebble or both")
+        assertContains(err(sources, "rebble,core,rebble"), "rebble is listed twice")
+    }
+
+    @Test
+    fun `store keys parse, and store_sources keeps its order and drops unknown or repeated tokens`(): Unit = withTempConf { conf ->
+        val d = StoandlConfig.load(conf, logResult = false)
+        assertFalse(d.storeEnabled)
+        assertEquals(emptyList(), d.storeSources)
+        assertFalse(d.storeCheckUpdates)
+        conf.writeText("store.enabled = true\nstore.sources = rebble, apple, core, rebble\nstore.check_updates = yes\n")
+        val c = StoandlConfig.load(conf, logResult = false)
+        assertTrue(c.storeEnabled)
+        assertEquals(listOf(de.yoxcu.stoandl.store.StoreSourceId.REBBLE, de.yoxcu.stoandl.store.StoreSourceId.CORE), c.storeSources)
+        assertTrue(c.storeCheckUpdates)
+        assertEquals("rebble,core", field("store.sources").value(c))
+        assertEquals("true", field("store.enabled").value(c))
+    }
+
+    @Test
     fun `structured text fields validate their shape`() {
         val repo = field("firmware.github_repo")
         assertEquals("coredevices/PebbleOS", ok(repo, "coredevices/PebbleOS"))
@@ -431,6 +473,7 @@ class ConfigSchemaTest {
             "firmware.github_repo" -> "example/fork"
             "firmware.cohorts_url" -> "https://example.invalid"
             "firmware.auto_update_window" -> "02:00-05:00"
+            "store.sources" -> "rebble,core"
             else -> if (current == "zz-test") null else "zz-test"
         }
     }

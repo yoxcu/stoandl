@@ -1,0 +1,261 @@
+{
+ "hits": [
+  {
+   "objectID": "543448c932035c992b000019",
+   "_tags": [
+    "watchface",
+    "aplite",
+    "basalt",
+    "diorite",
+    "emery",
+    "android",
+    "ios"
+   ],
+   "id": "543448c932035c992b000019",
+   "title": "Weather+",
+   "author": "Dogan",
+   "description": "Time & weather in one classy watch face. No companion app needed.\r\n\r\nSee the current temperature in °C or °F, sky, as we",
+   "type": "watchface",
+   "category": "Faces",
+   "category_id": "528d3ef2dc7b5f580700000a",
+   "category_color": "ffffff",
+   "created_at": "2014-10-07T20:10:49.269",
+   "published_date": "2014-10-07T20:15:34.953",
+   "hearts": 114,
+   "developer_id": "52f4bfc6f260e6bca50005bd",
+   "uuid": "606859d3-0af3-44b7-a63f-17c36e61b26a",
+   "visible": true,
+   "compatibility": {
+    "aplite": {
+     "firmware": {
+      "major": 3
+     },
+     "supported": true,
+     "has_binary": true
+    },
+    "basalt": {
+     "firmware": {
+      "major": 3
+     },
+     "supported": true,
+     "has_binary": false
+    },
+    "chalk": {
+     "firmware": {
+      "major": 3
+     },
+     "supported": false,
+     "has_binary": false
+    },
+    "diorite": {
+     "firmware": {
+      "major": 3
+     },
+     "supported": true,
+     "has_binary": false
+    },
+    "emery": {
+     "firmware": {
+      "major": 3
+     },
+     "supported": true,
+     "has_binary": false
+    },
+    "flint": {
+     "firmware": {
+      "major": 3
+     },
+     "supported": false,
+     "has_binary": false
+    },
+    "gabbro": {
+     "firmware": {
+      "major": 3
+     },
+     "supported": false,
+     "has_binary": false
+    },
+    "android": {
+     "supported": true
+    },
+    "ios": {
+     "min_js_version": 1,
+     "supported": true
+    }
+   },
+   "icon_image": "https://assets.repebble.com/icons/543448c932035c992b000019.png",
+   "list_image": "https://assets.repebble.com/icons/543448c932035c992b000019.png",
+   "icon_tintable": false,
+   "screenshot_images": [
+    "https://assets.repebble.com/screenshots/543448c932035c992b000019-0.png",
+    "https://assets.repebble.com/screenshots/543448c932035c992b000019-1.png"
+   ],
+   "asset_collections": [
+    {
+     "description": "Time & weather in one classy watch face. No companion app needed.\r\n\r\nSee the current temperature in °C or °F, sky, as well as the battery level and bluetooth status. \r\nShake for detailed weather info for your location including wind, humidity and pressure. Learn the sunset and rise times. \r\nShake second time to get quick update from OpenWeatherMap. Otherwise, the weather gets updated periodically.",
+     "hardware_platform": "aplite",
+     "screenshots": [
+      "https://assets.repebble.com/screenshots/543448c932035c992b000019-0.png",
+      "https://assets.repebble.com/screenshots/543448c932035c992b000019-1.png"
+     ]
+    }
+   ],
+   "source": "https://github.com/wdoganowski/weather-face-plus.git",
+   "website": null,
+   "companions": "00",
+   "collections": [],
+   "version": "1.4",
+   "release_notes": "Added option for pivoting hands - try it ;-)",
+   "js_versions": [
+    "-1",
+    "-1",
+    "-1"
+   ],
+   "categories": [
+    {
+     "id": "528d3ef2dc7b5f580700000a",
+     "name": "Faces",
+     "slug": "faces",
+     "color": "ffffff"
+    }
+   ],
+   "likes": 1,
+   "blend": 0.5438,
+   "sync_version": "2025-11-21T11:35:26.539532|2014-11-28T21:28:14.15+00:00"
+  },
+  {
+   "objectID": "53381b17d1719b42b800028b",
+   "_tags": [
+    "watchface",
+    "aplite",
+    "basalt",
+    "chalk",
+    "diorite",
+    "emery",
+    "flint",
+    "gabbro",
+    "android",
+    "ios"
+   ],
+   "id": "53381b17d1719b42b800028b",
+   "title": "Weather Land",
+   "author": "Reno",
+   "description": "Welcome to Weather Land - watch the landscape change with your local weather conditions!\r\n\r\nWeather now comes straight f",
+   "type": "watchface",
+   "category": "Faces",
+   "category_id": "528d3ef2dc7b5f580700000a",
+   "category_color": "ffffff",
+   "created_at": "2014-03-30T13:24:39",
+   "published_date": "2015-01-28T22:50:09",
+   "hearts": 11794,
+   "developer_id": "52f013b5077b1db7990000c0",
+   "uuid": "1f0b0701-cc8f-47ec-86e7-7181397f9a25",
+   "visible": true,
+   "compatibility": {
+    "aplite": {
+     "firmware": {
+      "major": 3
+     },
+     "supported": true,
+     "has_binary": true
+    },
+    "basalt": {
+     "firmware": {
+      "major": 3
+     },
+     "supported": true,
+     "has_binary": true
+    },
+    "chalk": {
+     "firmware": {
+      "major": 3
+     },
+     "supported": true,
+     "has_binary": true
+    },
+    "diorite": {
+     "firmware": {
+      "major": 3
+     },
+     "supported": true,
+     "has_binary": true
+    },
+    "emery": {
+     "firmware": {
+      "major": 3
+     },
+     "supported": true,
+     "has_binary": true
+    },
+    "flint": {
+     "firmware": {
+      "major": 3
+     },
+     "supported": true,
+     "has_binary": true
+    },
+    "gabbro": {
+     "firmware": {
+      "major": 3
+     },
+     "supported": true,
+     "has_binary": true
+    },
+    "android": {
+     "supported": true
+    },
+    "ios": {
+     "min_js_version": 1,
+     "supported": true
+    }
+   },
+   "icon_image": "https://assets.repebble.com/apps/53381b17d1719b42b800028b/icons/small.png",
+   "list_image": "https://assets.repebble.com/apps/53381b17d1719b42b800028b/icons/large.png",
+   "icon_tintable": false,
+   "screenshot_images": [
+    "https://assets.repebble.com/screenshots/53381b17d1719b42b800028b/emery/85f70ddf-c3a3-4bbf-972e-d3b61df94f81.png"
+   ],
+   "asset_collections": [
+    {
+     "description": "",
+     "hardware_platform": "chalk",
+     "screenshots": [
+      "https://assets.repebble.com/apps/53381b17d1719b42b800028b/screenshots/chalk/screenshot-0.png",
+      "https://assets.repebble.com/apps/53381b17d1719b42b800028b/screenshots/chalk/screenshot-1.png"
+     ]
+    }
+   ],
+   "source": null,
+   "website": "https://reno.watch",
+   "companions": "00",
+   "collections": [],
+   "version": "5.0.3",
+   "release_notes": "Pixel-perfect artwork for Pebble Time 2 and Time 2 Round. The scenery is now drawn crisp at full resolution instead of stretched from the smaller original, with the clock laid out exactly as before. Older Pebbles are unchanged.",
+   "js_versions": [
+    "-1",
+    "-1",
+    "-1"
+   ],
+   "categories": [
+    {
+     "id": "528d3ef2dc7b5f580700000a",
+     "name": "Faces",
+     "slug": "faces",
+     "color": "ffffff"
+    }
+   ],
+   "likes": 1142,
+   "blend": 2.9138,
+   "sync_version": "2026-10-12T06:17:12.768|2026-10-12T06:17:12.437+00:00"
+  }
+ ],
+ "nbHits": 1407,
+ "page": 0,
+ "nbPages": 704,
+ "hitsPerPage": 2,
+ "exhaustiveNbHits": true,
+ "query": "weather",
+ "params": "query=weather",
+ "processingTimeMS": 4,
+ "index": "apps"
+}

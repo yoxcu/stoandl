@@ -56,6 +56,7 @@ import de.yoxcu.stoandl.weather.NominatimReverseGeocoder
 import de.yoxcu.stoandl.ext.ExtensionPluginHost
 import de.yoxcu.stoandl.plugin.LocalPluginOAuth
 import de.yoxcu.stoandl.plugin.PermissionPrompter
+import de.yoxcu.stoandl.plugin.escapeMarkup
 import de.yoxcu.stoandl.plugin.PhoneState
 import de.yoxcu.stoandl.plugin.PluginSecretStore
 import de.yoxcu.stoandl.plugin.PluginControl
@@ -125,6 +126,14 @@ import io.rebble.libpebblecommon.connection.DisplayedNotificationReplyResult
 import io.rebble.libpebblecommon.database.entity.BaseAction
 import io.rebble.libpebblecommon.host.JvmHost
 import io.rebble.libpebblecommon.host.JvmLibPebble
+import de.yoxcu.stoandl.store.InstallTarget
+import de.yoxcu.stoandl.store.InstalledApp
+import de.yoxcu.stoandl.store.StoreCatalog
+import de.yoxcu.stoandl.store.StoreHttp
+import de.yoxcu.stoandl.store.StoreImages
+import de.yoxcu.stoandl.store.StoreInstall
+import de.yoxcu.stoandl.store.StoreService
+import de.yoxcu.stoandl.store.StoreUpdateChecker
 import io.rebble.libpebblecommon.host.JvmNotificationActions
 import io.rebble.libpebblecommon.host.createJvmLibPebble
 import io.rebble.libpebblecommon.packets.blobdb.TimelineItem
@@ -398,6 +407,8 @@ class PebbleIntegration(
     }
     private lateinit var debugControl: DebugControl
     private lateinit var developerControl: DeveloperControl
+    /** The app store (store.*): search, pictures, installs as the sideload task, the update check. */
+    private lateinit var storeService: StoreService
     // Null when notification.per_app is off (no store to manage).
     private var notificationAppsControl: NotificationAppsControl? = null
     private val libPebbleRef = AtomicReference<LibPebble?>(null)
@@ -794,6 +805,7 @@ class PebbleIntegration(
         logsControl = LogsControl(libPebbleRef)
         debugControl = DebugControl(libPebbleRef)
         developerControl = DeveloperControl { libPebbleRef.connectedDevice<ConnectedPebbleDevice>() }
+        storeService = buildStoreService(jvm)
         // Always built (the per-app store always exists now); per_app only gates enforcement in push().
         notificationAppsControl = NotificationAppsControl(jvm.notificationApps, appNamePlacements, vibePatterns::custom)
         watchConnector = jvm.watchConnector
@@ -880,6 +892,7 @@ class PebbleIntegration(
         // on its own (PendingFirmwareInstalls), so there is nothing to resume here.
         startFirmwareNotifier()
         startLanguageAutoUpdate()
+        startStoreUpdateCheck()
         startDeveloperAutostart()
         // Persist custom-watchapp datalog frames (PebbleKit DataLogging) to NDJSON. libpebble3 emits
         // them on Datalogging.thirdPartyEvents; without a subscriber they're simply dropped (as before).
@@ -2216,6 +2229,74 @@ class PebbleIntegration(
         }).start(scope)
     }
 
+    /**
+     * The app store (`store/`, gated live by `store.enabled` and `store.sources`): one transport and memory
+     * caches for its answers and pictures; installs run as the sideload watch task and become real locker
+     * entries through the fork's `installStoreApp`, so the locker entry is the only record of an app's store.
+     */
+    private fun buildStoreService(jvm: JvmLibPebble): StoreService {
+        val transport = StoreHttp()
+        val catalog = StoreCatalog(transport, scope)
+        val install = StoreInstall(
+            config = { configStore.current() },
+            catalog = catalog,
+            transport = transport,
+            watch = {
+                libPebbleRef.connectedDevice<CommonConnectedDevice>()?.let { InstallTarget(it.watchInfo.platform.watchType, it.displayName()) }
+            },
+            installed = ::installedByUuid,
+            installer = { entry, pbw, load -> jvm.installStoreApp(entry, Path(pbw.absolutePath), load) },
+            iconNote = { file -> oversizedIconNoteFor(libPebbleRef, file) },
+            progress = { text -> watchTasks.progress(WatchTasks.Kind.SIDELOAD, text) },
+        )
+        return StoreService(
+            config = { configStore.current() },
+            catalog = catalog,
+            images = StoreImages(transport, scope),
+            install = install,
+            watchTasks = watchTasks,
+            board = ::storeBoard,
+            watchConnected = { libPebbleRef.connectedDevice<CommonConnectedDevice>() != null },
+            installed = ::installedByUuid,
+            scope = scope,
+        )
+    }
+
+    /** The locker as the store sees it: each installed app's uuid (lowercase) to where it came from. */
+    private suspend fun installedByUuid(): Map<String, InstalledApp> {
+        val lp = libPebbleRef.get() ?: return emptyMap()
+        return lockerApps(lp).mapNotNull { app -> installedFrom(app)?.let { app.properties.id.toString() to it } }.toMap()
+    }
+
+    /** The watch the store searches for: the connected one, else the one connected last; null for none. */
+    private fun storeBoard(): WatchType? {
+        libPebbleRef.connectedDevice<CommonConnectedDevice>()?.let { return it.watchInfo.platform.watchType }
+        return libPebble.watchesIfLoaded()?.filterIsInstance<KnownPebbleDevice>()
+            ?.maxByOrNull { it.lastConnected }?.watchType?.watchType
+    }
+
+    /** `store.check_updates` ([StoreUpdateChecker]): always armed, gated live on it, `store.enabled` and
+     *  `store.sources`. The notice goes to the watch and the desktop (not bridged), each with Update. */
+    private fun startStoreUpdateCheck() {
+        log.info {
+            if (StoreUpdateChecker.enabled(config)) "App update check daily (store.check_updates)"
+            else "App update check off (needs store.enabled, store.sources and store.check_updates)"
+        }
+        StoreUpdateChecker(
+            config = configStore.updates,
+            wakeups = ::wakeups,
+            check = storeService::checkUpdates,
+            notify = { title, body, onUpdate ->
+                runCatching { sendWatchNotice(libPebble, config.notificationAppName, scope, title, body, "Update" to { onUpdate() }, "Updating…") }
+                    .onFailure { log.warn(it) { "App update watch notice failed" } }
+                // The body is markup to the notification server, and the titles are the store's.
+                sendActionableNotification(title, escapeMarkup("$body. Choose Update to install, or run: stoandl store updates --install"), "Update") { onUpdate() }
+            },
+            install = storeService::install,
+            failed = { why -> sendDesktopNotification("Couldn't start the app updates", escapeMarkup(why), STOANDL_DESKTOP_ONLY_APP) },
+        ).start(scope)
+    }
+
     /** Auto-start the developer connection (LAN server, port 9000) on a fresh watch connect when
      *  `developer.autostart` is on. Once started, libpebble3 re-arms it on every reconnect by itself (an
      *  in-memory resumer), so this matters for the first connect after a daemon start; on the later ones
@@ -2352,6 +2433,8 @@ class PebbleIntegration(
             "libpebble" -> {}
             "plugins" -> log.info { "Plugins ${if (config.pluginsEnabled) "on (permission policy ${config.pluginsPermissionPolicy.name.lowercase()})" else "off"}" }
             "apps" -> log.info { "Watchfaces ${if (config.appsOrderFacesByLastUsed) "move to the top when activated" else "keep their order"}" }
+            // The pbw download gate (pbwDownloadHosts) was re-projected above; the caches go with a store.
+            "store" -> storeService.configChanged(configStore.current())
             "images" -> if (!config.notificationImages) {
                 notificationImages.purge()
                 log.info { "Notification pictures off; stored pictures deleted" }
@@ -2599,7 +2682,7 @@ class PebbleIntegration(
     private fun registerControlService() {
         try {
             // Exported through timeSlowCalls, which logs any method that takes SLOW_DBUS_CALL_MS or longer.
-            val control = StoandlControlImpl(libPebbleRef, weatherSyncRef, watchPrefsControlRef, calendarSyncRef, firmwareControl, languageControl, screenshotControl, logsControl, watchTasks, debugControl, developerControl, notificationAppsControl, globalMute, healthExporterRef, batteryStoreRef, heartbeatStoreRef, extensionManager, scope, pairingGate, pairingState, pairingConfirmation, requireConfirm, pairingResult, bondCache, syncControl, notificationFilters, watchNotifier, { mprisMusicControl }, ::wakeups, voiceControl, ttsService, pluginControl, vibePatterns, manualDisconnect, { quietTimeLink?.held == true }, ::watchUpdateRunning, chatControl) { libPebble.bluetoothEnabled.value.enabled() }
+            val control = StoandlControlImpl(libPebbleRef, weatherSyncRef, watchPrefsControlRef, calendarSyncRef, firmwareControl, languageControl, screenshotControl, logsControl, watchTasks, debugControl, developerControl, notificationAppsControl, globalMute, healthExporterRef, batteryStoreRef, heartbeatStoreRef, extensionManager, scope, pairingGate, pairingState, pairingConfirmation, requireConfirm, pairingResult, bondCache, syncControl, notificationFilters, watchNotifier, { mprisMusicControl }, ::wakeups, voiceControl, ttsService, pluginControl, vibePatterns, manualDisconnect, { quietTimeLink?.held == true }, ::watchUpdateRunning, chatControl, storeService) { libPebble.bluetoothEnabled.value.enabled() }
             serviceConn.exportObject(STOANDL_OBJECT_PATH, timeSlowCalls(StoandlControl::class.java, control))
             log.info { "D-Bus control service registered at $STOANDL_OBJECT_PATH" }
         } catch (e: Exception) {
@@ -3032,8 +3115,12 @@ private class StoandlWebServices(
     private val heartbeatStoreRef: AtomicReference<HeartbeatStore?>,
     private val onHeartbeat: (payload: ByteArray, serial: String) -> Unit,
 ) : WebServices {
+    // No account, so no remote locker: a sync never prunes or re-adds entries (store installs stay local).
+    // The account seam (not built): GET <restBase>/v1/locker with a boot.rebble.io token, mapped here, merging
+    // both stores' entries (Locker.update deletes the non-sideloaded entries a sync doesn't return).
     override suspend fun fetchLocker() = null
-    // "removed from remote" is trivially true, so Locker.removeApp() proceeds to delete the local entry.
+    // "removed from remote" is trivially true, so Locker.removeApp() deletes the local entry and its pbw; a
+    // store app's removal is local while there is no account. The account seam: DELETE the entry's removeLink.
     override suspend fun removeFromLocker(id: Uuid) = true
     // Firmware checks are FirmwareControl's (opt-in, own sources); libpebble3's own check always finds
     // nothing, so there is no cached result for `force` to bypass.
@@ -3124,13 +3211,24 @@ private fun iconForApp(appName: String): TimelineIcon {
 
 /** Snapshot of the whole locker (watchfaces first, then watchapps, then plugin-only pbws). libpebble3's
  *  Plugin view also lists watchapps that carry a plugin, so entries are de-duplicated by uuid. */
-private fun allApps(lp: LibPebble): List<LockerWrapper> = runBlocking {
+private fun allApps(lp: LibPebble): List<LockerWrapper> = runBlocking { lockerApps(lp) }
+
+/** [allApps] for a coroutine. */
+private suspend fun lockerApps(lp: LibPebble): List<LockerWrapper> =
     withTimeoutOrNull(5_000) {
         val faces = lp.getLocker(AppType.Watchface, null, 1000).first()
         val apps = lp.getLocker(AppType.Watchapp, null, 1000).first()
         val plugins = lp.getLocker(AppType.Plugin, null, 1000).first()
         (faces + apps + plugins).distinctBy { it.properties.id }
     } ?: emptyList()
+
+/** [oversizedIconNote] for the `.pbw` [file] on the connected watch: its platform's menu icon against its
+ *  firmware. Empty without a watch or when the icon can't be read (the install already succeeded). */
+private fun oversizedIconNoteFor(libPebbleRef: AtomicReference<LibPebble?>, file: File): String {
+    val info = libPebbleRef.connectedDevice<CommonConnectedDevice>()?.watchInfo ?: return ""
+    val size = runCatching { launcherIconSize(file, info.platform.watchType) }
+        .onFailure { log.debug(it) { "Menu icon size of ${file.name}" } }.getOrNull()
+    return oversizedIconNote(size, info.runningFwVersion)
 }
 
 /** Resolve [query] to locker apps ([matchApps]). May return 0, 1 or many. */
@@ -3482,6 +3580,8 @@ private class StoandlControlImpl(
     private val watchUpdateRunning: () -> Boolean,
     // The Send Text app: its favourites, status and a test send (*Chat*).
     private val chatControl: ChatControl,
+    // The app store (StoreSources, SearchStore, StoreDetails, StoreImage, InstallStoreApp, StoreUpdates).
+    private val storeService: StoreService,
     // True only when Bluetooth is usable: libpebble3's state (a BlueZ adapter exists and is powered).
     private val btOn: () -> Boolean,
 ) : StoandlControl {
@@ -3628,18 +3728,33 @@ private class StoandlControlImpl(
             return "error:No such file: $path"
         }
         return watchTasks.start(WatchTasks.Kind.SIDELOAD, "Installing ${file.name}") {
-            if (lp.sideloadApp(Path(path))) "ok:Sideloaded ${file.name}${oversizedIconNoteFor(file)}"
+            if (lp.sideloadApp(Path(path))) "ok:Sideloaded ${file.name}${oversizedIconNoteFor(libPebbleRef, file)}"
             else "error:Sideload rejected (not a valid .pbw, or no watch connected)"
         }
     }
 
-    /** [oversizedIconNote] for the `.pbw` [file] on the connected watch: its platform's menu icon against its
-     *  firmware. Empty without a watch or when the icon can't be read (the install already succeeded). */
-    private fun oversizedIconNoteFor(file: java.io.File): String {
-        val info = libPebbleRef.connectedDevice<ConnectedPebbleDevice>()?.watchInfo ?: return ""
-        val size = runCatching { launcherIconSize(file, info.platform.watchType) }
-            .onFailure { log.debug(it) { "Menu icon size of ${file.name}" } }.getOrNull()
-        return oversizedIconNote(size, info.runningFwVersion)
+    override fun StoreSources(): List<String> = storeService.sources()
+
+    override fun SearchStore(type: String, query: String, platform: String, limit: Int, offset: Int): String =
+        storeCall("SearchStore") { storeService.search(type, query, platform, limit, offset) }
+
+    override fun StoreDetails(ref: String, platform: String): String =
+        storeCall("StoreDetails") { storeService.details(ref, platform) }
+
+    override fun StoreImage(url: String): String = storeCall("StoreImage") { storeService.image(url) }
+
+    override fun InstallStoreApp(refs: List<String>): String = storeCall("InstallStoreApp") { storeService.install(refs) }
+
+    override fun StoreUpdates(check: Boolean): String = storeCall("StoreUpdates") { storeService.updates(check) }
+
+    /** A store method's answer; an unexpected throw becomes `error:` rather than a D-Bus error. */
+    private inline fun storeCall(name: String, block: () -> String): String = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        log.warn(e) { "$name failed" }
+        "error:${e.message ?: "failed"}"
     }
 
     override fun TaskStatus(kind: String): String =
@@ -4204,8 +4319,8 @@ private class StoandlControlImpl(
         val active = lp.activeWatchface.value?.properties?.id
         return allApps(lp).map { w ->
             val p = w.properties
-            listOf(p.id.toString(), p.type.code, p.order.toString(), appFlags(w, active), p.title, p.developerName, p.version ?: "")
-                .joinToString("\t")
+            listOf(p.id.toString(), p.type.code, p.order.toString(), appFlags(w, active), p.title, p.developerName, p.version ?: "", storeColumn(w))
+                .joinToString("\t") { it.replace('\t', ' ').replace('\n', ' ') }
         }
     }
 
@@ -4940,7 +5055,8 @@ private class StoandlControlImpl(
  *  the push gate; geolocation.enabled → LiveGeolocation; firmware.notify, firmware.auto_update(_window) → the
  *  notifier loop; tts.* →
  *  each synthesis; calendar.todos → the to-do writer; call.* → each call; plugins.complications → the
- *  Preferences plugin). `libpebble` only re-projects the
+ *  Preferences plugin; store.check_updates → StoreUpdateChecker). `store` (store.enabled, store.sources)
+ *  re-projects the pbw download gate and clears the store's caches when a store went. `libpebble` only re-projects the
  *  config libpebble3 reads live: the catch-up window, notification.respect_dnd, notification.window_state
  *  (offered to the watch at its next connect), plugins.preferred (whose weather/location choice also refreshes
  *  the weather), chat.replies (ChatManager's replies record), and the calendar knobs, on which PhoneCalendarSyncer
@@ -4959,6 +5075,7 @@ internal fun serviceForConfigKey(key: String): String? = when {
     key == "plugins.preferred" -> "libpebble"
     key.startsWith("plugins.") -> "plugins"
     key.startsWith("apps.") -> "apps"
+    key == "store.enabled" || key == "store.sources" -> "store"
     key == "notification.forward" -> "notifications"
     key == "notification.images" -> "images"
     key == "notification.catch_up_minutes" -> "libpebble"

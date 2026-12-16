@@ -98,6 +98,47 @@ class LockerAppsTest {
         assertEquals("ok:Launched Tezel (no confirmation from the watch)", launchAnswer("Tezel", confirmed = false))
     }
 
+    @Test
+    fun aStoreAppIsFlaggedStoreWithItsSourceAndId() {
+        val core = storeApp("https://appstore-api.repebble.com/api/assets/pbw/543448c932035c992b000019/1.4/x.pbw")
+        assertEquals("store,synced", appFlags(core, activeFace = null))
+        assertEquals("core:543448c932035c992b000019", storeColumn(core))
+        val rebble = storeApp("https://storage.googleapis.com/rebble-pbws/pbw/abc.pbw")
+        assertEquals("rebble:543448c932035c992b000019", storeColumn(rebble))
+        // A link no store has: still a store app, its store unknown.
+        val other = storeApp("https://example.com/x.pbw")
+        assertEquals("unknown:543448c932035c992b000019", storeColumn(other))
+        assertEquals("unknown", installedFrom(other)?.from)
+    }
+
+    @Test
+    fun aSideloadIsNeverAStoreAppAndHasNoStoreColumn() {
+        val sideload = app()
+        assertFalse(isStoreApp(sideload))
+        assertEquals("", storeColumn(sideload))
+        assertFalse("store" in appFlags(sideload, activeFace = null).split(','))
+        assertEquals(de.yoxcu.stoandl.store.InstalledApp("file", "0.9", null), installedFrom(sideload))
+        // Even one that kept a store id (a .pbw sideloaded over a store copy carries none, but never both flags).
+        val both = LockerWrapper.NormalApp(
+            properties = props(ID, AppType.Watchface, "Tezel").copy(storeId = "543448c932035c992b000019"),
+            sideloaded = true, configurable = false, sync = true, hasPlugin = false,
+        )
+        assertEquals("sideloaded,synced", appFlags(both, activeFace = null))
+        assertEquals("", storeColumn(both))
+        assertEquals(null, installedFrom(system(SystemApps.Music)))
+    }
+
+    @Test
+    fun aStoreAppIsInstalledFromItsStoreWithItsVersion() {
+        val core = storeApp("https://appstore-api.repebble.com/api/assets/pbw/543448c932035c992b000019/1.4/x.pbw")
+        assertEquals(de.yoxcu.stoandl.store.InstalledApp("core", "0.9", "543448c932035c992b000019"), installedFrom(core))
+    }
+
+    private fun storeApp(pbwUrl: String) = LockerWrapper.NormalApp(
+        properties = props(ID, AppType.Watchface, "Tezel").copy(storeId = "543448c932035c992b000019", pbwUrl = pbwUrl),
+        sideloaded = false, configurable = false, sync = true, hasPlugin = false,
+    )
+
     private fun running(uuid: Uuid?) = object : ConnectedPebble.AppRunState {
         override suspend fun launchApp(uuid: Uuid) {}
         override suspend fun stopApp(uuid: Uuid) {}

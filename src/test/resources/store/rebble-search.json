@@ -1,0 +1,266 @@
+{
+ "hits": [
+  {
+   "author": "Dogan",
+   "compatibility": {
+    "ios": {
+     "supported": true,
+     "min_js_version": 1
+    },
+    "android": {
+     "supported": true
+    },
+    "aplite": {
+     "supported": true,
+     "firmware": {
+      "major": 3
+     },
+     "has_binary": true
+    },
+    "basalt": {
+     "supported": true,
+     "firmware": {
+      "major": 3
+     },
+     "has_binary": false
+    },
+    "chalk": {
+     "supported": false,
+     "firmware": {
+      "major": 3
+     },
+     "has_binary": false
+    },
+    "diorite": {
+     "supported": true,
+     "firmware": {
+      "major": 3
+     },
+     "has_binary": false
+    },
+    "emery": {
+     "supported": true,
+     "firmware": {
+      "major": 3
+     },
+     "has_binary": false
+    },
+    "flint": {
+     "supported": true,
+     "firmware": {
+      "major": 3
+     },
+     "has_binary": false
+    }
+   },
+   "hearts": 141,
+   "id": "543448c932035c992b000019",
+   "list_image": "https://assets2.rebble.io/exact/144x144/6xhPvoSTpKxReqdERV0O",
+   "title": "Weather+",
+   "type": "watchface",
+   "uuid": "606859d3-0af3-44b7-a63f-17c36e61b26a",
+   "version": "1.4",
+   "objectID": "543448c932035c992b000019"
+  },
+  {
+   "author": "reno",
+   "compatibility": {
+    "ios": {
+     "supported": true,
+     "min_js_version": 1
+    },
+    "android": {
+     "supported": true
+    },
+    "aplite": {
+     "supported": true,
+     "firmware": {
+      "major": 3
+     },
+     "has_binary": true
+    },
+    "basalt": {
+     "supported": true,
+     "firmware": {
+      "major": 3
+     },
+     "has_binary": true
+    },
+    "chalk": {
+     "supported": true,
+     "firmware": {
+      "major": 3
+     },
+     "has_binary": true
+    },
+    "diorite": {
+     "supported": true,
+     "firmware": {
+      "major": 3
+     },
+     "has_binary": false
+    },
+    "emery": {
+     "supported": true,
+     "firmware": {
+      "major": 3
+     },
+     "has_binary": false
+    },
+    "flint": {
+     "supported": true,
+     "firmware": {
+      "major": 3
+     },
+     "has_binary": false
+    }
+   },
+   "hearts": 10727,
+   "id": "53381b17d1719b42b800028b",
+   "list_image": "https://assets2.rebble.io/exact/144x144/Boz3krFRTjKqNp3oMpd4",
+   "title": "Weather Land",
+   "type": "watchface",
+   "uuid": "1f0b0701-cc8f-47ec-86e7-7181397f9a25",
+   "version": "4.0",
+   "objectID": "53381b17d1719b42b800028b"
+  },
+  {
+   "author": "Pebble Technology Corp.",
+   "compatibility": {
+    "ios": {
+     "supported": true,
+     "min_js_version": 1
+    },
+    "android": {
+     "supported": true
+    },
+    "aplite": {
+     "supported": true,
+     "firmware": {
+      "major": 3
+     },
+     "has_binary": true
+    },
+    "basalt": {
+     "supported": true,
+     "firmware": {
+      "major": 3
+     },
+     "has_binary": false
+    },
+    "chalk": {
+     "supported": false,
+     "firmware": {
+      "major": 3
+     },
+     "has_binary": false
+    },
+    "diorite": {
+     "supported": true,
+     "firmware": {
+      "major": 3
+     },
+     "has_binary": false
+    },
+    "emery": {
+     "supported": true,
+     "firmware": {
+      "major": 3
+     },
+     "has_binary": false
+    },
+    "flint": {
+     "supported": true,
+     "firmware": {
+      "major": 3
+     },
+     "has_binary": false
+    }
+   },
+   "hearts": 4825,
+   "id": "53d9650e4b87266dc9000082",
+   "list_image": "https://assets2.rebble.io/exact/144x144/nL8Rpn0Sr2xPvqnX0XVc",
+   "title": "Weather - powered by The Weather Channel",
+   "type": "watchface",
+   "uuid": "9b2c7e21-63ef-4d77-90d6-daed73054299",
+   "version": "1.0.1",
+   "objectID": "53d9650e4b87266dc9000082"
+  },
+  {
+   "author": "Tomas Kafka",
+   "compatibility": {
+    "ios": {
+     "supported": true,
+     "min_js_version": 1
+    },
+    "android": {
+     "supported": true
+    },
+    "aplite": {
+     "supported": true,
+     "firmware": {
+      "major": 3
+     },
+     "has_binary": true
+    },
+    "basalt": {
+     "supported": true,
+     "firmware": {
+      "major": 3
+     },
+     "has_binary": true
+    },
+    "chalk": {
+     "supported": false,
+     "firmware": {
+      "major": 3
+     },
+     "has_binary": false
+    },
+    "diorite": {
+     "supported": true,
+     "firmware": {
+      "major": 3
+     },
+     "has_binary": true
+    },
+    "emery": {
+     "supported": true,
+     "firmware": {
+      "major": 3
+     },
+     "has_binary": false
+    },
+    "flint": {
+     "supported": true,
+     "firmware": {
+      "major": 3
+     },
+     "has_binary": false
+    }
+   },
+   "hearts": 1316,
+   "id": "56aeaa675fc3f1c4c700005b",
+   "list_image": "https://assets2.rebble.io/exact/144x144/hilUHoQtQJyGSOrPGiv0",
+   "title": "WeatherGraph - weather forecast, hourly and beautiful, with step counter, health and heartrate (hrm)",
+   "type": "watchface",
+   "uuid": "2ad64238-9d5f-4c14-88d5-c40ddd9fd088",
+   "version": "0.96",
+   "objectID": "56aeaa675fc3f1c4c700005b"
+  }
+ ],
+ "nbHits": 1132,
+ "page": 0,
+ "nbPages": 50,
+ "hitsPerPage": 20,
+ "exhaustiveNbHits": true,
+ "exhaustiveTypo": true,
+ "exhaustive": {
+  "nbHits": true,
+  "typo": true
+ },
+ "query": "weather",
+ "params": "query=weather&tagFilters=%5B%22watchface%22%2C%5B%22emery%22%2C%22basalt%22%2C%22diorite%22%2C%22aplite%22%5D%5D&page=0&hitsPerPage=20&attributesToRetrieve=%5B%22id%22%2C%22uuid%22%2C%22title%22%2C%22author%22%2C%22type%22%2C%22hearts%22%2C%22version%22%2C%22compatibility%22%2C%22list_image%22%5D&attributesToHighlight=%5B%5D",
+ "processingTimeMS": 3,
+ "serverTimeMS": 4
+}
