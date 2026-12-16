@@ -38,8 +38,6 @@ never comes back — BLE is effectively a dead end for these watches. Their reli
 **BLE workaround (if you can't use Classic):** forget the pairing on both watch and phone, then
 re-pair; repeat until the data channel comes up (often a few tries).
 
-Full diagnosis is in [`debug.md`](../debug.md).
-
 ## Bluetooth Classic
 
 > **Experimental.** Works and is hardware-verified on a Pebble Time Steel, but it's newer and less
@@ -94,8 +92,7 @@ at a time; `stoandl watch connect <name>` hands the active slot to another known
 > of the link key RFCOMM needs. If the watch pairs but won't connect, bond it explicitly with
 > `btmgmt pair -t bredr <mac>`, then (re)start the daemon.
 
-See [configuration.md](configuration.md#bluetooth-classic) for the config keys. The original design
-notes (feasibility, work items, risks) are in [`bt-classic-scope.md`](../bt-classic-scope.md).
+See [configuration.md](configuration.md#bluetooth-classic) for the config keys.
 
 ## Won't reconnect?
 
