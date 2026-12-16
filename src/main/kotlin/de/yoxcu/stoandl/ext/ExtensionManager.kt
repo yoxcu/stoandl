@@ -12,6 +12,7 @@ import de.yoxcu.stoandl.pebble.NotifOwnerRegistry
 import de.yoxcu.stoandl.pebble.NotifRequest
 import de.yoxcu.stoandl.pebble.ReplySpec
 import de.yoxcu.stoandl.pebble.WatchNotifier
+import de.yoxcu.stoandl.pebble.launchConfirmed
 import de.yoxcu.stoandl.plugin.HostPluginAccess
 import de.yoxcu.stoandl.secret.SecretStore
 import de.yoxcu.stoandl.util.ConfFile
@@ -1073,20 +1074,23 @@ private class ExtensionProcess(
         val uuid = params?.str("uuid")?.let { runCatching { Uuid.parse(it) }.getOrNull() }
         if (uuid == null) { replyError(id, "$verb: missing/invalid uuid"); return }
         val lp = libPebbleRef.get() ?: run { replyError(id, "no watch"); return }
-        try {
+        if (!launch) {
+            try { lp.stopApp(uuid) } catch (e: Exception) { replyError(id, e.message ?: "$verb failed"); return }
+            reply(id) { put("ok", true) }
+            return
+        }
+        val confirmed = try {
+            val connected = lp.watchesNow().filterIsInstance<ConnectedPebbleDevice>()
+            val targets = launchTargets(uuid, connected)
             when {
-                !launch -> lp.stopApp(uuid)
-                else -> {
-                    val targets = launchTargets(uuid, lp.watchesNow().filterIsInstance<ConnectedPebbleDevice>())
-                    when {
-                        targets == null -> lp.launchApp(uuid)
-                        targets.isEmpty() -> { replyError(id, "$verb: $uuid isn't on the connected watch"); return }
-                        else -> targets.forEach { it.launchApp(uuid) }
-                    }
-                }
+                targets == null -> lp.launchApp(uuid)
+                targets.isEmpty() -> { replyError(id, "$verb: $uuid isn't on the connected watch"); return }
+                else -> targets.forEach { it.launchApp(uuid) }
             }
+            launchConfirmed(uuid, targets ?: connected)
         } catch (e: Exception) { replyError(id, e.message ?: "$verb failed"); return }
-        reply(id) { put("ok", true) }
+        if (!confirmed) log.warn { "[$tag] launchApp: the watch didn't confirm $uuid" }
+        reply(id) { put("ok", true); put("confirmed", confirmed) }
     }
 
     private suspend fun handleInstallPbw(id: JsonElement?, params: JsonObject?) {

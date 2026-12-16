@@ -234,6 +234,7 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 import kotlin.uuid.Uuid
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -276,6 +277,10 @@ private val WATCH_PREFS_CHANGED_QUIET = 300.milliseconds
 // libpebble3's HealthParams BlobDB key for the watch's metric/imperial units (the firmware's own name).
 private const val UNITS_DISTANCE_KEY = "unitsDistance"
 private const val PAIRING_WINDOW_MS = 120_000L  // 2 minutes
+// OpenConfig's flow (launch, PKJS bridge, config URL) ends by this, a second inside its 20 s reply; the bridge
+// wait leaves the URL request at least the reserve.
+private const val CONFIG_DEADLINE_MS = 19_000L
+private const val CONFIG_URL_RESERVE_MS = 4_000L
 // A monitored window (Pair/Repair) resolves this long after its gate closes, so a bond already under way
 // when discovery stops is still reported as paired.
 private const val PAIRING_MONITOR_GRACE_MS = 10_000L
@@ -4225,8 +4230,11 @@ private class StoandlControlImpl(
         }
         log.info { "LaunchApp: ${app.properties.title} (${app.properties.id})" }
         return try {
+            val watches = lp.watchesNow().filterIsInstance<ConnectedPebbleDevice>()
             runBlocking { lp.launchApp(app.properties.id) }
-            "ok:Launched ${app.properties.title}"
+            val confirmed = launchConfirmed(app.properties.id, watches)
+            if (!confirmed) log.warn { "LaunchApp: the watch didn't confirm ${app.properties.title}" }
+            launchAnswer(app.properties.title, confirmed)
         } catch (e: Exception) {
             log.warn(e) { "LaunchApp(${app.properties.id}) failed" }
             "error:${e.message ?: "launch failed"}"
@@ -4328,8 +4336,8 @@ private class StoandlControlImpl(
             }
         }
         return try {
-            // Bounded so the daemon always replies inside the D-Bus reply window (the launch path's
-            // await-bridge + URL sub-timeouts below sum to less than this).
+            // Bounded so the daemon always replies inside the D-Bus reply window (resolveConfigUrl's waits
+            // share a deadline inside this).
             future.get(20, java.util.concurrent.TimeUnit.SECONDS)
         } catch (e: Exception) {
             log.warn(e) { "OpenConfig($app) future timed out" }
@@ -4342,6 +4350,11 @@ private class StoandlControlImpl(
      *  [configPages] and return the local URL. Returns "" (no config page) on any miss: not found,
      *  ambiguous, not configurable, launch/bridge timeout, or URL timeout. */
     private suspend fun resolveConfigUrl(lp: LibPebble, app: String): String {
+        // One deadline for the launch, the bridge and the URL, inside OpenConfig's 20 s: a launch that runs
+        // to libpebble3's 10 s limit (an unacked one, or a slow fetch of an app not on the watch) still
+        // leaves the bridge a real window, and the URL keeps at least CONFIG_URL_RESERVE_MS.
+        val deadline = TimeSource.Monotonic.markNow() + CONFIG_DEADLINE_MS.milliseconds
+        fun msLeft() = (-deadline.elapsedNow()).inWholeMilliseconds
         resolveSettingsPage(lp, app)?.let { return it }
         var pkjsApp = findPkjsApp(app)
         if (pkjsApp == null) {
@@ -4365,8 +4378,12 @@ private class StoandlControlImpl(
                 else -> candidates.first()
             }
             log.info { "OpenConfig: ${target.properties.title} not running — launching it for its config page" }
+            val watches = lp.watchesNow().filterIsInstance<ConnectedPebbleDevice>()
             lp.launchApp(target.properties.id)
-            pkjsApp = awaitPkjsApp(target.properties.id, 9_000)
+            if (!launchConfirmed(target.properties.id, watches)) {
+                log.warn { "OpenConfig: the watch didn't confirm ${target.properties.title}'s launch; waiting for its bridge anyway" }
+            }
+            pkjsApp = awaitPkjsApp(target.properties.id, (msLeft() - CONFIG_URL_RESERVE_MS).coerceAtLeast(500))
             if (pkjsApp == null) {
                 log.warn { "OpenConfig: PKJS bridge for ${target.properties.title} didn't come up in time" }
                 return ""
@@ -4378,7 +4395,7 @@ private class StoandlControlImpl(
         }
         val name = pkjsApp.appInfo.shortName
         log.info { "OpenConfig: requesting config URL from $name" }
-        val url = withTimeoutOrNull(9_000) { pkjsApp.requestConfigurationUrl() }
+        val url = withTimeoutOrNull(msLeft().coerceIn(500, 9_000)) { pkjsApp.requestConfigurationUrl() }
         if (url == null) {
             log.warn { "OpenConfig: timed out waiting for URL from $name" }
             return ""

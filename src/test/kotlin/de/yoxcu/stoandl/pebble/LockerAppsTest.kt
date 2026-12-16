@@ -1,9 +1,12 @@
 package de.yoxcu.stoandl.pebble
 
+import io.rebble.libpebblecommon.connection.ConnectedPebble
 import io.rebble.libpebblecommon.locker.AppProperties
 import io.rebble.libpebblecommon.locker.AppType
 import io.rebble.libpebblecommon.locker.LockerWrapper
 import io.rebble.libpebblecommon.locker.SystemApps
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -14,7 +17,8 @@ import kotlin.uuid.Uuid
 /**
  * `SetAppHidden` and the `ListApps` flags. Upstream's `setAppHiddenInLauncher` silently does nothing for a
  * system app, and would happily hide a watchface (which then leaves the watch's face list), so the daemon
- * refuses both; an app not on the watch yet is stored and said to be.
+ * refuses both; an app not on the watch yet is stored and said to be. A launch libpebble3 gave up waiting for
+ * (no AppRunStateStart within 10 s) is still `ok:`, with a note.
  */
 class LockerAppsTest {
     @Test
@@ -82,6 +86,23 @@ class LockerAppsTest {
         assertEquals("notfound:No app matching 'nope'", (pickApp(all, "nope") as AppPick.Refused).answer)
         val ambiguous = assertIs<AppPick.Refused>(pickApp(all, "eze"))
         assertEquals("ambiguous:Tezel ($ID); Tezel Pro ($OTHER)", ambiguous.answer)
+    }
+
+    @Test
+    fun aLaunchIsConfirmedOnlyWhenEveryWatchRunsTheApp() {
+        assertTrue(launchConfirmed(ID, listOf(running(ID), running(ID))))
+        assertFalse(launchConfirmed(ID, listOf(running(ID), running(OTHER))))
+        assertFalse(launchConfirmed(ID, listOf(running(null))))
+        assertFalse(launchConfirmed(ID, emptyList()))
+        assertEquals("ok:Launched Tezel", launchAnswer("Tezel", confirmed = true))
+        assertEquals("ok:Launched Tezel (no confirmation from the watch)", launchAnswer("Tezel", confirmed = false))
+    }
+
+    private fun running(uuid: Uuid?) = object : ConnectedPebble.AppRunState {
+        override suspend fun launchApp(uuid: Uuid) {}
+        override suspend fun stopApp(uuid: Uuid) {}
+        override val runningApp: StateFlow<Uuid?> = MutableStateFlow(uuid)
+        override val previousApp: StateFlow<Uuid?> = MutableStateFlow(null)
     }
 
     private fun props(id: Uuid, type: AppType, title: String) = AppProperties(

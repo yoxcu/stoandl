@@ -2000,8 +2000,8 @@ private fun appLaunchOrRemove(launch: Boolean, query: String?) {
     if (query.isNullOrBlank()) {
         System.err.println("Usage: stoandl apps ${if (launch) "launch" else "remove"} <name|uuid>"); System.exit(EXIT_USAGE); return
     }
-    // A launch waits until the watch runs the app (a fetch over BLE first when it isn't on the watch); a
-    // remove may ask the remote locker.
+    // A launch waits up to 10 s for the watch to run the app (a fetch over BLE first when it isn't on the
+    // watch); a remove may ask the remote locker.
     withControl(CTL_SLOW_REPLY_TIMEOUT_MS) { control ->
         val resp = if (launch) control.LaunchApp(query) else control.RemoveApp(query)
         handleStatusResponse(resp)

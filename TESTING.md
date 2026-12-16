@@ -18,6 +18,7 @@ Still open:
 
 | Section | What | Needs |
 |---|---|---|
+| 1.2a | Launch the watch doesn't confirm | an aplite, or a relaunch the watch doesn't ack |
 | 3h | Reconnect, full pass on the phone | the OnePlus 6 |
 | 4.4–4.4d | Weather units follow the watch, a units change on the wrist | switching units |
 | 4c | Weather city search | `weather.place_search` on |
@@ -76,6 +77,7 @@ as test targets.
 |---|------|---------|----------|
 | 1.1 | List | `stoandl apps` | Aligned table: NAME / TYPE / DEVELOPER / FLAGS / UUID. Your current watchface row has `active`; sideloaded apps show `sideloaded`; PKJS apps show `config`; built-ins show `system`. |
 | 1.2 | Launch by name | `stoandl apps launch "<app name>"` | Prints `Launched <title>`; the app/watchface opens **on the watch**. Log: `LaunchApp: <title>`. |
+| 1.2a | Launch the watch doesn't confirm ⚠️ UNVERIFIED | On an aplite (Pebble Classic/Steel), `stoandl apps launch "<the system face it already shows>"`, or any launch the watch doesn't ack | Returns after about 10 s, exit 0, printing `Launched <title> (no confirmation from the watch)`; the daemon still answers other calls. Log: `No AppRunStateStart for <uuid>` (AppRunStateService) and `LaunchApp: the watch didn't confirm <title>`. A launch the watch acks still prints plain `Launched <title>` at once. The GUI's Launch shows the same text in its toast. |
 | 1.3 | Launch by UUID | `stoandl apps launch <uuid>` | Same as 1.2. |
 | 1.4 | Launch sets active watchface | launch a *watchface*, then `stoandl apps` | That watchface now carries the `active` flag. |
 | 1.5 | Ambiguous name | `stoandl apps launch e` (a substring matching several) | Non-zero exit; stderr lists candidates with their UUIDs; nothing launches. |

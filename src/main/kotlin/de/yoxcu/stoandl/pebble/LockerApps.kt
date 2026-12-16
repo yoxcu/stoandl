@@ -1,11 +1,13 @@
 package de.yoxcu.stoandl.pebble
 
+import io.rebble.libpebblecommon.connection.ConnectedPebble
 import io.rebble.libpebblecommon.locker.AppType
 import io.rebble.libpebblecommon.locker.LockerWrapper
 import kotlin.uuid.Uuid
 
 // The locker as the Control methods that name an app see it: the query match `LaunchApp`, `RemoveApp`,
-// `SetAppOrder` and `SetAppHidden` share, the `ListApps` flags, and what `SetAppHidden` answers.
+// `SetAppOrder` and `SetAppHidden` share, the `ListApps` flags, what `SetAppHidden` answers, and whether a
+// launch was confirmed.
 
 /** [query] against [all]: by exact UUID, else exact (case-insensitive) title, else title substring. May
  *  return 0, 1 or many. */
@@ -82,3 +84,14 @@ internal fun launcherVisibility(app: LockerWrapper, hidden: Boolean): LauncherVi
         )
     }
 }
+
+/** Whether every watch a launch of [uuid] went to runs it now that the launch returned. libpebble3 waits at
+ *  most 10 s for each watch's AppRunStateStart and returns without one: some relaunches (a system face on an
+ *  aplite) are never acked, though the app may well have opened. False for no watches (nothing ran). A watch
+ *  that dropped meanwhile answers with the last app it reported. */
+internal fun launchConfirmed(uuid: Uuid, watches: List<ConnectedPebble.AppRunState>): Boolean =
+    watches.isNotEmpty() && watches.all { it.runningApp.value == uuid }
+
+/** `LaunchApp`'s answer: `ok:` either way, saying so when the watch didn't confirm it. */
+internal fun launchAnswer(title: String, confirmed: Boolean): String =
+    if (confirmed) "ok:Launched $title" else "ok:Launched $title (no confirmation from the watch)"

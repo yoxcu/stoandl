@@ -311,12 +311,16 @@ one would land. Always `false` unless `notification.window_state` is on. A host 
 {"id":11,"method":"registerApp","params":{"uuid":"6f1c…"}}      // arms inbound; UUID must be in grant
 {"id":12,"method":"sendAppMessage","params":{"uuid":"6f1c…",
    "data":{"0":{"t":"cstring","v":"Berlin"},"1":{"t":"uint8","v":21}}}}  // -> {"result":"ack"|"nack"|"timeout"}
-{"id":13,"method":"launchApp","params":{"uuid":"6f1c…"}}        // / stopApp   -> {"ok":true}
+{"id":13,"method":"launchApp","params":{"uuid":"6f1c…"}}        // -> {"ok":true,"confirmed":true|false}  (stopApp -> {"ok":true})
 {"id":14,"method":"installPbw","params":{"path":"/abs/app.pbw"}}        // -> {"ok":true}  (idempotent: skips if the locker already has that UUID at the .pbw's version — safe to call on every onWatchConnected; bump the version to ship an update)
 // host -> ext (NOTIFICATION). The daemon ACKs the watch on receipt, then forwards; fire-and-forget.
 {"method":"onAppMessage","params":{"uuid":"6f1c…","transactionId":7,
    "data":{"0":{"t":"int","v":12}}}}
 ```
+
+`launchApp` answers once every watch it went to reports the app running, or after 10 s per watch without that
+(libpebble3's limit: some relaunches, a system face on an aplite, are never acked). `confirmed` is `false` then,
+and with no watch connected (nothing ran); the app may well have opened anyway, so it is not an error. A host older than the field sends `{"ok":true}`.
 
 Dict keys are integers-as-JSON-strings (`AppMessageDictionary = Map<Int,Any>`). **Values are
 typed-tagged** `{"t":"uint8|int|uint|cstring|bytes","v":…}` — JSON has one number type but
