@@ -60,6 +60,19 @@ class FirmwareCheckCacheTest {
         assertEquals(1, source.lookups.get())
     }
 
+    /** The 8th field, for a client that can't apply [FirmwareControl.dropsBuiltInLanguages] itself. */
+    @Test
+    fun anUpdatePastTheBuiltInLanguagesIsFlagged() = runBlocking {
+        fun flags(record: String) = record.removePrefix("ok:").split('\t').also { assertEquals(8, it.size, record) }[7]
+        source.latest = "v4.38.0"
+        watches.value = listOf(watch("v4.37.0"))
+        assertEquals("dropslanguages", flags(control.check()))
+        watches.value = listOf(watch("v4.38.0"))
+        assertEquals("", flags(control.check()), "up to date")
+        source.latest = "v4.41.2"
+        assertEquals("", flags(control.check(force = true)), "already past it")
+    }
+
     @Test
     fun theCacheExpiresAfterItsTtl() = runBlocking {
         watches.value = listOf(watch("v4.41.1"))

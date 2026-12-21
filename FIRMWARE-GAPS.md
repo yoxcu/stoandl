@@ -26,8 +26,7 @@ made syncable (TESTING 5.77q, §5.98, signed off), and the language-pack additio
   (pictures, album art), 5.53 and 5.54a (§5.4), 5.77y and 5.103 (language packs), 5.105 (the 4.48 update).
 - Code: firmware auto-resume on reconnect and the eng-dash source (§4.5); the dev connection, the QEMU transport
   and reverse PPoG v2 (§4.6).
-- Elsewhere: the PebbleOS issue about `textStyle` is not filed, and the GUIs don't show the built-in languages
-  note (§1.6); the fork tip before `1117046d` (`1082b201`) has no bisect-baseline tag yet (§3, step 16).
+- Elsewhere: the PebbleOS issue about `textStyle` is not filed; the fork tip before `1117046d` (`1082b201`) has no bisect-baseline tag yet (§3, step 16).
 
 ## Sources and method (review 5)
 
@@ -205,9 +204,9 @@ the DLS writer and the source tree: session tag 87, byte-array type, system UUID
   behind `language.download`).
   - **Done, to be tested (TESTING 5.11h).** When an update crosses 4.38.0 (4.37.0 on asterix),
     `firmware check`/`update` print the note and the watch and desktop update notifications add a sentence;
-    `docs/configuration.md` has it under Firmware updates and Language packs. The GUIs don't show it (as of
-    stoandl-gui v0.5.1); they could derive it from the `CheckFirmware` `ok:` record (board, current,
-    latest) with the same rule.
+    `docs/configuration.md` has it under Firmware updates and Language packs. The GUI adds
+    a sentence to its update's confirm dialog, from the `dropslanguages` flag in the 8th field of the
+    `CheckFirmware` `ok:` record (the rule itself stays in `FirmwareControl`).
 
 ---
 

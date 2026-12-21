@@ -278,9 +278,10 @@ class FirmwareControl(
     /**
      * Check the matching source for the latest firmware for the connected watch's board, answered from
      * the check cache unless [force] (an explicit refresh: `firmware check --refresh`, `CheckFirmwareForce`).
-     * Returns `ok:<board>\t<current>\t<latest>\t<asset>\t<yes|no>\t<source>\t<changelogUrl>` (yes =
+     * Returns `ok:<board>\t<current>\t<latest>\t<asset>\t<yes|no>\t<source>\t<changelogUrl>\t<flags>` (yes =
      * newer than running; the 7th field is the PebbleOS changelog page for the GUI's "What's new" link
-     * and is the same on both `ok:` branches), `noasset:<board>\t<current>\t<source>` when the source
+     * and is the same on both `ok:` branches; the 8th is comma-joined flags about the update, so far only
+     * `dropslanguages`, [dropsBuiltInLanguages]), `noasset:<board>\t<current>\t<source>` when the source
      * ships nothing for this board, or `disabled:`/`notready:`/`error:`.
      */
     suspend fun check(force: Boolean = false): String = when (val r = doCheck(force)) {
@@ -288,8 +289,11 @@ class FirmwareControl(
         CheckResult.NoWatch -> "notready:No watch connected"
         is CheckResult.Error -> "error:${r.message}"
         is CheckResult.NoAsset -> "noasset:${r.board}\t${r.current}\t${r.source}"
-        is CheckResult.UpToDate -> "ok:${r.board}\t${r.current}\t${r.latest}\t-\tno\t${r.source}\t$CHANGELOG_URL"
-        is CheckResult.Update -> "ok:${r.board}\t${r.current}\t${r.latest}\t${r.bundle.name}\tyes\t${r.source}\t$CHANGELOG_URL"
+        is CheckResult.UpToDate -> "ok:${r.board}\t${r.current}\t${r.latest}\t-\tno\t${r.source}\t$CHANGELOG_URL\t"
+        is CheckResult.Update -> {
+            val flags = if (dropsBuiltInLanguages(r.board, r.current, r.latest)) "dropslanguages" else ""
+            "ok:${r.board}\t${r.current}\t${r.latest}\t${r.bundle.name}\tyes\t${r.source}\t$CHANGELOG_URL\t$flags"
+        }
     }
 
     /**

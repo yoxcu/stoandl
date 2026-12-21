@@ -920,7 +920,7 @@ reflash so it can leave recovery.
 > German, French, Italian, Spanish, Portuguese, Dutch, Catalan and Polish translations. A watch using
 > one falls back to English after the update and needs a [language pack](#language-packs), e.g. from
 > [pebbleos-translations](https://github.com/coredevices/pebbleos-translations/releases) with
-> `stoandl language sideload <file.pbl>`. `firmware check`/`update` and the update notification say so
+> `stoandl language sideload <file.pbl>`. `firmware check`/`update`, the update notification and the GUI's update dialog say so
 > when an update crosses that release.
 
 > **Risk note.** Flashing firmware is the highest-risk operation stoandl performs. It's mitigated by

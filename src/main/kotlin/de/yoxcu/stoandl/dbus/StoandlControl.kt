@@ -494,9 +494,11 @@ interface StoandlControl : DBusInterface {
 
     /** Check the source matching the watch's generation (GitHub for Core devices, cohorts.rebble.io
      *  for classic) for firmware matching its board. Returns
-     *  `ok:<board>\t<current>\t<latest>\t<asset>\t<yes|no>\t<source>\t<changelogUrl>` (the 7th field
+     *  `ok:<board>\t<current>\t<latest>\t<asset>\t<yes|no>\t<source>\t<changelogUrl>\t<flags>` (the 7th field
      *  is the PebbleOS changelog page, for a GUI "What's new" link — a constant, present on both `ok:`
-     *  branches), `noasset:<board>\t<current>\t<source>`, or `disabled:`/`notready:`/`error:`. Requires
+     *  branches; the 8th is comma-joined flags about the update, so far only `dropslanguages`: it removes the
+     *  watch's built-in translations, so one not in English needs a language pack afterwards),
+     *  `noasset:<board>\t<current>\t<source>`, or `disabled:`/`notready:`/`error:`. Requires
      *  the matching source enabled — `firmware.github` or `firmware.cohorts` (opt-in egress).
      *  The answer is cached for 3 h per source, board and running firmware (a failure for 1 min), and
      *  concurrent callers share one lookup; [CheckFirmwareForce] bypasses the cache. */
