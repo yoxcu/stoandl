@@ -792,6 +792,10 @@ first start, one way again, so take a `stoandl backup` first ([TESTING 5.97a](..
 - Upstream's Chat (the watch's Send Text app) is offered only with `chat.enabled`
   ([Send Text from the watch](#send-text-from-the-watch-sms-through-modemmanager), to be tested).
 
+_Implemented — to be tested ([TESTING.md §5.110](../TESTING.md)):_ the fork then merged upstream `7c25578be`
+(2026-12-22, 29 commits past `1117046d`), which moves the build to Kotlin 2.5.0. Nothing changes for a user, and the
+database stays at schema 58, so going back to the previous jar keeps it.
+
 ### Notification cards on PebbleOS 4.48 and older firmware
 
 _Signed off by daily use (2026-12-16; [TESTING.md §5.100](../TESTING.md)); the Time Steel rows are still open._

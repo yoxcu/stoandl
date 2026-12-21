@@ -13,8 +13,8 @@ records a disposition for each, then bumps the watermark. Don't re-triage rows a
   clone at `/home/vscode/.cache/pebbleos-src`; `git log --no-merges <watermark>..<newest>` then diff the
   phone-facing files (settings sync whitelist, DLS record formats, `analytics.def`, `weather_db.h`, endpoints).
 - **Upstream libpebble3** (since review 5 — decides whether a firmware feature is host-drivable yet): a
-  `blob:none` clone at `/home/vscode/.cache/libpebble3-upstream`; `git log ec2156cc..origin/master` = commits
-  the fork does not have yet (the fork's base is `ec2156cc` since the 2026-10-15 re-bump; the GitHub repo is now
+  `blob:none` clone at `/home/vscode/.cache/libpebble3-upstream`; `git log 7c25578be..origin/master` = commits
+  the fork does not have yet (the fork's base is `7c25578be` since the 2026-12-22 merge; the GitHub repo is now
   `coredevices/mobileapp`, and the old URL redirects).
 
 **Last reviewed: v4.48.3 (2026-12-14).**

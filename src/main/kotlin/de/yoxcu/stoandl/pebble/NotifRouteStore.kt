@@ -65,11 +65,13 @@ class NotifRouteStore(
         return saved?.desktop
     }
 
-    private fun scheduleSave() = synchronized(lock) {
-        if (pending?.isActive == true) return
-        pending = scope.launch(Dispatchers.IO) {
-            delay(SAVE_DELAY_MS)
-            save()
+    private fun scheduleSave() {
+        synchronized(lock) {
+            if (pending?.isActive == true) return
+            pending = scope.launch(Dispatchers.IO) {
+                delay(SAVE_DELAY_MS)
+                save()
+            }
         }
     }
 

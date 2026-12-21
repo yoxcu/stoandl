@@ -12,10 +12,10 @@ Each item says whether it is implemented and names its TESTING rows. An implemen
 passes. "Signed off" means its TESTING section was signed off by daily use: on 2026-12-16 (OnePlus 6 and a Time 2
 on PebbleOS 4.48.3), or on 2026-10-15 for §5.33.
 
-**Status (2026-12-16).** The fork is on upstream libpebble3 `1117046d` (Room 58), promoted to `stoandl`, after
-the bumps to `e6b5138e`, `ec2156cc` and `de47e36f` (§3); each bump's hardware pass is signed off (`de47e36f`'s
-but a few rows). Every upstream commit §2 lists came with the first of them, and the VibeScore patterns came from
-upstream with `de47e36f`. Every item of §1, §2 and §4.1–§4.4 is implemented, and so are the downgrade handling and
+**Status (2026-12-22).** The fork is on upstream libpebble3 `7c25578be` (Room 58, Kotlin 2.5.0), merged and tested
+off-device only (TESTING §5.110), after the bumps to `e6b5138e`, `ec2156cc`, `de47e36f` and `1117046d` (§3); the
+hardware pass of each of those is signed off (`de47e36f`'s but a few rows). Every upstream commit §2 lists came
+with the first of them, and the VibeScore patterns came from upstream with `de47e36f`. Every item of §1, §2 and §4.1–§4.4 is implemented, and so are the downgrade handling and
 the digest check of §4.5 and all of §5 but the Quick Launch "Nothing" action (live HR is dropped). Review 6 added
 the 5-minute HR interval, `dndNotificationBacklight` and Toggle Touch (TESTING §5.63, §5.64, 5.5r, all signed off).
 Review 7 added the 573 B heartbeat layout (§1.1), the 4.48 prefs, among them `notifGroupingRange`, which 4.48.0
@@ -23,11 +23,13 @@ made syncable (TESTING 5.77q, §5.98, signed off), and the language-pack additio
 
 **Still open.**
 - Hardware rows: 4.4–4.4d (weather units), 5.29M (heartbeat layouts), 5.11e–5.11i and 5.77h (firmware), 5.45
-  (pictures, album art), 5.53 and 5.54a (§5.4), 5.77y and 5.103 (language packs), 5.105 (the 4.48 update).
+  (pictures, album art), 5.53 and 5.54a (§5.4), 5.77y and 5.103 (language packs), 5.105 (the 4.48 update),
+  5.110 (the `7c25578be` merge).
 - Code: firmware auto-resume on reconnect and the eng-dash source (§4.5); the dev connection, the QEMU transport
   and reverse PPoG v2 (§4.6); the Quick Launch "Nothing" action and the `off` label (§5.2).
 - Elsewhere: the PebbleOS issue about `textStyle` is not filed, and the GUIs don't show the built-in languages
-  note (§1.6); the fork tip before `1117046d` (`1082b201`) has no bisect-baseline tag yet (§3, step 16).
+  note (§1.6); the fork tip before `1117046d` (`1082b201`) and the one before `7c25578be` (`92fc355bf`) have no
+  bisect-baseline tag yet (§3, step 16).
 
 ## Sources and method (review 5)
 
@@ -50,7 +52,7 @@ made syncable (TESTING 5.77q, §5.98, signed off), and the language-pack additio
 | 3 | Weather: UTF-8 string length (`cf8f33e4`) + units from `unitsDistance` | Non-ASCII locations never update; warnings say "Below freezing" on warm days | trivial + small | no | Done; UTF-8 signed off (5.33i); units TBT 4.4–4.4c (the 4.45 temperature unit on top is signed off, 5.82) |
 | 4 | Firmware "latest" = max semver | A backport release can hide newer fw, and a PRF watch would flash the backport | small | no | Done; TBT 5.11f, 5.11g |
 | 5 | Small correctness fixes: notification timeout ≥15 s, all-day at UTC midnight, session distance ×100, sleep-card cherry-picks, `textStyle` docs | Each is a wrong result in a shipped feature | trivial each | no | Done; signed off: timeout floor and sleep card (5.33, 5.33k), `textStyle` (5.30b, in §5.5), session distance (5.219d), all-day dates (5.56a) |
-| 6 | libpebble3 bumps (§3) | Unlocks notification images, album art, weather v4, new prefs, QEMU testing, firmware resume/CRC | 4–6 d + 1–2 d HW | — | Done: on `1117046d` (Room 58), promoted to `stoandl`; every bump's hardware pass signed off (§5.77 except rows h, n–o, s, x–z) |
+| 6 | libpebble3 bumps (§3) | Unlocks notification images, album art, weather v4, new prefs, QEMU testing, firmware resume/CRC | 4–6 d + 1–2 d HW | — | Done: on `7c25578be` (Room 58), its hardware rows open (§5.110); every earlier bump's pass signed off (§5.77 except rows h, n–o, s, x–z) |
 | 7 | Host features independent of the bump (§5) | `pebbleos-translations` packs (4.38 removed built-in languages), Quick Launch actions, MPRIS seek | small each | no | Done but the Quick Launch "Nothing" action; signed off: 5.5q–r and 5.77r (Quick Launch), 5.43c–d (seek); TBT 5.77y, 5.103 (packs), 5.54a (`hrm_activity`), 5.53 (fully charged) |
 | 8 | Features on top of the bump (§4) | New prefs → weather v4 → album art → notification images, by value for effort | 0.5–3 d each | yes | Done: prefs (§4.1), weather v4 (signed off, 5.82), album art and notification images (TBT 5.45), downgrades (TBT 5.11e, 5.77h), digest check (TBT 5.11i), reminder vibe. Open: firmware auto-resume, eng-dash, dev connection, QEMU, reverse PPoG v2 |
 
@@ -241,6 +243,7 @@ signed off).
 | `ec2156cc` (plugins, app permissions) | 2026-10-15 | rebased; promoted to `stoandl` on 2026-10-20 | [TESTING §5.44](TESTING.md), signed off by daily use; tip `a17e32d5`, tagged `stoandl-ec2156cc` |
 | `de47e36f` (362 commits) | 2026-11-26 | merged as `dd37ec6a` on `stoandl-bump-de47e36f`, plus the port's fork commit; a merge, so `stoandl` fast-forwarded to it (2026-11-30, with the feature run; the old tip is tagged `stoandl-ec2156cc`) | [TESTING §5.77](TESTING.md), signed off by daily use (2026-12-16) except rows h, n–o, s and x–z |
 | `1117046d` (45 commits: Chat, hidden apps, calendar icons, `LibPebbleStrings`, the health-settings loop fix) | 2026-12-15 | merged on `stoandl-bump-1117046d`, the Room renumbering (58) and the JVM seams (strings, Chat, the router's `canReplyToDisplayedNotification`) in the merge commit; `stoandl` fast-forwarded to it on 2026-12-15; the old tip `1082b201` has no tag yet | [TESTING §5.97](TESTING.md), signed off by daily use (2026-12-16) |
+| `7c25578be` (29 commits: Kotlin 2.5.0, iOS Chat; no expect, binding, `create()`, PKJS, plugin or Room change) | 2026-12-22 | one merge commit on top of `92fc355bf`; one conflict (`libs.versions.toml`), two test fakes, one line in the daemon | [TESTING §5.110](TESTING.md), open |
 
 The runbook for `433fef18` (its file-by-file conflict table, the silent breaks, the daemon drift) is this
 section in `git show d71897b:FIRMWARE-GAPS.md`.
@@ -297,6 +300,14 @@ a `Flow`. Rather than re-publicise upstream declarations on every bump, stoandl 
   sealed interface, so the internal enum needs a branch in every exhaustive `when` (`WatchSettingsPlugin`, the
   daemon's `WatchPrefsControl`; upstream's app module, which stoandl never builds, would need one too). If upstream
   adds its own slots, take its type and keep the daemon's `quietslot` text on top.
+- **Fork-only pins** (`gradle/libs.versions.toml`). `jvm-toolchain` stays 21 (upstream 17; the comment there says
+  why). `kable` stays Juul's `com.juul.kable`: upstream moved to its own `io.github.coredevices.kable` in
+  `7c25578be`, whose Gradle metadata names a `kable-core-jvm` that `maven.repebble.com` answers 404 for. Take the
+  Juul release upstream's fork is cut from (`0.46.1-core.1` → `0.46.1`). `coredevices-speex` follows upstream, and
+  since `6b8ce14` it is on `maven.repebble.com` only: the build reads its module and iOS metadata from there
+  (nothing of it is in the jar). If that host is ever unreachable, pin `c61d18a` (Maven Central only) **and** take
+  `includeGroup("io.github.coredevices.speex")` out of the `exclusiveContent` block in the fork's
+  `settings.gradle.kts`; the pin alone gets a 404.
 - **Fork-only Room version.** SpO2 (PebbleOS 4.42's 3-byte `spo2Preferences` record and the v14 minute
   record's `spo2_percent`/`spo2_quality`) is the fork's alone: `Spo2PreferencesValue` in `HealthSettings.kt` and
   `HealthDataEntity.spo2Percent`/`spo2Quality`. The rule: **fork Room version = upstream's latest + 1**, an
@@ -329,7 +340,7 @@ Verified offline for `de47e36f`:
 
 ### The steps
 
-`OLD` is the previous upstream base (`1117046d` for the next bump), `NEW` the target.
+`OLD` is the previous upstream base (`7c25578be` for the next bump), `NEW` the target.
 
 1. **Back up first.** Run `stoandl backup` on every machine that will run the new jar, before it first starts.
    Room migrates one way: an older jar wipes `libpebble3.db` (`fallbackToDestructiveMigrationOnDowngrade`), and
@@ -349,7 +360,8 @@ Verified offline for `de47e36f`:
 3. **Expects.** Run `git diff OLD NEW -- 'libpebble3/src/commonMain/**' | grep -n "expect "`. Each new or
    changed expect needs a jvm actual, `internal actual` unless its expect is public, and also a nonJvm one if
    it sits in a file the fork split. The jvm compile confirms it. A new commonMain dependency without a jvm
-   variant goes to `nonJvmMain` (as speex did); check the Maven `.module` files.
+   variant goes to `nonJvmMain` (as speex did); check the Maven `.module` files. For an artefact Core Devices host themselves,
+   also request the `-jvm` module and jar over HTTP: the `.module` can name one that was never published (kable).
 4. **Platform bindings.** Run `git diff OLD NEW -- '*/androidMain/**/di/*' '*/iosMain/**/di/*'`. Each new
    binding goes into the fork's jvm `platformModule` if it is OS-level. If it needs daemon state or policy, it
    becomes a new `JvmHost` parameter plus the daemon's object in `PebbleIntegration.kt`. Never a JVM no-op for

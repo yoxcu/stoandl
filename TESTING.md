@@ -50,6 +50,7 @@ Still open:
 | 5.104 | Send Text over ModemManager | a SIM, a second phone |
 | 5.105 | PebbleOS 4.48 update | a Time 2 on 4.47.3 |
 | 5.106 | App store (Pebble App Store, Rebble App Store) | the Time 2 and the Time Steel, both stores |
+| 5.110 | libpebble3 `7c25578be` merge, Kotlin 2.5.0 | the OnePlus 6, the Time 2 and the Time Steel |
 
 ## 0. Setup & conventions
 
@@ -3290,3 +3291,21 @@ each store request logs `Store: GET <host><path>`, `Store: POST …` or `Store: 
 | 5.106k | Updates on demand | Install an older version of a store app first (sideload its old `.pbw`, then `stoandl store install <ref>` replaces it with the store's), or use an app updated since it was installed: `stoandl store updates --check`, then `--install` | `--check` lists it (`installed → latest`); `--install` updates it (`Updated <title> <old> → <new>`), and it doesn't open by itself on the watch. `stoandl status` shows `Store: on (…) · updates: n (checked …)`. |
 | 5.106l | Daily check and notice | `stoandl daemon set store.check_updates true` with an update pending (5.106k before `--install`); `systemctl --user restart stoandl`; wait ~10 minutes | One notice "App updates" on the watch and on the desktop (`Quartz 1.81 → 1.82, …`), each with Update; Update (either one) installs them all. A second check the next day with nothing new stays quiet. |
 | 5.106m | Live toggles | Toggle `store.enabled`, `store.sources` and `store.check_updates` from the GUI and with `stoandl daemon set` while the daemon runs | Each applies without a restart: off answers `disabled:` at once and the libpebble3 gate closes (`stoandl daemon get store.enabled`; 5.106i); a store removed from `store.sources` is no longer contacted; the check starts 10 minutes after `store.check_updates` is turned on. |
+
+## 5.110 libpebble3 7c25578be merge, Kotlin 2.5.0  ⚠️ UNVERIFIED (needs the OnePlus 6, the Time 2 and the Time Steel; 5.110f a SIM)
+
+The fork merged upstream `7c25578be` (29 commits past `1117046d`, [FIRMWARE-GAPS.md §3](FIRMWARE-GAPS.md)): the whole
+daemon is now compiled by Kotlin 2.5.0, and libpebble3's Chat send path was reworked. No feature changes and no
+database migration (Room stays 58), so these rows only look for regressions, and the old jar can be put back over the
+same database. Off-device: both test suites, and a boot without a watch over a seeded database, old jar then new: the
+same log lines and CLI output, the watches and SpO2 minutes kept.
+
+| # | Test | Steps | Expected |
+|---|------|-------|----------|
+| 5.110a | Upgrade in place | `stoandl backup ~/stoandl-pre-7c25578be.tar.gz`; note `stoandl watch list`, `stoandl apps list`, `stoandl notif list`; install the jar, start it, compare | All the same; no migration line and no `Exception` at startup. `PRAGMA user_version` of `~/.config/stoandl/libpebble3.db` is still 58. |
+| 5.110b | Time 2 over BLE | Connect; walk out of range and back; `stoandl notif test`; dismiss one notification on the wrist; reply to a message | Reconnects by itself, the notification arrives, the dismiss closes it on the desktop, the reply goes out. |
+| 5.110c | Time Steel over Classic | `stoandl watch connect "<Time Steel>"`; `stoandl notif test` | It connects over Classic and the notification arrives. |
+| 5.110d | PKJS | Open a watchapp with a settings page; `stoandl config "<app>"`, change a value, Save | `Pebble JS Bridge initialized.` in the log; the page opens and the app takes the value. |
+| 5.110e | Dictation and health | Dictate a reply on the wrist; `stoandl health sync`, then `stoandl health` | The text arrives; today's steps and sleep are there. |
+| 5.110f | Send Text | Only with `chat.enabled` on: 5.104a's send with a canned reply | The SMS arrives and the wrist shows *Sent*. |
+| 5.110g | musl | On the OnePlus 6: start the daemon; `stoandl status`; `grep -c __isnan /tmp/stoandl.log` | It starts and answers; the count is 0. |
