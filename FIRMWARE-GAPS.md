@@ -5,8 +5,8 @@ The per-item dispositions live in [docs/pebbleos-changelog-review.md](docs/pebbl
 This edition was written for review 5 (2026-09-28, v4.36.2 → v4.38.2), which corrected two calls of the review-4
 edition: the heartbeat layout was **not** handled (§1.1), and the weather v3 risk was a false alarm while two
 *other* weather regressions were real (§1.3, §1.4). Reviews 6 (2026-10-17, → v4.41.2) and 7 (2026-12-15,
-→ v4.48.3) are recorded in the review log; its "Open items as of review 7" is the current list, and the items
-that touch a section here are folded into it.
+→ v4.48.3) are recorded in the review log; the items that touch a section here are folded into it. Review 8
+(2026-12-22) previews PebbleOS' untagged `main`; its "Open items as of review 8" is the current list.
 
 Each item says whether it is implemented and names its TESTING rows. An implemented item is _TBT_ until its row
 passes. "Signed off" means its TESTING section was signed off by daily use: on 2026-12-16 (OnePlus 6 and a Time 2
@@ -27,6 +27,8 @@ made syncable (TESTING 5.77q, §5.98, signed off), and the language-pack additio
   5.110 (the `7c25578be` merge).
 - Code: firmware auto-resume on reconnect and the eng-dash source (§4.5); the dev connection, the QEMU transport
   and reverse PPoG v2 (§4.6); the Quick Launch "Nothing" action and the `off` label (§5.2).
+- Firmware not tagged yet: PebbleOS `main` past v4.48.3 is previewed in the review log's review 8. What to change
+  once the next version is tagged is its "on tag" rows; hands-free calling waits for a release that has it.
 - Elsewhere: the PebbleOS issue about `textStyle` is not filed, and the GUIs don't show the built-in languages
   note (§1.6); the fork tip before `1117046d` (`1082b201`) and the one before `7c25578be` (`92fc355bf`) have no
   bisect-baseline tag yet (§3, step 16).
@@ -569,7 +571,8 @@ not 4.36 (`a0f41c0eb`). The notes below are the original plan.
   - **Done, to be tested (TESTING 5.11i).** A download is checked against GitHub's asset digest or the cohorts
     `sha-256` (`FirmwareBundle`) before it reaches the watch.
 - **eng-dash (`dash.repebble.com/api/ota/latest`).** An optional opt-in source that gives release notes and
-  staged rollout, but sends the watch serial. Not done.
+  staged rollout, but sends the watch serial. Nightlies are published only there (track `nightly`, by PebbleOS'
+  `nightly.yml`), not on GitHub, so the GitHub source never offers one. Not done.
 
 ### 4.6 Also in the bump
 

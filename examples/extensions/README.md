@@ -52,7 +52,7 @@ in a GUI's plugin row. See [`../../docs/extensions.md`](../../docs/extensions.md
 ## Install find-my-phone (one shot)
 
 With plugins on (`plugins.enabled = true`), use the built-in **Find My Phone** plugin instead: the official
-Find My Phone watchapp (in upstream's `pebble-plugins` repository) rings this computer through it, as does
+Find My Phone watchapp (in upstream's `pebble-apps` repository) rings this computer through it, as does
 `stoandl plugins invoke "Find My Phone" ring` ([docs/plugins.md](../../docs/plugins.md)). This extension is
 the alternative for running without plugins. Don't run both: each rings on its own, with its own sound and
 desktop notification.

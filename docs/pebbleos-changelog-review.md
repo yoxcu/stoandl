@@ -365,6 +365,8 @@ are ⚫ irrelevant. `6a274a85` (language-pack auto-update) is app-module logic t
 
 #### Open items as of review 7 (single list — supersedes review 5's and review 6's lists)
 
+Superseded by review 8's list below.
+
 Items closed since review 6: review 6 items 1–3 (implemented, TBT §5.63/5.64/5.5r), VibeScore 15–20 (`HOURLY_DISCONNECT_VIBE_SCORES` and the 15–20 option gate), window state, SpO2, `notifGroupingRange` (synced from v4.48.0) and `uk_UA` (published v10).
 
 1. 🔴 **Fork merge to `1117046d`:** Room renumbered to 58 (`AutoMigration(57, 58) // stoandl` + a manual
@@ -388,3 +390,50 @@ Items closed since review 6: review 6 items 1–3 (implemented, TBT §5.63/5.64/
    broken-bond detector (5.32c5, now on the NimBLE store), hang-up after answer (5.9).
 9. 🟢 **Still open, needs HW numbers:** display flush, touch and `ram_used_ms` as power-model inputs (wait for the
    per-board calibration).
+
+### Review 8 (main preview) — 2026-12-22 (watermark stays v4.48.3)
+
+PebbleOS has no tag after **v4.48.3** on its main line (v4.27.9 of 2026-12-16 is a factory-only backport), and the
+Notion changelog has no new entry. This previews `main` at `30919a683` (1362 commits past the branch point
+`bf84129ba`), so the next review can start from the tag. Nothing here is implemented; gate each item on the tag that
+contains its commit (`git tag --contains`).
+
+**Tree moves.** `pebble/` is split into apps: the settings whitelist is
+`pebble/apps/common/services/blob_db/settings_blob_db.c`, the prefs are under `pebble/apps/normal/shell/normal/`, board
+configs under `pebble/apps/normal/boards/`. Headers, `analytics.def` and the heartbeat struct didn't move.
+`docs/reference/blob-db.md` is a new wire reference.
+
+| First seen | Item | Disposition | Notes / next step |
+| --- | --- | --- | --- |
+| main | **Hands-free calling (HFP) on the Time 2** (`10a98f0ea` … `681639f04`) | 🔴 when released | Nightlies only. Even with the setting off, the watch has a Class of Device, so `BluezClassicScanner` could take it for a Classic watch, and its advert no longer rules out BR/EDR. With it on, answer and hang-up bypass stoandl, and `Device1.Connected` no longer means the LE link (use `Bearer.LE1`) |
+| main | **BlobDB version 2** (`6d3273213`) | 🟢 on tag | Settings keep the phone's timestamp; an unknown key answers NOT_SUPPORTED. In the fork a stale watch pref counts as synced from version 2 |
+| main | **Pins and reminders in new files** (`6c0a8b4d3`) | 🔴 on tag | After a downgrade to 4.48.x the timeline is empty or old and the watch still reports faithful: resend both DBs on any downgrade, also one through recovery (the stored `runningFwVersion` is then the recovery's) |
+| main | **`touchHapticsEnabled`** (`3123f69d7`) | 🟢 on tag | The only new synced key: bool, default on, needs touch and touch navigation |
+| main | **Banner title on the Pebble 2 Duo** (`8187e9ff2`) | 🟢 on tag | `hasBannerTitle` also for FLINT; Banner Style (`notifDesignStyle`) does nothing there any more |
+| main | Long titles leave the banner when no app name is sent (`84e8a11c6`) | ⚪ | Watch-side; shows with `notification.app_name = small`, the default. Re-run a notification row on the tag |
+| main | **Battery Saver backlight on the Round 2: 25 → 10** (`aad036d5d`, `5502af11c`) | 🟢 on tag | `presetSettings` gives Low for GABBRO, else the row reads Advanced |
+| main | **`notifTextSize` defaults to Same as System** (`bd0459869`) | 🟢 on tag | The watch migrates a stored Default once; the fork's default follows |
+| main | **"Send Text" renamed "Chat"** (`2944eb6a0`) | 🟢 on tag | Wording only |
+| main | **64-bit times** (`c4dbebee8`, `f4fd1fa8c`, …; capability bit 31) | 🔵 already handled | Used only with a phone that announces the bit. Never announce it without BlobDB 0x0E–0x11, time 0x05/0x06 and datalog 0x0C |
+| main | **Heartbeat, minute, session and weather records** | 🔵 unchanged | Still 573 B / v3, v14, v3 and minor 6 |
+| ≤ v4.48.3, fixed on main | **Datalog items misaligned once the store was full** (`436fcc61f`, FIRM-4881) | 🟡 | About two weeks away from the phone; the rest of that backlog is rejected. Never seen here; no host workaround |
+| main | Settings sync races (`5cba47399`, `07606504f`, `12ae991b7`, `887514aab`) | 🔵 | Wrist changes made during a phone insert are no longer lost |
+| main | Pebble Time / Time Steel build (`44e164d23`, `a71d524af`, `46fb0bd03`) | ⚪ | No release image yet; would need a firmware source and a transport choice |
+| main | Dictation stops after 2 s of silence (`17bbc1c01`) | ⚪ | Re-run a dictation row on the tag |
+| main | Sports, Golf and the app-customize endpoint removed (`b388e1fba`, `23ef230f0`, `4bcbfac23`) | ⚫ | stoandl doesn't use them |
+| SDK (unreleased) | App bundles `.pbb`, 64-bit `time_t` (rev 121) | ⚪ | The store or pebble-tool makes the pbw; check `time_t` when rebuilding stoandl's watchapps |
+
+**Other repositories.** `coredevices/pebble-plugins` is now `coredevices/pebble-apps`. `pebbleos-translations`: only
+ru_RU 31, sk_SK 3 and zh_Hant 14 changed, same schema. Nothing relevant in Rebble's repositories.
+
+#### Corrections to earlier rows
+
+- None. Review 7's items 1–7 are implemented, and its hardware rows §5.97–5.100 were signed off on 2026-12-16.
+
+#### Open items as of review 8 (single list — supersedes review 7's)
+
+1. 🔴/🟢 **When the next version is tagged:** the "on tag" rows above, then `tools/hb_layouts_from_source.py`.
+2. 🔴 **When a release includes hands-free:** the Classic scanner guard, per-bearer link state, and which bearer BlueZ picks
+   to pair and connect. Read a classic watch's Class of Device first.
+3. 🟡 **Hardware rows still open:** see TESTING's status table (among them 5.105, which needs a Time 2 on 4.47.3).
+4. 🟢 **Still open, needs HW numbers:** display flush, touch and `ram_used_ms` as power-model inputs.

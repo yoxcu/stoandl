@@ -1597,7 +1597,7 @@ and no new setting; it is there while `plugins.enabled` is on, like every plugin
 ([plugins.md](plugins.md)). Try it with `stoandl plugins invoke "Find My Phone" ring`. Off-device:
 `FindMyPhoneRingerTest`. _Implemented — to be tested ([TESTING.md 5.77s](../TESTING.md))._
 
-With plugins on, this plugin and the official Find My Phone watchapp (now in upstream's `pebble-plugins`
+With plugins on, this plugin and the official Find My Phone watchapp (now in upstream's `pebble-apps`
 repository: upstream `d3e41414` dropped the bundled test apps) replace the findphone extension
 ([examples/extensions/README.md](../examples/extensions/README.md)), which stays the way to do it with plugins
 off. Don't run both: each rings on its own, with its own sound and notification.
@@ -1617,7 +1617,7 @@ permissions, and lists the plugin in Apps & Faces → Plugins. No egress, no new
 
 ### Weather from a plugin: the preferred plugin per source
 
-As in the official app, a weather plugin (upstream's met-weather from `pebble-plugins`, say) can feed the watch's
+As in the official app, a weather plugin (upstream's met-weather from `pebble-apps`, say) can feed the watch's
 **Weather app and timeline pins** in Open-Meteo's place. The choice is the new list key `plugins.preferred`
 (`category/item=<plugin uuid>`, default empty), which also decides which plugin answers apps that read or
 subscribe to a source several plugins serve; stoandl writes it over libpebble3's own copy at start and on every

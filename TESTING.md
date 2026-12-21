@@ -2984,9 +2984,9 @@ five `category/item[index].property` slots, `-` empty, default the official app'
 | 5.92d | GUI row | GUI → Settings → Apps & plugins → *Complication slots* with plugins off, then on; edit it | Locked while plugins are off; on, it shows the four entries and saves an edit that 5.92c's read then shows; a malformed entry is refused with the daemon's message. |
 | 5.92e | Weather locations | Weather sync on with `weather.locations` and `weather.gps`; `stoandl plugins read preferences/weather_location`; then turn weather sync off and read again | The current location first (`current` true; latitude/longitude once GeoClue has a fix), then each place with its coordinates; the instance ids are the ones `plugins read weather/location` uses. With weather sync off: no instances. |
 | 5.92f | Location gate | A plugin or app without the Location permission subscribing to `preferences/weather_location` | It is refused (the permission is asked, `perms` lists it); after `perms allow <app> Location` it gets the places. `preferences/units` and `complications` need no permission. |
-| 5.92g | A face | Install a watchface built with the newer SDK that shows complications (e.g. from upstream's `pebble-plugins`) | It shows the four default readings in its slots; after 5.92c's set it shows the event title in slot 2 and leaves the others empty. |
+| 5.92g | A face | Install a watchface built with the newer SDK that shows complications (e.g. from upstream's `pebble-apps`) | It shows the four default readings in its slots; after 5.92c's set it shows the event title in slot 2 and leaves the others empty. |
 
-## 5.93 Weather from a plugin (preferred plugins)  ⚠️ UNVERIFIED (needs `plugins.enabled = true`, weather sync with a place, a watch, and a second weather plugin: upstream's met-weather from `pebble-plugins`)
+## 5.93 Weather from a plugin (preferred plugins)  ⚠️ UNVERIFIED (needs `plugins.enabled = true`, weather sync with a place, a watch, and a second weather plugin: upstream's met-weather from `pebble-apps`)
 
 `plugins.preferred` (`category/item=<plugin uuid>`, `plugin/PreferredSources.kt`) is projected into libpebble3's
 preferred source plugins at start and on every config apply, only where it differs; `weather/location`'s choice
@@ -2997,7 +2997,7 @@ GUI smoke (`stoandl-smoke: preferred …`).
 
 | # | Test | Steps | Expected |
 |---|------|-------|----------|
-| 5.93a | Install | `stoandl apps install met-weather.pbw` (built from upstream's `pebble-plugins`); `stoandl plugins` | Met Weather is listed (pbw) with `weather/location` beside the built-in Weather; neither says `preferred for`. |
+| 5.93a | Install | `stoandl apps install met-weather.pbw` (built from upstream's `pebble-apps`); `stoandl plugins` | Met Weather is listed (pbw) with `weather/location` beside the built-in Weather; neither says `preferred for`. |
 | 5.93b | GUI pick | GUI → Apps & Faces → Plugins: *Preferred plugins* → `weather/location` → Met Weather | The row shows Automatic (built-in first), then Weather (the built-in one) and Met Weather; after the pick `stoandl.conf` has `plugins.preferred = weather/location=<its uuid>`, the log `Preferred plugin for weather/location: Met Weather`, Met Weather's row says `preferred for weather/location`, and a weather sync starts at once. With only one weather plugin installed the card isn't there. |
 | 5.93c | Weather app | After 5.93b's sync, open the watch's Weather app; check the log | The log's `Weather updated: n/n location(s) populated (°C); Met Weather: <places>` names the plugin for every place it serves, and no Open-Meteo request is made for them (`STOANDL_LOG=DEBUG`, or watch the network); the watch shows Met Weather's temperatures and conditions (compare with `stoandl plugins read weather/location <its uuid>`). On a Time 2: the 7-day list and hourly curve are there. |
 | 5.93d | Pins and unit | Timeline after 5.93c; then `stoandl health profile set units imperial` | Sunrise and sunset pins from the plugin's daily sun times and highs/lows; the unit switch refetches and shows °F (the plugin's °C converted). |
