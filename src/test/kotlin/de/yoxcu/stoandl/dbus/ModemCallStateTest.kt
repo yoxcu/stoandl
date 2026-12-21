@@ -1,7 +1,11 @@
 package de.yoxcu.stoandl.dbus
 
+import de.yoxcu.stoandl.calls.CallArbiter
+import de.yoxcu.stoandl.calls.CallKey
+import de.yoxcu.stoandl.calls.CallSource
 import io.rebble.libpebblecommon.calls.Call
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -18,12 +22,16 @@ class ModemCallStateTest {
     private val missed = Collections.synchronizedList(mutableListOf<String>())
     @Volatile private var lookupDelayMs = 0L
 
+    // What the watch gets: the daemon's own arbiter.
+    private val currentCall = MutableStateFlow<Call?>(null)
+    private val arbiter = CallArbiter(currentCall)
+
     private val state = ModemCallState(
         readState = { path -> Thread.sleep(lookupDelayMs); modemStates[path] ?: MMCallState.UNKNOWN },
         readNumber = { "+4915123456789" },
         // the first contact-index load is the slow part
         resolveName = { Thread.sleep(lookupDelayMs); "Alice" },
-        publish = { shown += it },
+        publish = { path, call -> arbiter.update(CallKey(CallSource.MODEM, path), call); shown += currentCall.value },
         recordMissed = { number, _ -> missed += number },
         accept = {},
         hangup = {},
@@ -84,6 +92,30 @@ class ModemCallStateTest {
         // readState can't read a deleted call: UNKNOWN
         deliver(CallEvent.Added(CALL0), CallEvent.Deleted(CALL0))
         assertEquals(listOf<Call?>(null), shown)
+        assertEquals(emptyList(), missed)
+    }
+
+    @Test
+    fun `a call waiting rings once the call that rang before it is over`() {
+        modemStates[CALL0] = MMCallState.RINGING_IN
+        modemStates[CALL1] = MMCallState.WAITING
+        deliver(
+            CallEvent.Added(CALL0),
+            CallEvent.StateChanged(CALL0, MMCallState.ACTIVE),
+            CallEvent.Added(CALL1),
+            CallEvent.Deleted(CALL0),
+        )
+        assertIs<Call.ActiveCall>(shown[2], "the watch ignores a second call, so the first keeps it")
+        assertIs<Call.RingingCall>(shown[3])
+    }
+
+    @Test
+    fun `ModemManager going away ends its calls without a missed one`() {
+        modemStates[CALL0] = MMCallState.RINGING_IN
+        modemStates[CALL1] = MMCallState.WAITING
+        deliver(CallEvent.Added(CALL0), CallEvent.Added(CALL1), CallEvent.Gone)
+        assertNull(shown.last())
+        assertNull(arbiter.shown.value)
         assertEquals(emptyList(), missed)
     }
 

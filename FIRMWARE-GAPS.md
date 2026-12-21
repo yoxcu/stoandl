@@ -284,6 +284,10 @@ a `Flow`. Rather than re-publicise upstream declarations on every bump, stoandl 
   `handleCacheMiss` is still the only pbw download (`prefetchStaleAppUpdates` and the watch's AppFetch go through
   `getPBWFileForApp`), that `asEntity` and `insertOrReplaceAndOrder` keep their shape, and run
   `PbwDownloadGateJvmTest` and `StoreInstallJvmTest`.
+- **Fork-only call hooks.** Two `// stoandl:` hooks in `PhoneControlManager.kt`, for hosts where one call can follow
+  another (the daemon's `CallArbiter`): the watch gets the last call's End before another one's IncomingCall, which
+  it ignores otherwise, and a wrist hang-up clears `currentCall` only if it still holds the call it ended. At a bump,
+  run `PhoneControlManagerJvmTest`.
 - **Fork-only protocol.** PebbleOS 4.47's dictation service retry (voice message `0x04`, setup flags bit 1)
   is the fork's alone: upstream had none at `de47e36f`. It lives in `ServiceRetryMessage` (`packets/Voice.kt`),
   `SessionSetupRequest.serviceRetry` and `voice/DictationServiceRetry.kt`, an internal context element

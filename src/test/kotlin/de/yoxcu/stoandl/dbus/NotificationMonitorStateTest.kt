@@ -1,5 +1,6 @@
 package de.yoxcu.stoandl.dbus
 
+import de.yoxcu.stoandl.notification.isNeoChatRing
 import org.freedesktop.dbus.types.UInt32
 import org.freedesktop.dbus.types.Variant
 import kotlin.test.Test
@@ -85,5 +86,20 @@ class NotificationMonitorStateTest {
         state.onReturn(":1.37", ":1.10", 1) { arrayOf(UInt32(1)) }
         state.onReturn(":1.37", ":1.10", 257) { arrayOf(UInt32(2)) }
         assertEquals(listOf("n257"), posted().map { it.summary })
+    }
+
+    @Test
+    fun `the category comes from the hint and from the portal's key`() {
+        val hints = mapOf("category" to Variant("call.incoming"), "desktop-entry" to Variant("org.kde.neochat"))
+        state.onNotifyCall(":1.10", 1, arrayOf("NeoChat", UInt32(0), "", "Alice", "", emptyList<String>(), hints, -1))
+        state.onReturn(":1.37", ":1.10", 1) { arrayOf(UInt32(1)) }
+        state.onAddNotification(NotifSource.PORTAL, ":1.5", arrayOf("org.kde.neochat", "call",
+            mapOf("title" to Variant("Bob"), "category" to Variant("call.incoming"))))
+        state.onNotifyCall(":1.10", 2, notify("NeoChat", "Carol"))
+        state.onReturn(":1.37", ":1.10", 2) { arrayOf(UInt32(2)) }
+        assertEquals(listOf("call.incoming", "call.incoming", null), posted().map { it.category })
+        assertEquals(listOf(true, true, false), posted().map(::isNeoChatRing))
+        assertEquals(false, isNeoChatRing(posted()[0].copy(category = "call.unanswered")))
+        assertEquals(false, isNeoChatRing(posted()[0].copy(appName = "Other", appId = "org.example.Other")))
     }
 }

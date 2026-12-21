@@ -105,4 +105,17 @@ class DndCallFilterTest {
             release.countDown()
         }
     }
+
+    @Test
+    fun `an app's caller matches by name or ID, never by the digits in the ID`() = runBlocking {
+        val id = "@whatsapp_491701234567:example.org"
+        fun app(name: String, vararg allow: String) =
+            DndCallFilter({ true }, { allow.toList() }, contacts, scope, appCaller = { n -> name.takeIf { n == id } })
+        assertTrue(app("Alice Example", " alice example ").allowsCall(id))
+        assertTrue(app("", id.uppercase()).allowsCall(id))
+        assertFalse(app("Alice Example", "+49 170 1234567", "Bob").allowsCall(id))
+        assertFalse(app("", "").allowsCall(id))
+        // A modem call goes by its number as before.
+        assertTrue(app("Alice Example", "+49 170 1234567").allowsCall("01701234567"))
+    }
 }

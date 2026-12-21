@@ -15,7 +15,8 @@ import kotlin.time.Instant
  * In-memory missed-call log backing libpebble3's `MissedCallSyncer`, which turns entries into
  * timeline pins on the watch. ModemManager keeps no persistent call log (it drops `Call` objects
  * when they end), so [de.yoxcu.stoandl.dbus.ModemManagerCallMonitor] detects misses — an incoming
- * call that terminated without ever going ACTIVE — and calls [record].
+ * call that terminated without ever going ACTIVE — and calls [record]; [NeoChatCalls] records the ones
+ * NeoChat ends as missed.
  *
  * Entries are intentionally ephemeral (lost on restart): the pin is created in real time and then
  * persists in the watch's blob DB, so there's nothing to re-sync. Each miss is timestamped at

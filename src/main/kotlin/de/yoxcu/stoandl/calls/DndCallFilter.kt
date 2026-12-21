@@ -19,6 +19,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * digits and phone punctuation only is a number, matched on its last digits ([ContactResolver.sameNumber];
  * a short number or caller, under nine digits, only on all of them);
  * any other entry is a contact's name, matched without case against the name [contacts] gives the number.
+ * An app's call has no phone number ([appCaller]): there every entry is matched, without case, against the name
+ * the app gives and the caller's ID (a Matrix ID), and never by digits, which a bridged ID may well contain.
  * The whole answer is bounded by [timeoutMs]: a slow one lets the call ring, as a phone would rather ring
  * than swallow a call. The contact lookup runs on [scope], since a file read doesn't stop for a cancel: the
  * bound holds, and a lookup cut short still loads the index for the next call.
@@ -29,6 +31,8 @@ internal class DndCallFilter(
     private val contacts: ContactResolver,
     private val scope: CoroutineScope,
     private val timeoutMs: Long = CHECK_TIMEOUT_MS,
+    /** The caller's name ("" for none) when the number is an app call's ID ([CallArbiter.appCaller]), else null. */
+    private val appCaller: (number: String) -> String? = { null },
 ) : SystemCallFilter {
     private val log = KotlinLogging.logger {}
 
@@ -44,6 +48,10 @@ internal class DndCallFilter(
 
     private suspend fun listed(number: String): Boolean {
         val entries = allow().map { it.trim() }.filter { it.isNotEmpty() }
+        appCaller(number)?.let { name ->
+            val ids = listOf(name, number).map { it.trim() }.filter { it.isNotEmpty() }
+            return entries.any { e -> ids.any { it.equals(e, ignoreCase = true) } }
+        }
         if (entries.any { isNumber(it) && ContactResolver.sameNumber(it, number, shortIsSuffix = false) }) return true
         val names = entries.filterNot(::isNumber)
         if (names.isEmpty()) return false

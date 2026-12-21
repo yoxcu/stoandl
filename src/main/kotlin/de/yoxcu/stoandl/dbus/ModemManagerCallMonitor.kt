@@ -1,10 +1,13 @@
 package de.yoxcu.stoandl.dbus
 
+import de.yoxcu.stoandl.calls.CallArbiter
+import de.yoxcu.stoandl.calls.CallKey
+import de.yoxcu.stoandl.calls.CallSource
 import de.yoxcu.stoandl.calls.MissedCallLog
 import de.yoxcu.stoandl.contacts.ContactResolver
 import de.yoxcu.stoandl.contacts.DialerNameCache
 import io.github.oshai.kotlinlogging.KotlinLogging
-import io.rebble.libpebblecommon.connection.LibPebble
+import io.rebble.libpebblecommon.calls.Call
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -15,21 +18,24 @@ import kotlinx.coroutines.withContext
 import de.yoxcu.stoandl.util.openWatchedSystemBus
 import org.freedesktop.dbus.connections.impl.DBusConnection
 import org.freedesktop.dbus.errors.UnknownObject
+import org.freedesktop.dbus.interfaces.DBusSigHandler
 import org.freedesktop.dbus.interfaces.ObjectManager
 import org.freedesktop.dbus.interfaces.Properties
+import org.freedesktop.dbus.matchrules.DBusMatchRuleBuilder
+import org.freedesktop.dbus.messages.DBusSignal
 import kotlin.coroutines.coroutineContext
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * Bridges ModemManager telephony (system bus) to libPebble's [LibPebble.currentCall], so an
+ * Bridges ModemManager telephony (system bus) to the watch's call screen ([CallArbiter]), so an
  * incoming/active call shows the native Pebble call screen and the watch's Answer/Hangup buttons
  * drive the modem.
  *
  * ModemManager runs on the **system bus** (the session-bus connections used elsewhere can't see
  * it), so this opens its own connection. Call objects appear under each modem's `…Modem.Voice`
  * interface; we subscribe to the `CallAdded`/`CallDeleted`/`Call.StateChanged` signals across all
- * modems (filtering by object path is unnecessary — a single watch can only sensibly surface one
- * call at a time) and hand them, in bus order, to [ModemCallState], which turns them into [Call]s.
+ * modems and hand them, in bus order, to [ModemCallState], which turns them into [Call]s; the arbiter
+ * picks the one the watch shows.
  *
  * Answer/Hangup from the watch are wired back through the [Call] callbacks to `Accept()`/`Hangup()`
  * on the matching `org.freedesktop.ModemManager1.Call` object; a call the watch answered can then move to
@@ -41,7 +47,7 @@ import kotlin.time.Duration.Companion.seconds
  * stays unresolved.
  */
 internal class ModemManagerCallMonitor(
-    private val libPebble: LibPebble,
+    private val arbiter: CallArbiter,
     private val scope: CoroutineScope,
     private val contactResolver: ContactResolver,
     private val dialerNameCache: DialerNameCache,
@@ -59,7 +65,7 @@ internal class ModemManagerCallMonitor(
         readState = ::readState,
         readNumber = ::readNumber,
         resolveName = ::resolveName,
-        publish = { libPebble.currentCall.value = it },
+        publish = { path, call -> arbiter.update(CallKey(CallSource.MODEM, path), call) },
         recordMissed = missedCallLog::record,
         accept = ::accept,
         hangup = ::hangup,
@@ -79,6 +85,7 @@ internal class ModemManagerCallMonitor(
                 } catch (e: Exception) {
                     log.warn(e) { "ModemManager monitor error: ${e.message}" }
                 }
+                gone()
                 try { conn?.disconnect() } catch (_: Exception) {}
                 conn = null
                 if (coroutineContext.isActive) delay(5.seconds)
@@ -110,11 +117,27 @@ internal class ModemManagerCallMonitor(
             calls.post(CallEvent.StateChanged(callPath, sig.newState))
         }
 
+        // ModemManager stopped or crashed: it says nothing about the calls it had. No sender in the rule (dbus-java
+        // matches a well-known one against the unique name), so it is checked here.
+        c.addGenericSigHandler(
+            DBusMatchRuleBuilder.create().withType("signal").withInterface("org.freedesktop.DBus")
+                .withMember("NameOwnerChanged").withArg0123(0, MM_BUS_NAME).build(),
+            DBusSigHandler<DBusSignal> { sig ->
+                val p = sig.parameters
+                if (sig.source == "org.freedesktop.DBus" && p?.getOrNull(0) == MM_BUS_NAME && p.getOrNull(2) == "") gone()
+            },
+        )
+
         // Pick up a call already in progress (e.g. the daemon restarted mid-call).
         scanExisting(c)
 
         bus.awaitDisconnect()
         if (coroutineContext.isActive) log.warn { "ModemManager system-bus connection lost, reconnecting…" }
+    }
+
+    private fun gone() {
+        speaker.forgetAll()
+        calls.post(CallEvent.Gone)
     }
 
     private fun scanExisting(c: DBusConnection) {

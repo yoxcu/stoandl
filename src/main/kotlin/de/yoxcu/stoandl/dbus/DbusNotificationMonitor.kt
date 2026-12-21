@@ -81,6 +81,9 @@ data class IncomingNotification(
     val attachment: String? = null,
     /** Critical urgency: FDO `urgency` hint 2, portal/GTK priority `urgent` (alarms, incoming calls). */
     val urgent: Boolean = false,
+    /** What kind of event it is, by the notification spec's `category` hint (or the portal's key), e.g.
+     *  `call.incoming`. */
+    val category: String? = null,
 )
 
 /** What the passive monitor reports. */
@@ -106,6 +109,7 @@ private data class PendingNotify(
     val transient: Boolean,
     val attachment: String?,
     val urgent: Boolean,
+    val category: String?,
     val atMs: Long,
 )
 
@@ -271,6 +275,7 @@ internal class NotificationMonitorState(
             transient = dictBool(params.getOrNull(6), "transient"),
             attachment = imageAttachment(params.getOrNull(6)),
             urgent = criticalUrgency(params.getOrNull(6)),
+            category = dictString(params.getOrNull(6), "category"),
             atMs = now,
         )
     }
@@ -299,7 +304,7 @@ internal class NotificationMonitorState(
             emit(NotificationEvent.Posted(IncomingNotification(
                 id, p.appName, p.summary, p.body,
                 source = NotifSource.FDO, owner = server, appId = p.desktopEntry, actions = p.actions,
-                transient = p.transient, attachment = p.attachment, urgent = p.urgent,
+                transient = p.transient, attachment = p.attachment, urgent = p.urgent, category = p.category,
             )))
         }
     }
@@ -317,6 +322,7 @@ internal class NotificationMonitorState(
             source = source, appId = appId, portalId = id,
             backend = if (source == NotifSource.PORTAL) backend else null,
             urgent = urgentPriority(dict),
+            category = dictString(dict, "category"),
         )))
     }
 

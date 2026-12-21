@@ -1,5 +1,7 @@
 package de.yoxcu.stoandl.notification
 
+import de.yoxcu.stoandl.dbus.IncomingNotification
+
 /**
  * Who wrote a chat app's desktop notification and in which conversation, for the watch's message layout.
  * [conversation] goes in the Sender attribute: the banner on a Pebble Time 2 from PebbleOS 4.48 (the firmware
@@ -12,6 +14,10 @@ data class ChatTitle(val person: String?, val conversation: String)
 /** NeoChat, KDE's Matrix client: its `desktop-entry` hint or portal app id, else its app name. */
 internal fun isNeoChat(appName: String, appId: String?): Boolean =
     appId?.removeSuffix(".desktop") == NEOCHAT_APP_ID || appName.trim().equals("NeoChat", ignoreCase = true)
+
+/** NeoChat's notification for a call that rings now (its missed calls have another category). */
+internal fun isNeoChatRing(n: IncomingNotification): Boolean =
+    isNeoChat(n.appName, n.appId) && n.category == "call.incoming"
 
 private const val NEOCHAT_APP_ID = "org.kde.neochat"
 

@@ -54,7 +54,7 @@ interface DialerUtils : DBusInterface {
  * ([active]). An ACTIVE call the watch answered switches once, [settleMs] later (the dialer selects the call
  * audio mode as the call starts, which would undo an earlier switch), and only while the key is on and no
  * headset or Bluetooth audio is in use ([headsetActive] false; unknown keeps the earpiece). A call answered on
- * the phone never switches.
+ * the phone never switches. A NeoChat call has its own instance ([NeoChatCallMonitor]), which asks NeoChat.
  */
 internal class CallSpeaker(
     private val scope: CoroutineScope,
@@ -62,7 +62,7 @@ internal class CallSpeaker(
     /** [headsetActive]. */
     private val headset: () -> Boolean? = ::headsetActive,
     /** Ask for the loudspeaker: what answered and whether it did, null when nothing did. */
-    private val enableSpeaker: () -> SpeakerSwitch? = ::enableLoudspeaker,
+    private val enableSpeaker: suspend () -> SpeakerSwitch? = { enableLoudspeaker() },
     private val settleMs: Long = SETTLE_MS,
 ) {
     private val answered = ConcurrentHashMap.newKeySet<String>()
@@ -75,6 +75,11 @@ internal class CallSpeaker(
     /** The call at [path] went nowhere (Accept failed, it ended). */
     fun forget(path: String) {
         answered -= path
+    }
+
+    /** Every call is gone. */
+    fun forgetAll() {
+        answered.clear()
     }
 
     /** The call at [path] is ACTIVE. */
@@ -102,7 +107,7 @@ internal class CallSpeaker(
     }
 }
 
-/** The loudspeaker switch's outcome: [via] what switched it ("the dialer", "callaudiod"), [done] whether it did. */
+/** The loudspeaker switch's outcome: [via] what switched it ("the dialer", "callaudiod", "NeoChat"), [done] whether it did. */
 internal data class SpeakerSwitch(val via: String, val done: Boolean)
 
 /**
