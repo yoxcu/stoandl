@@ -165,7 +165,9 @@ by name (the hold-Back and tap-Down defaults showed as raw UUIDs before). _Signe
 Time 2, Pebble Round 2) on 4.39 or later and marked "touch watches only" while no watch is connected.
 libpebble3 (fork) doesn't send it to a watch without it, which would read it as an uninstalled app (a tap on
 such a button reboots firmware older than 4.40). _Signed off by daily use (2026-12-16; [TESTING.md 5.77r](../TESTING.md)):_
-Clear Notifications (PebbleOS 4.38+, every watch), gated the same way.
+Clear Notifications (PebbleOS 4.38+, every watch), gated the same way. _Implemented — to be tested
+([TESTING.md 5.5s](../TESTING.md)):_ Nothing (PebbleOS 4.38+), for a button that does nothing: a hold button that is
+`off` opens the watch's Quick Launch setup, so the GUI now calls that *Unassigned*, as the watch does.
 
 ### Bluetooth Classic transport
 

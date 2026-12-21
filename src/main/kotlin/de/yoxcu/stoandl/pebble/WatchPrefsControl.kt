@@ -541,7 +541,8 @@ class WatchPrefsControl(
 
     private fun parseQuickLaunch(raw: String): QuickLaunchSetting {
         val t = raw.trim()
-        if (t.isEmpty() || t.equals("off", true) || t.equals("none", true) || t.equals("disabled", true)) {
+        // The watch's own word for off: Disabled up to PebbleOS 4.37, Unassigned since. "Nothing" is an action.
+        if (t.isEmpty() || t.lowercase() in setOf("off", "none", "disabled", "unassigned")) {
             return QuickLaunchSetting(enabled = false, uuid = null)
         }
         val uuid = QuickLaunchActions.parse(t) ?: resolveAppUuid(t)
@@ -683,7 +684,7 @@ internal object QuickLaunchActions {
     val all: List<Action> = SystemAppIDs.SYSTEM_SHORTCUTS.map { (uuid, name) ->
         val o = OVERRIDES[uuid]
         Action(o?.name ?: name, uuid, o?.audience)
-    }
+    } + Action("Nothing", SystemAppIDs.QUICK_LAUNCH_NOTHING_UUID)  // an unassigned hold opens the watch's setup instead
 
     val names: List<String> = all.map { it.name }
 

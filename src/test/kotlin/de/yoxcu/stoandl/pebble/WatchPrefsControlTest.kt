@@ -204,7 +204,7 @@ class WatchPrefsControlTest {
         assertEquals(listOf("off", "Quiet Time", "Timeline Future"), rows.map { it[3] })
         assertEquals(
             "off|Quiet Time|Backlight|Motion Backlight|Airplane Mode|Toggle Touch|Timeline Past|Timeline Future|" +
-                "Clear Notifications|<app name or uuid>",
+                "Clear Notifications|Nothing|<app name or uuid>",
             rows[0][4],
         )
     }
@@ -232,7 +232,8 @@ class WatchPrefsControlTest {
         val row = qlRow()
         assertEquals("Toggle Touch", row[2])
         assertContains(row[4], "|Toggle Touch|")
-        assertEquals("Toggle Touch: touch watches only. Clear Notifications: PebbleOS 4.38 or later.", row[7])
+        assertEquals("Toggle Touch: touch watches only. Clear Notifications: PebbleOS 4.38 or later. " +
+            "Nothing: PebbleOS 4.38 or later.", row[7])
     }
 
     @Test
@@ -248,11 +249,12 @@ class WatchPrefsControlTest {
         assertEquals("", row[7])
     }
 
-    /** libpebble3's shortcut list (SystemAppIDs.SYSTEM_SHORTCUTS) is the one table: Clear Notifications comes
+    /** libpebble3's shortcut list (SystemAppIDs.SYSTEM_SHORTCUTS) is the one table (plus Nothing, last): Clear Notifications comes
      *  from it, and before PebbleOS 4.38 (no such system app; before 4.40 a tap reboots) it is kept off. */
     @Test
     fun `clear notifications comes from libpebble3's list and needs 4_38`() {
-        assertEquals(SystemAppIDs.SYSTEM_SHORTCUTS.keys.toList(), QuickLaunchActions.all.map { it.uuid })
+        assertEquals(SystemAppIDs.SYSTEM_SHORTCUTS.keys.toList() + SystemAppIDs.QUICK_LAUNCH_NOTHING_UUID, QuickLaunchActions.all.map { it.uuid })
+        assertEquals("Nothing", QuickLaunchActions.names.last())
         connect(WatchType.BASALT, "v4.37.0")
         assertEquals(
             "error:Clear Notifications needs PebbleOS 4.38 or later, the watch runs v4.37.0",
@@ -266,6 +268,25 @@ class WatchPrefsControlTest {
     }
 
     @Test
+    fun `nothing is an action from 4_38 on and unassigned is off`() {
+        connect(WatchType.BASALT, "v4.37.0")
+        assertEquals("error:Nothing needs PebbleOS 4.38 or later, the watch runs v4.37.0", control.setOne("qlUp", "nothing"))
+        assertTrue("Nothing" !in qlRow()[4].split('|'))
+        control.applyConfigured(mapOf("qlUp" to "Nothing"))
+        assertTrue(written.isEmpty(), "nothing may reach the watch")
+
+        connect(WatchType.BASALT, "v4.38.0")
+        assertEquals("ok:Set qlUp = Nothing (syncs to the watch on next connect)", control.setOne("qlUp", "nothing"))
+        assertTrue(control.setOne("qlUp", "Unassigned").startsWith("ok:Set qlUp = off"))
+        assertEquals(
+            listOf(QuickLaunchSetting(true, SystemAppIDs.QUICK_LAUNCH_NOTHING_UUID), QuickLaunchSetting(false, null)),
+            written.map { it.value },
+        )
+        listed = listOf(WatchPreference(QuicklaunchWatchPref.QlUp, QuickLaunchSetting(true, SystemAppIDs.QUICK_LAUNCH_NOTHING_UUID)))
+        assertEquals("Nothing", control.list().single().split('\t')[2])
+    }
+
+    @Test
     fun `a watch without touch is neither offered nor given toggle touch`() {
         connect(WatchType.FLINT, "v4.41.2")
         val r = control.setOne("qlUp", "Toggle Touch")
@@ -275,7 +296,7 @@ class WatchPrefsControlTest {
         assertEquals("Toggle Touch", row[2], "a value set for another watch still lists by name")
         assertEquals(
             "off|Quiet Time|Backlight|Motion Backlight|Airplane Mode|Timeline Past|Timeline Future|Clear Notifications|" +
-                "<app name or uuid>",
+                "Nothing|<app name or uuid>",
             row[4],
         )
         assertEquals("", row[7])

@@ -57,8 +57,13 @@ internal object WatchPrefText {
     }
 
     private const val TEXT_SIZE_HELP = "On older firmware change it on the watch; Extra Large can only be set there."
-    private val QUICK_LAUNCH_HELP = "Choose an app, a system action (${QuickLaunchActions.names.joinToString(", ")}) " +
-        "or Off. Actions the connected watch can't run are left out."
+    private val QUICK_LAUNCH_HOLDS = setOf("qlUp", "qlDown", "qlSelect", "qlBack")
+    private val QUICK_LAUNCH_CHOICE = "Choose an app, a system action (${QuickLaunchActions.names.joinToString(", ")}) "
+    private const val QUICK_LAUNCH_LEFT_OUT = "Actions the connected watch can't run are left out."
+    private val QUICK_LAUNCH_HOLD_HELP = QUICK_LAUNCH_CHOICE + "or Off. Off leaves the button unassigned: holding it " +
+        "opens the watch's Quick Launch setup. Choose Nothing (PebbleOS 4.38 or later) for a button that does nothing. " +
+        QUICK_LAUNCH_LEFT_OUT
+    private val QUICK_LAUNCH_TAP_HELP = QUICK_LAUNCH_CHOICE + "or Off, which does nothing. " + QUICK_LAUNCH_LEFT_OUT
     private const val DIAGNOSTIC_HELP = "Diagnostic setting."
     /** The night-backlight times, which weather sync can set from the forecast (`weather.backlight_sun_times`). */
     val SUN_TIMES = setOf("lightColorSunriseMinute", "lightColorSunsetMinute")
@@ -72,7 +77,9 @@ internal object WatchPrefText {
         "until their days change."
 
     private val helpOf: Map<String, String> = buildMap {
-        sectionOf.filterValues { it == "Quick launch" }.keys.forEach { put(it, QUICK_LAUNCH_HELP) }
+        sectionOf.filterValues { it == "Quick launch" }.keys.forEach {
+            put(it, if (it in QUICK_LAUNCH_HOLDS) QUICK_LAUNCH_HOLD_HELP else QUICK_LAUNCH_TAP_HELP)
+        }
         put("lightTouch", "Double Tap avoids lighting up by accident.")
         put("lightPreset", "Before PebbleOS 4.48 a preset picked here is only stored: the watch keeps its own " +
             "backlight settings (and shows Advanced unless they already match). From 4.48 it applies at once, and a " +

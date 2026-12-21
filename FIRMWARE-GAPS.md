@@ -16,7 +16,7 @@ on PebbleOS 4.48.3), or on 2026-10-15 for §5.33.
 the bumps to `e6b5138e`, `ec2156cc` and `de47e36f` (§3); each bump's hardware pass is signed off (`de47e36f`'s
 but a few rows). Every upstream commit §2 lists came with the first of them, and the VibeScore patterns came from
 upstream with `de47e36f`. Every item of §1, §2 and §4.1–§4.4 is implemented, and so are the downgrade handling and
-the digest check of §4.5 and all of §5 but the Quick Launch "Nothing" action (live HR is dropped). Review 6 added
+the digest check of §4.5 and all of §5 (live HR is dropped). Review 6 added
 the 5-minute HR interval, `dndNotificationBacklight` and Toggle Touch (TESTING §5.63, §5.64, 5.5r, all signed off).
 Review 7 added the 573 B heartbeat layout (§1.1), the 4.48 prefs, among them `notifGroupingRange`, which 4.48.0
 made syncable (TESTING 5.77q, §5.98, signed off), and the language-pack additions (§5.1).
@@ -25,7 +25,7 @@ made syncable (TESTING 5.77q, §5.98, signed off), and the language-pack additio
 - Hardware rows: 4.4–4.4d (weather units), 5.29M (heartbeat layouts), 5.11e–5.11i and 5.77h (firmware), 5.45
   (pictures, album art), 5.53 and 5.54a (§5.4), 5.77y and 5.103 (language packs), 5.105 (the 4.48 update).
 - Code: firmware auto-resume on reconnect and the eng-dash source (§4.5); the dev connection, the QEMU transport
-  and reverse PPoG v2 (§4.6); the Quick Launch "Nothing" action and the `off` label (§5.2).
+  and reverse PPoG v2 (§4.6).
 - Elsewhere: the PebbleOS issue about `textStyle` is not filed, and the GUIs don't show the built-in languages
   note (§1.6); the fork tip before `1117046d` (`1082b201`) has no bisect-baseline tag yet (§3, step 16).
 
@@ -51,7 +51,7 @@ made syncable (TESTING 5.77q, §5.98, signed off), and the language-pack additio
 | 4 | Firmware "latest" = max semver | A backport release can hide newer fw, and a PRF watch would flash the backport | small | no | Done; TBT 5.11f, 5.11g |
 | 5 | Small correctness fixes: notification timeout ≥15 s, all-day at UTC midnight, session distance ×100, sleep-card cherry-picks, `textStyle` docs | Each is a wrong result in a shipped feature | trivial each | no | Done; signed off: timeout floor and sleep card (5.33, 5.33k), `textStyle` (5.30b, in §5.5), session distance (5.219d), all-day dates (5.56a) |
 | 6 | libpebble3 bumps (§3) | Unlocks notification images, album art, weather v4, new prefs, QEMU testing, firmware resume/CRC | 4–6 d + 1–2 d HW | — | Done: on `1117046d` (Room 58), promoted to `stoandl`; every bump's hardware pass signed off (§5.77 except rows h, n–o, s, x–z) |
-| 7 | Host features independent of the bump (§5) | `pebbleos-translations` packs (4.38 removed built-in languages), Quick Launch actions, MPRIS seek | small each | no | Done but the Quick Launch "Nothing" action; signed off: 5.5q–r and 5.77r (Quick Launch), 5.43c–d (seek); TBT 5.77y, 5.103 (packs), 5.54a (`hrm_activity`), 5.53 (fully charged) |
+| 7 | Host features independent of the bump (§5) | `pebbleos-translations` packs (4.38 removed built-in languages), Quick Launch actions, MPRIS seek | small each | no | Done; signed off: 5.5q–r and 5.77r (Quick Launch), 5.43c–d (seek); TBT 5.5s (Quick Launch "Nothing"), 5.77y, 5.103 (packs), 5.54a (`hrm_activity`), 5.53 (fully charged) |
 | 8 | Features on top of the bump (§4) | New prefs → weather v4 → album art → notification images, by value for effort | 0.5–3 d each | yes | Done: prefs (§4.1), weather v4 (signed off, 5.82), album art and notification images (TBT 5.45), downgrades (TBT 5.11e, 5.77h), digest check (TBT 5.11i), reminder vibe. Open: firmware auto-resume, eng-dash, dev connection, QEMU, reverse PPoG v2 |
 
 ---
@@ -614,13 +614,22 @@ moved the remaining legacy list to the server.
 
 ### 5.2 Quick Launch actions
 
-**Mostly done, signed off (TESTING 5.5q, 5.5r, 5.77r).** `QuickLaunchActions` (`WatchPrefsControl.kt`) names
+**Done; signed off (TESTING 5.5q, 5.5r, 5.77r), but "Nothing" and the `off` label are to be tested (5.5s).** `QuickLaunchActions` (`WatchPrefsControl.kt`) names
 libpebble3's `SystemAppIDs.SYSTEM_SHORTCUTS`: Quiet Time, Backlight, Motion Backlight, Airplane Mode, Timeline
 Past/Future, Toggle Touch and, since `de47e36f`, Clear Notifications. The GUI's dropdown offers them. Toggle
 Touch is registered only under `CONFIG_TOUCH` (obelix = emery, getafix = gabbro; v4.39.0
 `system_app_registry_list.json` id −102). stoandl offers it only for such a watch on ≥4.39.0, and the fork's
 `QuickLaunchActionSupport` doesn't send it to any other watch; it also keeps Clear Notifications off firmware
-before 4.38.0. Still open: Nothing is not in the table, and `off` is still labelled Off.
+before 4.38.0. "Nothing" is the fork's `QUICK_LAUNCH_NOTHING_UUID`, gated the same way and kept out of
+`SYSTEM_SHORTCUTS` (the Watch State plugin launches those); `QuickLaunchActions` appends it. The GUI words `off` as
+"Unassigned". Upstream's Watch Settings plugin still says "Nothing" for a cleared button in its result text.
+
+What the watch does (fw `watchface.c`, the same in 4.37.0, 4.38.0 and 4.48.3):
+
+| Gesture | `off` | Nothing (≥ 4.38.0) |
+| --- | --- | --- |
+| Hold Up/Down/Select/Back | opens the Quick Launch setup | nothing |
+| Tap Up/Down, the combos | nothing | nothing |
 
 - **The gap (as found).** stoandl resolves quick-launch values only against the locker, so no *action* is selectable, and
   the defaults render as raw UUIDs.
@@ -629,7 +638,7 @@ before 4.38.0. Still open: Nothing is not in the table, and `off` is still label
   `d9c0d758-54bd-45b1-99ac-2a3a889350c9`, Nothing `de6da17f-1a10-4725-adbb-1efc22e43f04` (fw ≥4.38.0), and
   Toggle Touch `5cc5a4e8-150d-4ec3-9afc-965e3fdec3c3` (fw ≥4.39.0, touch boards only; review 6).
   Consult it in `resolveAppUuid`/`appName` (`PebbleIntegration.kt:1353-1357`) and list it in `allowed`.
-- **GUIs.** Add an "Actions" group, and label `off` honestly: it means "Unassigned", which opens the QL menu.
+- **GUIs.** Add an "Actions" group, and label `off` honestly: it means "Unassigned", which on a hold button opens the QL menu.
 - About 30 lines + the GUIs.
 
 ### 5.3 Music

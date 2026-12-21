@@ -372,13 +372,15 @@ has no option for reads `Unknown (<n>)`, is in no `allowed` list and is kept as 
 is left out of `allowed`: wind in `m/s` or `knots` below 4.42, the vibe scores *Double Pulse Medium* to *Imperial*
 below 4.38; `SetWatchPref` still takes it, and it syncs once the watch is updated), **`quicklaunch`** (`current`
 is a system action / an app name / `off` / a raw uuid; `allowed` is `off|Quiet Time|Backlight|Motion
-Backlight|Airplane Mode|Toggle Touch|Timeline Past|Timeline Future|Clear Notifications|<app name or uuid>`: the
-firmware system actions libpebble3 lists (`SystemAppIDs.SYSTEM_SHORTCUTS`, the official app's picker), then the
+Backlight|Airplane Mode|Toggle Touch|Timeline Past|Timeline Future|Clear Notifications|Nothing|<app name or uuid>`: the
+firmware system actions libpebble3 lists (`SystemAppIDs.SYSTEM_SHORTCUTS`, the official app's picker) and `Nothing`, then the
 literal app placeholder — pick the target by action or app name. An action only some watches have (`Toggle Touch`:
-touch watches on fw 4.39+; `Clear Notifications`: fw 4.38+) is left out while a watch without it is connected,
+touch watches on fw 4.39+; `Clear Notifications` and `Nothing`: fw 4.38+) is left out while a watch without it is connected,
 and `SetWatchPref` refuses it then; with no watch connected it is listed, `description` names its audience
-(`Toggle Touch: touch watches only. Clear Notifications: PebbleOS 4.38 or later.`) and the `ok:` reply ends
-`; touch watches only` (or `; PebbleOS 4.38 or later`)), **`color`** (`current` is `0xRRGGBB`; `allowed` is `RRGGBB|<preset name>|…`), **`time`** (a minute of
+(`Toggle Touch: touch watches only. Clear Notifications: PebbleOS 4.38 or later. Nothing: PebbleOS 4.38 or later.`) and the `ok:` reply ends
+`; touch watches only` (or `; PebbleOS 4.38 or later`). `off` (`SetWatchPref` also takes
+`unassigned`, `disabled` and `none`) is an unassigned button: on `qlUp`/`qlDown`/`qlSelect`/`qlBack` holding it opens the
+watch's Quick Launch setup, `Nothing` is the action that does nothing), **`color`** (`current` is `0xRRGGBB`; `allowed` is `RRGGBB|<preset name>|…`), **`time`** (a minute of
 the day: the night-backlight times `lightColorSunriseMinute`/`lightColorSunsetMinute` and the daily activity
 summary time `activitySummaryMinute`, `current`/`default` a 24 h `HH:MM`, `allowed` the literal `HH:MM`;
 `SetWatchPref` takes `HH:MM` or a plain minute count such as `450`. While weather sync writes the two

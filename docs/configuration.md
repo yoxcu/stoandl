@@ -762,9 +762,9 @@ watch.dndNotificationBacklight = false   # fw >= 4.41, see below
 ```
 
 A quick-launch button (`qlUp`, `qlDown`, `qlSelect`, `qlBack`, the `qlCombo…` holds and the
-`qlSingleClick…` taps) takes `off`, an app name or UUID, or one of the firmware's system actions, as the
+`qlSingleClick…` taps) takes `off` (also `unassigned`), an app name or UUID, or one of the firmware's system actions, as the
 official app offers them: `Quiet Time`, `Backlight`, `Motion Backlight`, `Airplane Mode`, `Toggle Touch`,
-`Timeline Past`, `Timeline Future`, `Clear Notifications`. Case, spaces, `-` and `_` don't matter (`quiet-time`). An action name
+`Timeline Past`, `Timeline Future`, `Clear Notifications`, `Nothing`. Case, spaces, `-` and `_` don't matter (`quiet-time`). An action name
 wins over an app with the same title; give that app's UUID instead. `stoandl settings ql` lists the
 defaults by name (hold Back: Quiet Time, tap Down: Timeline Future).
 
@@ -777,6 +777,11 @@ reboots the watch.
 
 `Clear Notifications` clears the watch's notification history. PebbleOS 4.38 and later have it, on every
 watch; older firmware is treated the same way as a watch without touch for `Toggle Touch`.
+
+`Nothing` makes a button do nothing, and needs PebbleOS 4.38 too. `off` isn't the same on the four hold buttons
+(`qlUp`, `qlDown`, `qlSelect`, `qlBack`): it leaves the button unassigned, and holding an unassigned button opens
+the watch's Quick Launch setup. For the taps and combos `off` does nothing either. The GUI shows `off` as
+*Unassigned*, the watch's own word since 4.38.
 
 Text size is two settings: `systemTextSize` (menus and the launcher) and `notifTextSize` (notifications;
 `SameAsSystem` follows the system size). The phone can set them from PebbleOS 4.39 on; older firmware
