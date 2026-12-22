@@ -812,7 +812,7 @@ class PebbleIntegration(
         libPebbleRef.set(libPebble)
         callArbiter.set(CallArbiter(libPebble.currentCall))
         healthSettingsDao = jvm.healthSettings
-        firmwareControl = FirmwareControl(libPebbleRef, scope, { config }, notifyDesktop = { summary, body, action ->
+        firmwareControl = FirmwareControl(libPebbleRef, scope, { config }, pendingInstalls = jvm.pendingFirmwareInstalls, notifyDesktop = { summary, body, action ->
             // Desktop-only (not bridged to the watch): the watch gets a direct notif too.
             if (action == null) sendDesktopNotification(summary, body, STOANDL_DESKTOP_ONLY_APP)
             else sendActionableNotification(summary, body, action.first, onInvoke = action.second)
@@ -3986,10 +3986,7 @@ private class StoandlControlImpl(
         val (_, serial) = resolveWatch(watch)
         // Power attribution comes only from the analytics heartbeat; a GATT-only watch has no breakdown.
         if (serial == null || !hb.hasData(serial)) return "ok:"
-        // The board picks the model's always-on floor (HeartbeatStore.idleFloorMa).
-        val board = libPebbleRef.get()?.watchesNow()?.filterIsInstance<ConnectedPebbleDevice>()
-            ?.firstOrNull { it.watchInfo.serial == serial }?.watchInfo?.platform
-        val body = hb.power(serial, sinceEpoch, board).joinToString("\n") {
+        val body = hb.power(serial, sinceEpoch).joinToString("\n") {
             "${it.category}\t${String.format(Locale.ROOT, "%.3f", it.estDrainPct)}\t" +
                 String.format(Locale.ROOT, "%.1f", it.sharePct)
         }

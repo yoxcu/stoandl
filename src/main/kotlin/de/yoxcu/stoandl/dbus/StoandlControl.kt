@@ -486,17 +486,20 @@ interface StoandlControl : DBusInterface {
     /** Current firmware-update state of the connected watch: `idle:`, `downloading:<asset>`,
      *  `waiting:`, `inprogress:<percent>`, `reboot:` (success — watch rebooting), `prf:<version>`
      *  (a downgrade on a dual-slot watch: rebooting into recovery, nothing flashed yet — the daemon
-     *  flashes it once the watch reconnects there, so keep polling), `failed:<reason>`, or `notready:`
-     *  (no watch). Poll this after [SideloadFirmware]/[UpdateFirmware]. While idle it is
+     *  flashes it once the watch reconnects there, so keep polling), `failed:<reason>`,
+     *  `interrupted:<version>` (the watch disconnected before the install was done; it goes on by itself
+     *  when the watch is back: `waiting:` again, or `failed:` when it can't), or `notready:` (no watch). Poll this after [SideloadFirmware]/[UpdateFirmware]. While idle it is
      *  `idle:available <version>` when the last check (cached, at most a few hours old) found newer
      *  firmware; it never checks online itself. */
     fun FirmwareStatus(): String
 
     /** Check the source matching the watch's generation (GitHub for Core devices, cohorts.rebble.io
      *  for classic) for firmware matching its board. Returns
-     *  `ok:<board>\t<current>\t<latest>\t<asset>\t<yes|no>\t<source>\t<changelogUrl>` (the 7th field
+     *  `ok:<board>\t<current>\t<latest>\t<asset>\t<yes|no>\t<source>\t<changelogUrl>\t<flags>` (the 7th field
      *  is the PebbleOS changelog page, for a GUI "What's new" link — a constant, present on both `ok:`
-     *  branches), `noasset:<board>\t<current>\t<source>`, or `disabled:`/`notready:`/`error:`. Requires
+     *  branches; the 8th is comma-joined flags about the update, so far only `dropslanguages`: it removes the
+     *  watch's built-in translations, so one not in English needs a language pack afterwards),
+     *  `noasset:<board>\t<current>\t<source>`, or `disabled:`/`notready:`/`error:`. Requires
      *  the matching source enabled — `firmware.github` or `firmware.cohorts` (opt-in egress).
      *  The answer is cached for 3 h per source, board and running firmware (a failure for 1 min), and
      *  concurrent callers share one lookup; [CheckFirmwareForce] bypasses the cache. */
@@ -923,8 +926,8 @@ interface StoandlControl : DBusInterface {
     class WatchesChanged(path: String) : DBusSignal(path)
 
     /** Firmware-flash progress. [phase] is the status kind (`downloading`/`waiting`/`inprogress`/
-     *  `reboot`/`prf`/`failed`/`idle`/`notready` — same vocabulary as [FirmwareStatus]); [percent] is
-     *  0–100 while `inprogress`, else `-1`; [detail] is the asset name / downgrade version / failure
+     *  `reboot`/`prf`/`failed`/`interrupted`/`idle`/`notready` — same vocabulary as [FirmwareStatus]); [percent] is
+     *  0–100 while `inprogress`, else `-1`; [detail] is the asset name / downgrade or interrupted version / failure
      *  reason (empty while inprogress).
      *  Emitted on every phase change and every percentage tick. */
     class FirmwareProgress(path: String, val phase: String, val percent: Int, val detail: String) :

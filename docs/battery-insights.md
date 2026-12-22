@@ -169,19 +169,48 @@ new capture, and they backfill from already-stored records:
 
   > **Power model (tunable estimate).** The record carries only on-time / CPU-residency, never energy,
   > so `power()` weights each subsystem by a representative average current (`MA_BACKLIGHT`,
-  > `MA_VIBRATION`, `MA_SPEAKER`, `MA_HRM`, `MA_BLE`, `MA_CPU` in `HeartbeatStore`, and the board's
-  > `idleFloorMa`). Only the *ratios* between them shape the pie — the absolute magnitude is pinned by
-  > the measured `soc_pct_drop` — and getting them wrong only re-skews shares. The **`System` floor**
-  > (`idleFloorMa` × the whole interval) is load-bearing: without it the always-on idle drain (MCU
-  > sleep, LCD retention) has nowhere to go and is misattributed to whichever load has the longest
-  > on-time (usually the HRM). It is per board: the idle current PebbleOS measured and, from 4.48.0,
-  > gives its nRF fuel gauge (fw `35251233b`: 0.13 mA on the Time 2/obelix, 0.084 mA on the Pebble 2
-  > Duo/asterix), else 1 mA (`MA_SYSTEM`). `BatteryPower` passes the connected watch's board. That is
-  > one calibration step: the other `MA_*` were tuned against the 1 mA floor, and the firmware's value
-  > may include the idle link's overhead. Calibrate them against a hardware `analytics native
-  > metrics_dump` or the official app's own breakdown for the same window, on records of one firmware
-  > generation (on obelix and asterix not across 4.47/4.48, whose low-load SoC is modelled from that
-  > idle current); the per-subsystem currents aren't yet split per model (Basalt/Chalk/Diorite/Emery). **Caveat:** the `hrm` on-time offset (`@174`) is firmware-source-derived
+  > `MA_VIBRATION`, `MA_SPEAKER`, `MA_HRM`, `MA_BLE`, `MA_CPU` and `MA_SYSTEM` in `HeartbeatStore`).
+  > Only the *ratios* between them shape the pie — the absolute magnitude is pinned by the measured
+  > `soc_pct_drop` — and getting them wrong only re-skews shares. The **`System` floor** (`MA_SYSTEM`,
+  > 1 mA × the whole interval, on every board) is load-bearing: without it the drain the record has no
+  > metric for (MCU sleep, LCD retention, the idle BLE link, minute ticks, the accelerometer) has nowhere
+  > to go and is misattributed to whichever load has the longest on-time (usually the HRM). The idle link
+  > belongs here because the BT-stack CPU metrics are about 0 on a Time 2, so its `Bluetooth` slice is
+  > absent.
+  >
+  > **What was measured (2026-12-22, one Time 2, one user, no reference meter).** 1138 discharging hours of
+  > fw 4.38 to 4.48, each firmware generation fitted alone (the gauge and the idle link changed between
+  > them). R² of the hourly drop with the other `MA_*` fixed, 0 = no better than a constant:
+  >
+  > | floor | 4.38–4.41 | 4.42–4.44 | 4.47.3 | 4.48.3 |
+  > |---|---|---|---|---|
+  > | 0.13 mA | -1.38 | -2.12 | 0.02 | -0.06 |
+  > | 0.5 mA | -0.28 | -0.48 | 0.23 | 0.31 |
+  > | **1 mA** | 0.00 | 0.00 | 0.26 | 0.39 |
+  > | 2 mA | 0.08 | 0.16 | 0.22 | 0.35 |
+  >
+  > So the floor is not the idle current PebbleOS gives its nRF fuel gauge from 4.48.0 (fw `35251233b`:
+  > 0.13 mA on the Time 2/obelix, 0.084 mA on the Pebble 2 Duo/asterix), which stoandl used for a week:
+  > that is the sleeping device alone, it fitted worse in every generation, and it moved the difference to
+  > the heart rate sensor, display and CPU. 1 mA is a round number the other `MA_*` were tuned against, not
+  > a measured current: fitted freely the floor came out at 0.56–0.95 mA, and on 4.38–4.44 1 mA explains the
+  > hourly drop no better than a constant does. No asterix record was available; it gets 1 mA by the same
+  > argument. On that Time 2 the link never left its fast set on 4.48
+  > ([deep-sleep.md](deep-sleep.md#connection-parameters-the-watch-chooses-them)) and is part of the floor,
+  > so fit it again once the link relaxes.
+  >
+  > **Not attributed:** display flush time, touch awake time and `ram_used_ms`. On 4.48.3 flush and touch
+  > lower the cross-validated R² (0.36 to 0.15), their currents differ between generations and halves of the
+  > data, and flush time mostly follows the CPU; `ram_used_ms` was 0 in every record. They stay in the debug
+  > dump. The HRM, CPU and vibration currents can't be told apart from this data either, and most of the
+  > hour-to-hour variance is explained by no metric. The backlight may draw about twice `MA_BACKLIGHT`, but
+  > 4.48 alone doesn't show it yet.
+  >
+  > Fit on records of one firmware generation only (on obelix and asterix not across 4.47/4.48, whose
+  > low-load SoC is modelled from the gauge's idle current); the currents aren't split per model
+  > (Basalt/Chalk/Diorite/Emery).
+  >
+  > **Caveat:** the `hrm` on-time offset (`@174`) is firmware-source-derived
   > and not hardware-verified — if the HRM slice still looks large after weighting, confirm `hrmMs` is
   > genuinely near-hour-scale (continuous HR) and not an offset slip via `analytics native metrics_dump`.
 - **Watchfaces (bars).** The measured drain while each watchface was on the wrist, in % per hour,

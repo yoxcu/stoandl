@@ -103,6 +103,17 @@ class WatchPrefTextTest {
         )
     }
 
+    /** Off on a hold opens the watch's Quick Launch setup (fw watchface.c), on a tap or a combo it does nothing. */
+    @Test
+    fun `quick launch help says what off does per gesture`() {
+        val (holds, others) = WatchPref.enumeratePrefs().filterIsInstance<QuicklaunchWatchPref>()
+            .partition { it.id in setOf("qlUp", "qlDown", "qlSelect", "qlBack") }
+        assertEquals(4, holds.size)
+        assertEquals(4, others.size)
+        holds.forEach { assertTrue("opens the watch's Quick Launch setup. Choose Nothing" in WatchPrefText.help(it), it.id) }
+        others.forEach { assertTrue("or Off, which does nothing." in WatchPrefText.help(it), it.id) }
+    }
+
     @Test
     fun `list appends section, help and requires and groups by section`() {
         listed = listOf(

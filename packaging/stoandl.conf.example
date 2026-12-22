@@ -179,8 +179,8 @@ weather.interval = 30
 # re-applied on every connect (config wins over on-watch changes). Examples:
 # watch.lightAmbientThreshold = 200
 # watch.clock24h = true
-# watch.qlUp = Music          # hold Up quick-launches Music (app name or UUID; "off" to clear)
-# watch.qlDown = Quiet Time   # or a system action: Quiet Time, Backlight, Motion Backlight, Airplane Mode, Timeline Past, Timeline Future, Toggle Touch (touch watches, fw >= 4.39)
+# watch.qlUp = Music          # hold Up quick-launches Music (app name or UUID; "off" = unassigned)
+# watch.qlDown = Quiet Time   # or a system action: Quiet Time, Backlight, Motion Backlight, Airplane Mode, Timeline Past, Timeline Future, Toggle Touch (touch watches, fw >= 4.39), Clear Notifications and Nothing (fw >= 4.38)
 # watch.systemTextSize = Larger   # fw >= 4.39 (notifications: watch.notifTextSize); see docs/configuration.md
 # watch.dndWeekdayScheduleEnabled = true   # fw < 4.42: turns the Mon-Fri Quiet Time schedule on (off by default)
 # watch.dndWeekdaySchedule = 22:00-07:00   # its hours (HH:MM-HH:MM; end < start runs overnight)

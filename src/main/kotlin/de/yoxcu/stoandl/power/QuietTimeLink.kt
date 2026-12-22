@@ -40,7 +40,7 @@ private val log = KotlinLogging.logger {}
 /**
  * `power.quiet_time_link_off`: no watch link during the watch's scheduled Quiet Time.
  *
- * An idle BLE link still costs the phone a radio exchange every 30–45 ms (the watch's own idle set;
+ * An idle BLE link still costs the phone a radio exchange every 30–60 ms (the watch's own idle set;
  * the central transmits at every connection event), all night. At night the watch mutes almost
  * everything anyway, so the link is paused instead: stoandl takes a [WatchConnector.holdDisconnected]
  * (in memory, the persisted connect goal is untouched) and releases it when Quiet Time is over.

@@ -6,7 +6,6 @@ import de.yoxcu.stoandl.battery.HeartbeatLayoutTest.Companion.synthetic567
 import de.yoxcu.stoandl.battery.HeartbeatLayoutTest.Companion.synthetic569
 import de.yoxcu.stoandl.battery.HeartbeatLayoutTest.Companion.synthetic573
 import de.yoxcu.stoandl.battery.HeartbeatLayoutTest.Companion.synthetic579
-import io.rebble.libpebblecommon.metadata.WatchHardwarePlatform
 import java.io.File
 import java.nio.file.Files
 import kotlin.math.abs
@@ -121,33 +120,33 @@ class HeartbeatStoreTest {
     }
 
     @Test
-    fun powerFloorFollowsTheBoard() {
-        // The System slice's current is the board's idle current: 0.13 mA on a Time 2 (obelix)
-        // against the 1 mA default, so the same hours give System a smaller share there.
-        store.record(synthetic573(overrides = hour), "T2", "v4.48.3")
-        val fallback = store.power("T2", 0)
-        val obelix = store.power("T2", 0, WatchHardwarePlatform.CORE_OBELIX_PVT)
-        fun system(s: List<PowerSlice>) = s.single { it.category == HeartbeatStore.CAT_SYSTEM }.sharePct
-        assertTrue(system(obelix) < system(fallback), "${system(obelix)} vs ${system(fallback)}")
-        for (s in listOf(fallback, obelix)) {
-            assertTrue(abs(s.sumOf { it.estDrainPct } - 1.5) < 1e-9, "slices sum to the measured drop")
-        }
-        assertEquals(0.13, HeartbeatStore.idleFloorMa(WatchHardwarePlatform.CORE_OBELIX_BIGBOARD_2))
-        assertEquals(0.084, HeartbeatStore.idleFloorMa(WatchHardwarePlatform.CORE_ASTERIX))
-        assertEquals(1.0, HeartbeatStore.idleFloorMa(WatchHardwarePlatform.CORE_GETAFIX_DVT2))
-        assertEquals(1.0, HeartbeatStore.idleFloorMa(WatchHardwarePlatform.PEBBLE_SNOWY_DVT))
-
+    fun powerFloorTakesTheDrainNoLoadExplains() {
         // An hour with nothing but the floor: System gets the whole measured drop.
-        val idle = listOf(
+        val idle = hour + listOf(
             "backlight_on_time_ms", "vibrator_on_time_ms", "speaker_on_time_ms", "hrm_on_time_ms",
             "task_cpu_bt_host_pct", "task_cpu_bt_controller_pct", "task_cpu_bt_hci_pct", "task_cpu_app_pct",
             "task_cpu_worker_pct", "task_cpu_kernel_main_pct", "task_cpu_kernel_background_pct",
         ).associateWith { 0L }
-        store.record(synthetic573(overrides = hour + idle), "IDLE", "v4.48.3")
-        val only = store.power("IDLE", 0, WatchHardwarePlatform.CORE_OBELIX_PVT).single()
+        store.record(synthetic573(overrides = idle), "IDLE", "v4.48.3")
+        val only = store.power("IDLE", 0).single()
         assertEquals(HeartbeatStore.CAT_SYSTEM, only.category)
         assertEquals(1.5, only.estDrainPct, 1e-9)
         assertEquals(100.0, only.sharePct, 1e-9)
+
+        // An ordinary worn hour: the floor is still the largest slice. With the fuel gauge's 0.13 mA
+        // idle current as the floor the heart rate sensor would lead and System get a fifth.
+        val worn = idle + mapOf(
+            "backlight_on_time_ms" to 120_000L,
+            "backlight_avg_intensity_pct" to 20L,
+            "vibrator_on_time_ms" to 1_000L,
+            "hrm_on_time_ms" to 370_000L,
+            "task_cpu_kernel_main_pct" to 100L, // 1 %
+        )
+        store.record(synthetic573(overrides = worn), "WORN", "v4.48.3")
+        val slices = store.power("WORN", 0)
+        assertEquals(HeartbeatStore.CAT_SYSTEM, slices.first().category)
+        assertEquals(66.0, slices.first().sharePct, 1.0)
+        assertEquals(1.5, slices.sumOf { it.estDrainPct }, 1e-9, "slices sum to the measured drop")
     }
 
     @Test

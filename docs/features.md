@@ -165,7 +165,9 @@ by name (the hold-Back and tap-Down defaults showed as raw UUIDs before). _Signe
 Time 2, Pebble Round 2) on 4.39 or later and marked "touch watches only" while no watch is connected.
 libpebble3 (fork) doesn't send it to a watch without it, which would read it as an uninstalled app (a tap on
 such a button reboots firmware older than 4.40). _Signed off by daily use (2026-12-16; [TESTING.md 5.77r](../TESTING.md)):_
-Clear Notifications (PebbleOS 4.38+, every watch), gated the same way.
+Clear Notifications (PebbleOS 4.38+, every watch), gated the same way. _Implemented — to be tested
+([TESTING.md 5.5s](../TESTING.md)):_ Nothing (PebbleOS 4.38+), for a button that does nothing: a hold button that is
+`off` opens the watch's Quick Launch setup, so the GUI now calls that *Unassigned*, as the watch does.
 
 ### Bluetooth Classic transport
 
@@ -519,8 +521,8 @@ Classic** and backfills across disconnects.
 
 _**Hardware-verified.** [TESTING.md §5.29](../TESTING.md)._ The fw ≥ 4.33 layouts (567 B / v3, and 579, 575,
 569 and 573 B / v3 of fw 4.39, 4.45, 4.46 and 4.48), without which the three views were empty on that firmware, are
-_implemented — to be tested_ (§5.29M), and so is the power pie's per-board `System` floor (the idle current
-PebbleOS 4.48 gives the Time 2's and the Pebble 2 Duo's fuel gauge, §5.29L-g). Whether stoandl's link workarounds still pay off on fw 4.42–4.46, and
+_implemented — to be tested_ (§5.29M). The power pie's `System` floor is 1 mA on every board again: the idle current
+PebbleOS 4.48 gives the Time 2's fuel gauge fitted that watch's own records worse (§5.29L-g). Whether stoandl's link workarounds still pay off on fw 4.42–4.46, and
 what MTU 247 brings, is measured in §5.78 (nothing changed for it). See
 [battery-insights.md](battery-insights.md).
 
@@ -711,6 +713,13 @@ the `de47e36f` bump; before, stoandl did; the CLI and the GUI follow it; `firmwa
 `stoandl language sideload`. A download is checked against the SHA-256 the source publishes (GitHub's
 asset digest, the cohorts `sha-256`) before it reaches the watch, and a failed or damaged download shows
 as `failed:` with the reason instead of falling back to idle (TESTING §5.11i).
+
+_Implemented — to be tested ([TESTING.md §5.109](../TESTING.md)):_ **an interrupted install goes on.** When the
+watch goes out of range during a flash, `firmware status`, the CLI and the GUI say so (they used to report the
+disconnect as the reboot into the new firmware), and libpebble3 continues with the same file once the watch is
+back: only on the firmware it ran before or in recovery, at most five times, never after a refusal. An
+automatic install is started again by stoandl, inside its window and at most three times. Not across a daemon
+restart. The GUI's update question now also names the built-in translations an update to 4.38 removes.
 
 _Implemented — to be tested ([TESTING.md §5.11j–5.11l](../TESTING.md)):_ **the check is cached.** A
 GitHub check downloaded the whole release list (5–7 MB, 8–9 s on a OnePlus 6) every time, and the GUI
