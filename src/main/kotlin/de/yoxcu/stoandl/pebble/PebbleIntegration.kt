@@ -227,9 +227,13 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Clock
@@ -3017,9 +3021,9 @@ internal class DbusNotificationListenerConnection(
         val ref = DesktopNotifRef.of(notification) ?: return
         var awake: AutoCloseable? = null
         try {
-            forward(notification) { body ->
+            val itemId = forward(notification) { body ->
                 awake = keepAwake("Voice message to text")
-                val text = voiceNotes.text(note)
+                val text = textUntilDropped(ref, note)
                 when {
                     desktopOwner.droppedWhileHeld(ref) -> {
                         log.info { "Voice message from ${notification.appName} not forwarded: closed on the desktop meanwhile" }
@@ -3029,9 +3033,21 @@ internal class DbusNotificationListenerConnection(
                     else -> "$body\n$text".trim()
                 }
             }
+            // Closed after that last look, while the notification was being built: no route was there to clear it by.
+            if (itemId != null && desktopOwner.droppedWhileHeld(ref)) watchNotifier().retract(itemId)
         } finally {
             awake?.close()
         }
+    }
+
+    /** What [note] says, or null as soon as its notification is closed: the engine then stops, free for the next. */
+    private suspend fun textUntilDropped(ref: DesktopNotifRef, note: ByteArray): String? = coroutineScope {
+        val text = async { voiceNotes.text(note) }
+        val dropped = async { desktopOwner.awaitDropped(ref); null }
+        select<String?> {
+            text.onAwait { it }
+            dropped.onAwait { it }
+        }.also { coroutineContext.cancelChildren() }
     }
 
     /**
@@ -3061,8 +3077,9 @@ internal class DbusNotificationListenerConnection(
         }
     }
 
-    private suspend fun forward(notification: IncomingNotification, finishBody: (suspend (String) -> String?)? = null) {
-        val ref = DesktopNotifRef.of(notification) ?: return
+    /** The watch item it became; null when it wasn't sent. */
+    private suspend fun forward(notification: IncomingNotification, finishBody: (suspend (String) -> String?)? = null): Uuid? {
+        val ref = DesktopNotifRef.of(notification) ?: return null
         // Reply and named actions go back through the server (Plasma's org.kde.NotificationManager),
         // so they're only offered when that server has the method; otherwise a button that always
         // fails would be worse than none. The canned list is filled in by WatchNotifier.
@@ -3083,7 +3100,7 @@ internal class DbusNotificationListenerConnection(
         val chat = if (isNeoChat(notification.appName, notification.appId)) {
             neoChatTitle(notification.summary, fromPush = notification.actions.none { (key, _) -> key == "default" })
         } else null
-        watchNotifier().push(
+        return watchNotifier().push(
             NotifRequest(
                 appName = notification.appName,
                 title = chat?.person ?: notification.summary,

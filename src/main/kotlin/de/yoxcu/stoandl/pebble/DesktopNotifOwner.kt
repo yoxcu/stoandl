@@ -12,6 +12,9 @@ import de.yoxcu.stoandl.dbus.PortalNotificationBackend
 import de.yoxcu.stoandl.util.openSessionBus
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import org.freedesktop.dbus.connections.impl.DBusConnection
 import org.freedesktop.dbus.interfaces.DBus
@@ -175,12 +178,16 @@ class DesktopNotifOwner(
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?) = size > MAX_DEAD
     }
 
+    /** Goes up with each entry in [dead], for [awaitDropped]. */
+    private val closes = MutableStateFlow(0)
+
     /** Monitor events that aren't new notifications: owner changes, closes and withdrawals. */
     suspend fun onEvent(e: NotificationEvent) {
         when (e) {
             is NotificationEvent.OwnerChanged -> noteOwner(e.owner)
             is NotificationEvent.Closed -> {
                 synchronized(dead) { dead.merge(deadKey(e.owner, e.id.toLong()), closesOnWatch(e.reason.toLong()), Boolean::or) }
+                closes.update { it + 1 }
                 if (closesOnWatch(e.reason.toLong())) retractMatching { it is DesktopNotifRef.Fdo && it.matches(e.owner, e.id.toLong()) }
             }
             is NotificationEvent.Removed -> {
@@ -369,6 +376,11 @@ class DesktopNotifOwner(
      *  text): sending it then would show what a dismissal just cleared. A popup that merely expired still goes. */
     internal fun droppedWhileHeld(ref: DesktopNotifRef): Boolean =
         ref is DesktopNotifRef.Fdo && syncDismissals() && deaths(ref).any { it }
+
+    /** Returns once [ref] is [droppedWhileHeld]. */
+    internal suspend fun awaitDropped(ref: DesktopNotifRef) {
+        closes.first { droppedWhileHeld(ref) }
+    }
 
     /** Whether the server that assigned [ref]'s id still owns the name (checked live, so it holds even if
      *  the owner-change event was missed). An unknown owner on either side can't be checked: allow. */

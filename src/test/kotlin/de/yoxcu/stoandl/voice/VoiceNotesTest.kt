@@ -111,7 +111,9 @@ class VoiceNotesTest {
         assertEquals("local (Parakeet v3 (smaller))", engine("canary-180m", language = "auto"))
         assertEquals("local (Canary 180M flash)", engine("canary-180m", engines = setOf(SpeechEngine.CANARY)), "whisper.cpp is gone")
         assertEquals("local (Whisper small)", engine("whisper-small"), "the chosen one otherwise")
-        assertEquals("local (Parakeet v2 (English only))", engine("parakeet-v2-en"))
+        assertEquals("local (Parakeet v3 (smaller))", engine("parakeet-v2-en"), "v2 knows only English")
+        File(dir, "stt/${SPEECH_MODELS.single { it.id == "parakeet-v3-small" }.file}").delete()
+        assertEquals("local (Parakeet v2 (English only))", engine("parakeet-v2-en"), "all there is")
     }
 
     // --- The text --------------------------------------------------------------------------------
@@ -159,5 +161,20 @@ class VoiceNotesTest {
         val f = File(dir, "note.ogg").apply { writeBytes(opusVoiceNote(33)) }
         assertEquals("30 …", n.text(assertNotNull(n.read(f.path))))
         assertFalse(n.text(ogg) != null, "no Opus in it")
+    }
+
+    /** `voice.language` is what the user speaks, not who wrote. */
+    @Test
+    fun `Whisper detects a note's language, and is told a dictation's`() = runBlocking {
+        val whisper = SPEECH_MODELS.single { it.id == "whisper-small" }
+        File(dir, "stt/${whisper.file}").apply { parentFile.mkdirs() }.writeText("x")
+        val exe = File(dir, "whisper").apply { writeText("#!/bin/sh\necho \"\$@\"\n"); setExecutable(true) }
+        val config = ConfigStore(StoandlConfig.load(File("/nonexistent/stoandl.conf"), logResult = false)
+            .copy(voiceBackend = VoiceBackend.LOCAL, voiceLocalModel = "whisper-small", voiceLanguage = "en"))
+        val b = VoiceBackends(config, FileSecretStore(File(dir, "secrets")), VoiceModels(kotlinx.coroutines.GlobalScope, dir) { exe })
+        val heard = assertNotNull(VoiceNotes(b, config) { _, _ -> ShortArray(1600) to 16_000 }.text(ogg))
+        assertTrue("-l auto" in heard, heard)
+        val dictated = assertIs<SttOutcome.Text>(assertNotNull(b.current()).transcribe(SttAudio.Pcm16(ShortArray(1600), 16_000), "en", 5_000)).text
+        assertTrue("-l en" in dictated, dictated)
     }
 }

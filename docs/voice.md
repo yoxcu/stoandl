@@ -55,16 +55,19 @@ releases yet). With any other NeoChat, or with voice off, the notification arriv
 - **Held, then sent once.** PebbleOS doesn't change a notification it already has (a second one under the same id only
   closes the popup), so stoandl waits for the text, at most 25 s, and sends the notification then; without a text in
   time it goes out as it is. Other notifications pass meanwhile. A message dismissed on this device, or replaced by a
-  newer one of its chat, while it is held isn't sent (`notification.sync_dismissals`). One that wouldn't reach the
+  newer one of its chat, while it is held isn't sent, and its transcription stops for the next one
+  (`notification.sync_dismissals`). One held while stoandl stops never reaches the watch; it stays on this device. One that wouldn't reach the
   watch anyway (muted, filtered, `notification.only_when_locked`) isn't transcribed.
 - **The first 30 seconds**, with "…" after the text when there was more: the card holds 512 bytes, and the models
   take about this much.
 - **On this machine only.** The `http` service never gets one, not even as the fallback. With only `http` set, the
   notification stays "Voice message". (An extension's `transcribe`, which the Matrix extension uses, does go through
   `http`; it has its own `transcribe_voice` switch.)
-- **Language.** `voice.language` is what you speak; who writes to you may speak another. When the chosen model must be
-  told the language (Canary, which would translate a German message under `en`), an installed Parakeet v3 is used for
-  voice messages instead, at about three times Canary's time. Without one, the chosen model runs with `voice.language`.
+- **Language.** `voice.language` is what you speak; who writes to you may speak another. When the chosen model is
+  limited to some languages (Canary, which must be told which and would translate a German message under `en`; Parakeet
+  v2, English only), an installed Parakeet v3 is used for voice messages instead, at about three times Canary's time.
+  Without one, the chosen model runs, Canary with `voice.language`. Whisper detects the language of a voice message,
+  which takes it longer.
 - **One at a time**, at the lowest CPU priority (`nice 19`), so a dictation running next to one isn't slowed. The
   system is kept awake meanwhile. Expect about 16 s for 30 s of speech with Parakeet v3 on a OnePlus 6 (extrapolated
   from the table below, not measured).

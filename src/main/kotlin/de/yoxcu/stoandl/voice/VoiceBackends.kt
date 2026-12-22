@@ -34,15 +34,16 @@ class VoiceBackends(
      * The one engine for a voice message in a notification ([VoiceNotes]), or null when none is ready: the first
      * of the two configured ones that runs on this machine. Never the HTTP service, not even as the fallback:
      * other people's voices don't leave the machine because dictation uses a server. `voice.language` is what
-     * the user speaks, not who writes to them, so in place of a model that must be told the language (Canary,
-     * which would translate) an installed Parakeet that detects it runs. In the background: nobody waits for it.
+     * the user speaks, not who writes to them, so in place of a model limited to some languages (Canary, which must
+     * be told which and would translate, or an English one) an installed Parakeet that detects any runs, and
+     * Whisper detects the language. In the background: nobody waits for it.
      */
     fun forNotes(): SpeechToText? {
         val c = configStore.current()
         if (c.voiceBackend == VoiceBackend.OFF) return null
         return listOf(c.voiceBackend, c.voiceFallbackBackend).firstNotNullOfOrNull { kind ->
             when (kind) {
-                VoiceBackend.LOCAL -> LocalModelStt(models, noteModel(c.voiceLocalModel), c.voiceLanguage, background = true)
+                VoiceBackend.LOCAL -> LocalModelStt(models, noteModel(c.voiceLocalModel), c.voiceLanguage, note = true)
                 VoiceBackend.COMMAND -> CommandStt(c.voiceCommand, background = true)
                 VoiceBackend.HTTP, VoiceBackend.OFF -> null
             }?.takeIf { it.readiness() == null }
@@ -50,7 +51,7 @@ class VoiceBackends(
     }
 
     private fun noteModel(chosen: String): String {
-        if (models.model(chosen)?.engine?.needsLanguage != true) return chosen
+        if (models.model(chosen)?.languages.isNullOrEmpty()) return chosen
         return models.installed(ModelKind.STT).firstOrNull {
             it.engine == SpeechEngine.PARAKEET && it.languages.isEmpty() && models.engineAvailable(it.engine)
         }?.id ?: chosen
@@ -99,13 +100,14 @@ class VoiceBackends(
 /**
  * `voice.backend = local`: an installed catalog model run by its program (whisper.cpp, transcribe.cpp).
  * [language] is `voice.language`, which readiness checks for an engine that needs one; a transcription
- * checks the language it is given.
+ * checks the language it is given. [note]: for a voice message, spoken by anyone and waited for by nobody: in the
+ * background, and in the language the engine hears where it can tell.
  */
 class LocalModelStt(
     private val models: VoiceModels,
     private val modelId: String,
     private val language: String = "auto",
-    private val background: Boolean = false,
+    private val note: Boolean = false,
 ) : SpeechToText {
     override val id = "local"
     private val model = models.model(modelId)?.takeIf { it.kind == ModelKind.STT }
@@ -123,7 +125,8 @@ class LocalModelStt(
         languageProblem(m, language)?.let { return SttOutcome.Failed(it) }
         // A file's length isn't known here.
         val longClip = audio !is SttAudio.Pcm16 || audio.samples.size * 1000L / audio.sampleRate > WHISPER_SHORT_MS
-        val outcome = CommandStt(models.command(m, longClip), background).transcribe(audio, language, timeoutMs)
+        val outcome = CommandStt(models.command(m, longClip), background = note)
+            .transcribe(audio, if (note && !m.engine.needsLanguage) "auto" else language, timeoutMs)
         return if (m.engine == SpeechEngine.CANARY && outcome is SttOutcome.Text) SttOutcome.Text(tidyCanaryTranscript(outcome.text))
         else outcome
     }

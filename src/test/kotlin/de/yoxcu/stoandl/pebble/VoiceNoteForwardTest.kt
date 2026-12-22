@@ -18,6 +18,7 @@ import io.rebble.libpebblecommon.connection.LibPebble
 import io.rebble.libpebblecommon.database.entity.BaseAttribute
 import io.rebble.libpebblecommon.database.entity.TimelineNotification
 import io.rebble.libpebblecommon.packets.blobdb.TimelineAttribute
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -44,8 +45,12 @@ class VoiceNoteForwardTest {
     private val dir = Files.createTempDirectory("held").toFile()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val sent = CopyOnWriteArrayList<String>()
+    private val cleared = CopyOnWriteArrayList<Int>()
+    /** Runs while the notification is being built, after its text is there. */
+    @Volatile private var building: suspend () -> Unit = {}
     private val holds = CopyOnWriteArrayList<String>()
     private val lp = strictStub<LibPebble> { method, args ->
+        if (method == "markNotificationRead") { cleared += 1; return@strictStub Unit }
         if (method != "sendNotification") throw UnsupportedOperationException("LibPebble.$method")
         sent += (args!![0] as TimelineNotification).content.attributes.filterIsInstance<BaseAttribute.TextAttribute>()
             .single { it.attribute == TimelineAttribute.Body }.text
@@ -69,7 +74,8 @@ class VoiceNoteForwardTest {
             .copy(notificationPerApp = false, voiceBackend = voice, voiceCommand = command)))
         val routes = NotifRouteTable()
         notifier = WatchNotifier(AtomicReference(lp), routes, null, strictStub(), config,
-            NotificationFilters(File(dir, "filters")), AppNamePlacements(File(dir, "app-name")))
+            NotificationFilters(File(dir, "filters")), AppNamePlacements(File(dir, "app-name")),
+            hostSilenced = { building(); false })
         DbusNotificationListenerConnection(
             events, scope, dialerApps = { emptyList() }, dialerNameCache = DialerNameCache(), watchNotifier = { notifier },
             desktopOwner = DesktopNotifOwner(routes, syncDismissals = { syncDismissals }), openActionOn = { false },
@@ -175,5 +181,37 @@ class VoiceNoteForwardTest {
         assertEquals(emptyList(), sent)
         assertEquals(emptyList(), holds)
         assertFalse(started.exists())
+    }
+
+    /** NeoChat keeps one notification per room, so each voice message of a burst closes the one before it. */
+    @Test
+    fun `one closed meanwhile stops its engine, which the next one gets`() = runBlocking {
+        start()
+        events.emit(note(id = 5)); until { started.exists() }
+        started.delete()
+        events.emit(note(id = 6))
+        events.emit(closed(reason = 3, id = 5))
+        until { started.exists() } // without the first one's engine having answered
+        assertEquals(1, holds.count { it == "release" })
+        go.writeText("")
+        until { sent.isNotEmpty() }
+        assertEquals("Anna: Voice message\nBin gleich da", sent.single())
+    }
+
+    @Test
+    fun `one closed while its notification is being built is cleared from the watch`() = runBlocking {
+        go.writeText("")
+        val inBuild = CompletableDeferred<Unit>()
+        val closed = CompletableDeferred<Unit>()
+        building = { inBuild.complete(Unit); closed.await() }
+        start()
+        events.emit(note())
+        withTimeout(10_000) { inBuild.await() }
+        events.emit(closed(reason = 2))
+        events.emit(closed(reason = 1, id = 9)) // taken once the first is handled
+        closed.complete(Unit)
+        until { "release" in holds }
+        assertEquals(1, sent.size)
+        assertEquals(1, cleared.size)
     }
 }
