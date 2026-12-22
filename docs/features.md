@@ -1253,7 +1253,8 @@ the machine), or an **OpenAI-compatible HTTP service** (a `whisper-server` on th
 an API key kept in the keyring). The text goes back to the watch within its 15 s window and from there to
 the reply path, like a canned reply (Plasma with InvokeReply, extensions' `onReply`). `stoandl voice test
 <file>` transcribes a file through the same backend. Extensions get `transcribe`: the Matrix extension
-puts the text of voice notes into their notification. Engines and models for old hardware:
+puts the text of voice notes into their notification (since 2026-12-22 held and sent once with it, to be tested,
+[TESTING.md §5.46k](../TESTING.md)). Engines and models for old hardware:
 [voice.md](voice.md). _Signed off by daily use (2026-12-16; [TESTING.md §5.46](../TESTING.md))._
 
 _Signed off by daily use (2026-12-16; [TESTING §5.46l](../TESTING.md)):_ a fallback engine (`voice.fallback_backend`,
@@ -1266,6 +1267,12 @@ no longer splits the time: when the first engine gives up, stoandl tells the wat
 (a model on this device, or a network service), the watch restarts its wait and shows that it is retrying, and
 each engine gets the full time. The Reminders app's voice sessions (a kind stoandl can't serve) are refused
 with "unavailable" instead of the watch waiting out its timeout.
+
+_Implemented — to be tested ([TESTING §5.108](../TESTING.md)):_ a voice message in NeoChat reaches the watch as
+text ("Anna: Voice message", then what it says), transcribed on this machine only, never through the HTTP service.
+The notification waits for the text (at most 25 s, else it goes out as before) and the first 30 s are transcribed.
+It needs a NeoChat that names the message's file in its notification (`x-neochat-voice-message`, not in NeoChat's
+releases yet). [voice.md](voice.md#voice-messages-in-notifications).
 
 _Signed off by daily use (2026-12-16; [TESTING §5.46m–o](../TESTING.md)):_ NVIDIA Canary 180M flash
 (`canary-180m`, run by transcribe.cpp's `transcribe-cli`) as a local model for English, German, Spanish and

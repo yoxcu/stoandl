@@ -5,6 +5,8 @@ package de.yoxcu.stoandl.voice
 import de.yoxcu.stoandl.config.ConfigStore
 import de.yoxcu.stoandl.config.StoandlConfig
 import de.yoxcu.stoandl.secret.FileSecretStore
+import de.yoxcu.stoandl.testutil.oggPage
+import de.yoxcu.stoandl.testutil.opusVoiceNote
 import io.rebble.libpebblecommon.voice.TranscriptionResult
 import io.rebble.libpebblecommon.voice.VoiceEncoderInfo
 import kotlinx.coroutines.delay
@@ -26,6 +28,7 @@ import kotlin.math.sin
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -266,23 +269,63 @@ class VoiceTest {
 
     @Test
     fun `Ogg pages are split into packets across segment boundaries`() {
-        fun page(serial: Int, vararg packets: ByteArray): ByteArray {
-            val lacing = packets.flatMap { p -> List(p.size / 255) { 255 } + (p.size % 255) }
-            val header = ByteArray(27).also {
-                "OggS".toByteArray().copyInto(it)
-                it[14] = serial.toByte(); it[26] = lacing.size.toByte()
-            }
-            return header + lacing.map { it.toByte() }.toByteArray() + packets.reduce { a, b -> a + b }
-        }
         val big = ByteArray(300) { 1 }
-        val ogg = page(7, "OpusHead".toByteArray() + ByteArray(11)) + page(7, "OpusTags".toByteArray(), big) + page(9, ByteArray(3))
+        val ogg = oggPage(7, "OpusHead".toByteArray() + ByteArray(11)) + oggPage(7, "OpusTags".toByteArray(), big) + oggPage(9, ByteArray(3))
         val pkts = OggOpus.packets(ogg)
         assertEquals(3, pkts.size)
         assertEquals(300, pkts[2].size)
     }
 
+    @Test
+    fun `a voice note is decoded only as far as asked`() {
+        assumeTrue(OggOpus.available, "libopus not installed")
+        val ogg = opusVoiceNote(5)
+        val (all, rate) = assertNotNull(OggOpus.decode(ogg))
+        assertEquals(48_000, rate)
+        assertEquals(5 * 48_000 - 312, all.size, "the pre-skip is dropped")
+        val (start, _) = assertNotNull(OggOpus.decode(ogg, maxSeconds = 2))
+        assertTrue(start.size in 2 * 48_000..2 * 48_000 + 960, "${start.size} samples")
+        assertContentEquals(all.copyOf(start.size), start)
+    }
+
+    /** What somebody said stays off the disk and private: on the runtime tmpfs, 0600 before a byte is written. */
+    @Test
+    fun `the engine's WAV is private, in the runtime directory`() = runBlocking {
+        val r = CommandStt("""sh -c 'stat -c "%a %n" "$1"' x {wav}""").transcribe(SttAudio.Pcm16(ShortArray(160), 16000), "de", 5000)
+        val (mode, path) = assertIs<SttOutcome.Text>(r).text.split(' ', limit = 2)
+        assertEquals("600", mode)
+        assertEquals(de.yoxcu.stoandl.util.CacheDirs.runtime("voice"), File(path).parentFile)
+        assertFalse(File(path).exists(), "temporary WAV left behind")
+    }
+
+    @Test
+    fun `a background engine runs at the lowest priority`() = runBlocking {
+        suspend fun niceness(background: Boolean) =
+            assertIs<SttOutcome.Text>(CommandStt("nice", background).transcribe(SttAudio.Pcm16(ShortArray(160), 16000), "de", 5000)).text
+        assertEquals("19", niceness(background = true))
+        assertTrue(niceness(background = false) != "19")
+    }
+
+    /** `-ac 768` hears about 15 s: right for a dictation, wrong for a longer clip or one of unknown length. */
+    @Test
+    fun `Whisper gets its whole context for a long clip`() = runBlocking {
+        val dir = Files.createTempDirectory("stt").toFile()
+        try {
+            val exe = File(dir, "whisper-cli").apply { writeText("#!/bin/sh\necho \"$*\"\n"); setExecutable(true) }
+            val models = VoiceModels(kotlinx.coroutines.GlobalScope, dir) { exe }
+            File(dir, "stt/${assertNotNull(models.model("whisper-small")).file}").apply { parentFile.mkdirs() }.writeText("x")
+            suspend fun args(audio: SttAudio) = assertIs<SttOutcome.Text>(LocalModelStt(models, "whisper-small").transcribe(audio, "de", 5000)).text
+            assertTrue(" -ac 768 -bs 1 " in args(SttAudio.Pcm16(ShortArray(15 * 16_000), 16_000)))
+            assertTrue(" -ng -bs 1 " in args(SttAudio.Pcm16(ShortArray(16 * 16_000), 16_000)))
+            val clip = File(dir, "clip.wav").apply { writeBytes(Wav.encode(ShortArray(160), 16_000)) }
+            assertTrue(" -ng -bs 1 " in args(SttAudio.Clip(clip, "audio/wav")))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     private fun CacheVoiceDirEmpty(): Boolean =
-        de.yoxcu.stoandl.util.CacheDirs.dir("voice").listFiles { f -> f.name.endsWith(".wav") && System.currentTimeMillis() - f.lastModified() < 10_000 }.isNullOrEmpty()
+        de.yoxcu.stoandl.util.CacheDirs.runtime("voice").listFiles { f -> f.name.endsWith(".wav") && System.currentTimeMillis() - f.lastModified() < 10_000 }.isNullOrEmpty()
 
     @Test
     fun `a local model runs through its whisper-cpp program, pinned to the big cores`() {
@@ -303,7 +346,7 @@ class VoiceTest {
         val stt = CommandStt("""sh -c 'echo "model: x"; printf "Hallo %s" "$2" > "$1"' x {txt} {lang}""")
         assertEquals(SttOutcome.Text("Hallo de"), stt.transcribe(SttAudio.Pcm16(ShortArray(160), 16000), "de", 5000))
         assertEquals(SttOutcome.Text(""), CommandStt("true {txt}").transcribe(SttAudio.Pcm16(ShortArray(160), 16000), "de", 5000))
-        assertTrue(de.yoxcu.stoandl.util.CacheDirs.dir("voice").listFiles { f -> f.name.endsWith(".txt") }.isNullOrEmpty(),
+        assertTrue(de.yoxcu.stoandl.util.CacheDirs.runtime("voice").listFiles { f -> f.name.endsWith(".txt") }.isNullOrEmpty(),
             "transcript file left behind")
     }
 

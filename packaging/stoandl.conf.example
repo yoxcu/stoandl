@@ -572,7 +572,8 @@ notification.respect_dnd = false
 # transcript of {wav} (16 kHz mono WAV) in language {lang}. http = an OpenAI-compatible transcription
 # service (egress: the audio leaves this machine).
 # The watch's audio is decoded with libspeex (Alpine `speex`, Debian `libspeex1`); voice notes for a local
-# engine with libopus. See docs/voice.md for engines and models.
+# engine with libopus. A voice message in a NeoChat notification (a NeoChat that names it) becomes text too, by a
+# local engine only. See docs/voice.md for engines and models.
 voice.backend = off
 # A second engine (local, command or http; the same settings below) for when voice.backend isn't ready, fails,
 # hears nothing or is too slow: the first then gets 7 of the watch's 14 seconds, the fallback the rest (on

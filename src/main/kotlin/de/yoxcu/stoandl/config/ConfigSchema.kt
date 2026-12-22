@@ -708,9 +708,9 @@ val GUI_CONFIG_FIELDS: List<ConfigField> = listOf(
     // === Voice ===
     combo("voice.backend", S_STT, "Speech to text",
         "Turn what you say into the watch into text",
-        help = "Used for voice replies, dictation in watchapps and voice notes from extensions. Local model runs on " +
-            "this device (a few seconds of CPU per dictation); Custom command runs your own engine; HTTP service " +
-            "sends the recording to an OpenAI-compatible server.",
+        help = "Used for voice replies, dictation in watchapps and voice messages (NeoChat's, extensions'). Local " +
+            "model runs on this device (a few seconds of CPU per dictation); Custom command runs your own engine; " +
+            "HTTP service sends the recording to an OpenAI-compatible server, but never a NeoChat voice message.",
         egress = STT_EGRESS, choices = engineChoices("Off") { it.voiceBackend }),
     dynamicCombo("voice.local_model", S_STT, "Model",
         "The downloaded model Local model runs",

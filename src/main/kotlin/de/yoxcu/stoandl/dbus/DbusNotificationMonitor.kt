@@ -79,6 +79,9 @@ data class IncomingNotification(
      *  `x-kde-urls` hint (KNotification `setUrls`, e.g. Spectacle's screenshot). Sender avatars
      *  (`image-data`, `image-path`, portal/GTK icons) are deliberately not taken. */
     val attachment: String? = null,
+    /** FDO: a voice message the notification is about, as a `file:` URI or path: NeoChat's private hint
+     *  `x-neochat-voice-message`, an Ogg/Opus file that lives as long as the notification. */
+    val voiceNote: String? = null,
     /** Critical urgency: FDO `urgency` hint 2, portal/GTK priority `urgent` (alarms, incoming calls). */
     val urgent: Boolean = false,
     /** What kind of event it is, by the notification spec's `category` hint (or the portal's key), e.g.
@@ -108,6 +111,7 @@ private data class PendingNotify(
     val actions: List<Pair<String, String>>,
     val transient: Boolean,
     val attachment: String?,
+    val voiceNote: String?,
     val urgent: Boolean,
     val category: String?,
     val atMs: Long,
@@ -150,6 +154,10 @@ internal fun imageAttachment(hints: Any?): String? {
             u.substringAfterLast('/').substringAfterLast('.', "").lowercase() in IMAGE_EXTENSIONS
     }
 }
+
+/** The local voice message file a Notify names ([IncomingNotification.voiceNote]), or null. */
+internal fun voiceNoteFile(hints: Any?): String? =
+    dictString(hints, "x-neochat-voice-message")?.takeIf { it.startsWith("file:") || it.startsWith("/") }
 
 /** A boolean entry of an `a{sv}` map. The spec types hints like `transient` as `b`; some senders use an integer. */
 internal fun dictBool(dict: Any?, key: String): Boolean =
@@ -274,6 +282,7 @@ internal class NotificationMonitorState(
             actions = parseNotifyActions(params.getOrNull(5)),
             transient = dictBool(params.getOrNull(6), "transient"),
             attachment = imageAttachment(params.getOrNull(6)),
+            voiceNote = voiceNoteFile(params.getOrNull(6)),
             urgent = criticalUrgency(params.getOrNull(6)),
             category = dictString(params.getOrNull(6), "category"),
             atMs = now,
@@ -304,7 +313,8 @@ internal class NotificationMonitorState(
             emit(NotificationEvent.Posted(IncomingNotification(
                 id, p.appName, p.summary, p.body,
                 source = NotifSource.FDO, owner = server, appId = p.desktopEntry, actions = p.actions,
-                transient = p.transient, attachment = p.attachment, urgent = p.urgent, category = p.category,
+                transient = p.transient, attachment = p.attachment, voiceNote = p.voiceNote,
+                urgent = p.urgent, category = p.category,
             )))
         }
     }

@@ -73,8 +73,9 @@ object OggOpus {
         return out
     }
 
-    /** Mono PCM and its rate, or null when this isn't Ogg/Opus or libopus is missing. */
-    fun decode(ogg: ByteArray): Pair<ShortArray, Int>? {
+    /** Mono PCM and its rate, its first [maxSeconds] only (a frame more at most), or null when this isn't
+     *  Ogg/Opus or libopus is missing. */
+    fun decode(ogg: ByteArray, maxSeconds: Int = Int.MAX_VALUE): Pair<ShortArray, Int>? {
         val l = lib ?: return null
         val pkts = packets(ogg)
         val head = pkts.firstOrNull() ?: return null
@@ -89,8 +90,10 @@ object OggOpus {
                 val input = arena.allocate(4096)
                 var all = ShortArray(OPUS_RATE * 10)
                 var count = 0
+                val enough = preSkip + maxSeconds.toLong() * OPUS_RATE
                 // Packet 0 is OpusHead, packet 1 OpusTags.
                 for (p in pkts.drop(2)) {
+                    if (count >= enough) break
                     if (p.isEmpty() || p.size > 4096) continue
                     MemorySegment.copy(p, 0, input, JAVA_BYTE, 0, p.size)
                     val n = l.decode.invoke(dec, input, p.size, pcm, MAX_FRAME_SAMPLES, 0) as Int

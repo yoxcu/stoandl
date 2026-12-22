@@ -1,7 +1,8 @@
 # Voice: speech to text and text to speech
 
 stoandl turns the watch's dictation (Voice in a notification's Reply menu, watchapps' dictation API) and
-extensions' voice notes into text with the backend in `voice.backend`:
+extensions' voice notes into text with the backend in `voice.backend`; a local one also does
+[voice messages in NeoChat's notifications](#voice-messages-in-notifications):
 
 - `local` (recommended): a downloaded model run by whisper.cpp (Parakeet, Whisper) or transcribe.cpp
   ([Canary](#canary-transcribecpp)) on this machine. Nothing leaves it. Set up below; the GUI's Settings →
@@ -42,6 +43,35 @@ ready.
 
 The watch's audio is decoded with libspeex (Alpine `speex`, Debian `libspeex1`, Arch `speex`), voice notes
 for a local engine with libopus (`opus`). The postmarketOS/Alpine package depends on both.
+
+## Voice messages in notifications
+
+_Implemented, not yet tested on hardware ([TESTING §5.108](../TESTING.md))._ A voice message in NeoChat reaches the
+watch with what it says: "Anna: Voice message", and under it "Bin gleich da". There is no setting: it works while
+`voice.backend` or `voice.fallback_backend` is `local` or `command` and ready. It needs a NeoChat that saves the
+message for stoandl and names the file in its notification (the hint `x-neochat-voice-message`; not in NeoChat's
+releases yet). With any other NeoChat, or with voice off, the notification arrives as before.
+
+- **Held, then sent once.** PebbleOS doesn't change a notification it already has (a second one under the same id only
+  closes the popup), so stoandl waits for the text, at most 25 s, and sends the notification then; without a text in
+  time it goes out as it is. Other notifications pass meanwhile. A message dismissed on this device, or replaced by a
+  newer one of its chat, while it is held isn't sent (`notification.sync_dismissals`). One that wouldn't reach the
+  watch anyway (muted, filtered, `notification.only_when_locked`) isn't transcribed.
+- **The first 30 seconds**, with "…" after the text when there was more: the card holds 512 bytes, and the models
+  take about this much.
+- **On this machine only.** The `http` service never gets one, not even as the fallback. With only `http` set, the
+  notification stays "Voice message". (An extension's `transcribe`, which the Matrix extension uses, does go through
+  `http`; it has its own `transcribe_voice` switch.)
+- **Language.** `voice.language` is what you speak; who writes to you may speak another. When the chosen model must be
+  told the language (Canary, which would translate a German message under `en`), an installed Parakeet v3 is used for
+  voice messages instead, at about three times Canary's time. Without one, the chosen model runs with `voice.language`.
+- **One at a time**, at the lowest CPU priority (`nice 19`), so a dictation running next to one isn't slowed. The
+  system is kept awake meanwhile. Expect about 16 s for 30 s of speech with Parakeet v3 on a OnePlus 6 (extrapolated
+  from the table below, not measured).
+- **The file**: any program on the session bus can name one, so stoandl reads only a regular Ogg file of your own, at
+  most 2 MiB, no links, once, at the moment the notification appears. The engine's WAV (dictations' too) lives in
+  `$XDG_RUNTIME_DIR/stoandl/voice`, readable only by you, while the engine runs. `voice.save_audio` doesn't keep
+  voice messages. The log has the length, the engine and the time, never the text.
 
 ## Recommended local engines (open models that run on older hardware)
 
@@ -162,7 +192,9 @@ ARM. `taskset` is in `util-linux-misc` on Alpine.
 
 - whisper.cpp 1.9.4's `parakeet-cli` can exit 0 on failure; stoandl treats empty output with an error on
   stderr as a failure.
-- Whisper pads to 30 s: `-ac 768` (≈15 s) cuts that cost without hurting short dictation.
+- Whisper pads to 30 s: `-ac 768` (≈15 s) cuts that cost without hurting short dictation. stoandl leaves it out for
+  a clip longer than that, and for any audio file, whose length it doesn't know. A `voice.command` with it loses what
+  comes after 15 s of a voice message.
 - Whisper invents "Untertitel der Amara.org-Community"-style lines on silence; stoandl drops the known ones.
 - The first dictation after a while reloads the model from disk (1–2 s more). For whisper models a resident
   `whisper-server` on loopback with `voice.backend = http` avoids it.

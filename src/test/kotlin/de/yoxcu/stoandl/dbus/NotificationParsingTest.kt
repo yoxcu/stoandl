@@ -63,6 +63,19 @@ class NotificationParsingTest {
     }
 
     @Test
+    fun `a voice message is the local file NeoChat's hint names`() {
+        fun note(v: Any) = voiceNoteFile(mapOf("x-neochat-voice-message" to Variant(v)))
+        assertEquals("file:///home/me/a%20b.ogg", note("file:///home/me/a%20b.ogg"))
+        assertEquals("/run/a.ogg", note("/run/a.ogg"))
+        assertNull(note("https://example.org/a.ogg"))
+        assertNull(note("a.ogg"))
+        assertNull(note(""))
+        assertNull(note(3))
+        assertNull(voiceNoteFile(mapOf("x-kde-urls" to Variant("file:///a.ogg"))))
+        assertNull(voiceNoteFile(null))
+    }
+
+    @Test
     fun `a GTK notification forwarded from the portal is admitted once`() {
         val d = CrossSourceDedupe(windowMs = 2_000)
         assertTrue(d.admitPortalOrGtk("org.gnome.Fractal", "msg-1", "Alice", nowMs = 1_000))

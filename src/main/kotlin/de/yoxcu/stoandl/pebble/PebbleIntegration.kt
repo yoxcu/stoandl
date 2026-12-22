@@ -76,6 +76,7 @@ import de.yoxcu.stoandl.voice.StoandlTranscriptionProvider
 import de.yoxcu.stoandl.voice.VoiceBackends
 import de.yoxcu.stoandl.voice.VoiceControl
 import de.yoxcu.stoandl.voice.VoiceModels
+import de.yoxcu.stoandl.voice.VoiceNotes
 import de.yoxcu.stoandl.voice.tts.ResidentPiper
 import de.yoxcu.stoandl.voice.tts.TtsBackends
 import de.yoxcu.stoandl.voice.tts.TtsService
@@ -693,6 +694,8 @@ class PebbleIntegration(
                     desktopOwner = desktopOwner,
                     openActionOn = { configStore.current().notificationOpenAction },
                     callShown = { callArbiter.get()?.shown ?: flowOf(null) },
+                    voiceNotes = VoiceNotes(voiceBackends, configStore),
+                    keepAwake = { why -> sleepGuard?.holdAwake(why) ?: AutoCloseable {} },
                 )
             },
             // Route every watch-side notification action to whoever sent it (desktop bridge or an
@@ -2956,7 +2959,7 @@ class PebbleIntegration(
     }
 }
 
-private class DbusNotificationListenerConnection(
+internal class DbusNotificationListenerConnection(
     private val notificationFlow: Flow<NotificationEvent>,
     private val scope: CoroutineScope,
     /** Read live off the config store, so a `call.dialer_apps` edit applies without a restart. */
@@ -2973,6 +2976,10 @@ private class DbusNotificationListenerConnection(
     private val openActionOn: () -> Boolean,
     /** The call the watch shows ([CallArbiter.shown]). */
     private val callShown: () -> Flow<CallKey?>,
+    /** Voice messages as text (`voice.*`). */
+    private val voiceNotes: VoiceNotes,
+    /** A logind sleep block ([SleepGuard.holdAwake]) while one is transcribed. */
+    private val keepAwake: (why: String) -> AutoCloseable = { AutoCloseable {} },
 ) : NotificationListenerConnection {
     private val log = KotlinLogging.logger {}
 
@@ -2994,8 +3001,36 @@ private class DbusNotificationListenerConnection(
                     scope.launch { onNeoChatRing(notification) }
                     return@collect
                 }
-                forward(notification)
+                // Read at once: the file goes with the notification.
+                val note = notification.voiceNote?.takeIf { voiceNotes.ready() }?.let(voiceNotes::read)
+                // Off the collector: a note takes seconds, which must not hold up other notifications.
+                if (note != null) scope.launch { forwardVoiceNote(notification, note) } else forward(notification)
             }
+        }
+    }
+
+    /**
+     * A voice message goes to the watch once, with what it says under NeoChat's own text ("Anna: Voice message"),
+     * or as it is when that can't be told in time. One closed on the desktop meanwhile isn't sent at all.
+     */
+    private suspend fun forwardVoiceNote(notification: IncomingNotification, note: ByteArray) {
+        val ref = DesktopNotifRef.of(notification) ?: return
+        var awake: AutoCloseable? = null
+        try {
+            forward(notification) { body ->
+                awake = keepAwake("Voice message to text")
+                val text = voiceNotes.text(note)
+                when {
+                    desktopOwner.droppedWhileHeld(ref) -> {
+                        log.info { "Voice message from ${notification.appName} not forwarded: closed on the desktop meanwhile" }
+                        null
+                    }
+                    text == null -> body
+                    else -> "$body\n$text".trim()
+                }
+            }
+        } finally {
+            awake?.close()
         }
     }
 
@@ -3026,7 +3061,7 @@ private class DbusNotificationListenerConnection(
         }
     }
 
-    private suspend fun forward(notification: IncomingNotification) {
+    private suspend fun forward(notification: IncomingNotification, finishBody: (suspend (String) -> String?)? = null) {
         val ref = DesktopNotifRef.of(notification) ?: return
         // Reply and named actions go back through the server (Plasma's org.kde.NotificationManager),
         // so they're only offered when that server has the method; otherwise a button that always
@@ -3061,6 +3096,7 @@ private class DbusNotificationListenerConnection(
                 transient = notification.transient,
                 image = image,
                 urgent = notification.urgent,
+                finishBody = finishBody,
             ),
             ownerId = desktopOwner.id,
             ownerToken = ref.encode(),

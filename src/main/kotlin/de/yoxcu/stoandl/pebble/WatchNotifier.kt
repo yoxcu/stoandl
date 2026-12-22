@@ -154,8 +154,9 @@ data class NotifRequest(
     val iconCode: String? = null,
     val colorName: String? = null,
     val vibeName: String? = null,
-    // Stable watch-item id. When set, a re-send replaces the same notification (even across daemon
-    // restarts) instead of creating a duplicate — and its action route is refreshed. Random when null.
+    // Stable watch-item id: a re-send (even across daemon restarts) is the same item instead of a duplicate,
+    // and its action route is refreshed. It is no update: for an item the watch still has, PebbleOS takes the
+    // status bits only, keeps the old text and closes the popup. Random when null.
     val itemId: Uuid? = null,
     // The desktop `transient` hint: a passing notice (network changes, volume, …) the server itself
     // doesn't keep. Not forwarded unless an allow filter whitelists it.
@@ -169,6 +170,10 @@ data class NotifRequest(
     // What the watch's notification history groups by (PebbleOS 4.39+), typically the conversation: a group
     // chat's name, so its senders share one group labelled with it. Without it the title groups.
     val sender: String? = null,
+    // The body, once it is known, from the one above; null sends nothing. Awaited after every check that can hold
+    // the notification back (a muted app's voice message isn't transcribed) and before anything is sent, since a
+    // notification on the watch can't be changed.
+    val finishBody: (suspend (String) -> String?)? = null,
 )
 
 /** `notification.only_when_locked` holds a notification back: the device is in use and nothing exempts it
@@ -442,6 +447,7 @@ class WatchNotifier internal constructor(
             }
             app = entry
         }
+        val body = req.finishBody?.let { finish -> outsideInFlight { finish(req.body) } ?: return null } ?: req.body
 
         // Action ids are assigned sequentially by the DSL in declaration order; mirror that here.
         var aid = 0
@@ -463,7 +469,7 @@ class WatchNotifier internal constructor(
         }
         val styled = app
         // The id is fixed before building: a picture is stored under it and the watch asks for it by id.
-        // A given id (re-send) replaces the same item, even across daemon restarts.
+        // A given id is the same item, even across daemon restarts.
         val itemId = req.itemId ?: Uuid.random()
         val imageAspect = req.image?.let { storeImage(itemId, it, sendsImages(cfg.notificationImages, styled)) }
         // Like styles: an app's own placement applies only while per-app settings are on.
@@ -477,7 +483,7 @@ class WatchNotifier internal constructor(
             appName = foldStyledLatin(req.appName),
             title = foldStyledLatin(req.title),
             subtitle = req.subtitle?.let(::foldStyledLatin),
-            body = foldStyledLatin(req.body),
+            body = foldStyledLatin(body),
             placement = placement,
             bannerTitle = bannerTitle(),
             sender = senderText,
@@ -554,6 +560,17 @@ class WatchNotifier internal constructor(
         }
         log.info { "Notification queued for watch: ${req.appName} – ${req.title}" }
         return notif.itemId
+    }
+
+    /** [wait] without counting as pending: a suspend that starts anyway mustn't be delayed for a text that can't
+     *  be ready in time (whoever waits holds the system awake for it). */
+    private suspend fun <T> outsideInFlight(wait: suspend () -> T): T {
+        inFlight.decrementAndGet()
+        try {
+            return wait()
+        } finally {
+            inFlight.incrementAndGet()
+        }
     }
 
     /** Store [image] for [itemId] when images are on; the aspect to announce, or null to send it without.
