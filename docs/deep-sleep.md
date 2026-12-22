@@ -89,7 +89,9 @@ power on the watch only, and the phone's cost follows the **interval**:
 | Link | Phone events per second | Watch events per second |
 |---|---|---|
 | 15 ms, latency 0 (the watch's fast set) | 67 | 67 |
-| 30–45 ms, latency 3 (the Pebble Time 2's idle set) | 22–33 | 6–8 |
+| 30–45 ms, latency 3 (a Core watch's idle set up to PebbleOS 4.38) | 22–33 | 6–8 |
+| 30–45 ms, latency 30 (4.39 to 4.43) | 22–33 | about 1 |
+| 45–60 ms, latency 4 (from 4.44) | 17–22 | 3–4 |
 
 Notifications and requests only come on top. On the OnePlus 6 a night in Mode B with the watch connected
 and no messages drew up to 8.3 mA more than a night in Mode A. That is an upper bound for the link: other
@@ -105,19 +107,23 @@ The firmware still has the code behind the characteristic; only its GATT entry i
 this once per run at DEBUG (`watch has no PPS Connection Parameters characteristic …`).
 
 **Without the characteristic the watch manages its own parameters** (PebbleOS `gap_le_connect_params.c`,
-`bt_conn_mgr.c`), and Linux accepts every valid request from it unless the LL trap below applies:
+from 4.48 `subsys/bluetooth/responsiveness.c`), and Linux accepts every valid request from it unless its limit
+below is in the way:
 
 | Watch state | Interval | Peripheral latency | Supervision |
 |---|---|---|---|
-| idle (default) | 30–45 ms | 3 | 6 s |
+| idle, from PebbleOS 4.44 | 45–60 ms | 4 | 6 s |
+| idle, 4.39 to 4.43 | 30–45 ms | 30 | 6 s |
+| idle, up to 4.38 | 30–45 ms | 3 | 6 s |
 | busy: GATT discovery after a connect (up to 30 s, then 10 s), PPoG and app/firmware transfers | 15 ms | 0 | 6 s |
 
 The watch asks for the idle set again 2 s after the last busy phase ends, retries a refused request up to
-three times, and re-checks after every update. So the link runs at 15 ms for the first ~10–40 s after a
-connect and after each transfer, and at 30–45 ms otherwise. BlueZ's `/etc/bluetooth/main.conf [LE]`
+three times, and re-checks after every update. So the link should run at 15 ms for the first ~10–40 s after
+a connect and after each transfer, and at the idle set otherwise. BlueZ's `/etc/bluetooth/main.conf [LE]`
 (`MinConnectionInterval`, `MaxConnectionInterval`, `ConnectionLatency`, `ConnectionSupervisionTimeout`)
-only sets the parameters a connection *starts* with; the watch replaces them within seconds. It still
-gives a better start: `ConnectionSupervisionTimeout=600` (6 s) instead of 420 ms. (These are the
+sets the parameters a connection *starts* with, which the watch replaces within seconds;
+`MaxConnectionInterval` can also be the limit for what the watch may ask for (next paragraphs). The section
+still gives a better start: `ConnectionSupervisionTimeout=600` (6 s) instead of 420 ms. (These are the
 firmware's sets; a btmon capture on the OnePlus 6 hasn't confirmed them on the wire yet.)
 
 On a watch that has the characteristic (older Pebbles over LE), upstream libpebble3 tells it "the phone
@@ -125,14 +131,40 @@ manages the parameters" and never changes them, so the link keeps whatever it ha
 watch's 15 ms bulk-transfer set (about 67 radio events per second, forever). stoandl doesn't: it writes
 nothing, and the watch keeps managing with its own sets, as above.
 
-**The LL trap.** The kernel rejects an LL "remote connection parameter request" whose max exceeds the
-max the connection was *created* with — and that is the device's last accepted parameters, which
-bluetoothd persists (`/var/lib/bluetooth/<adapter>/<watch>/info`, `[ConnectionParameters]`). If a
-connection ever ends right after the watch's own 15 ms discovery request, every later connection starts
-at 15 ms, the watch's 30–45 ms idle request is rejected, and the link stays at 15 ms. Fixes: remove the
-`[ConnectionParameters]` group from that file and restart bluetoothd (`systemctl restart bluetooth`), or
-carry the kernel patch "K5" (accept up to the adapter's maximum interval instead; in the OnePlus 6
-kernel since r9, `r9-0018`).
+**The interval limit, and the LL trap.** The kernel rejects an LL "remote connection parameter request"
+whose maximum interval exceeds the maximum the connection was *created* with. That is the device's last
+accepted parameters, which bluetoothd persists (`/var/lib/bluetooth/<adapter>/<watch>/info`,
+`[ConnectionParameters]`), else the adapter's `MaxConnectionInterval`, 50 ms unless `main.conf` says
+otherwise. The kernel patch "K5" (in the OnePlus 6 kernel since r9, `r9-0018`) takes the larger of the two
+instead. A rejected watch asks three times, gives up, and the link stays at 15 ms / latency 0. Two ways to
+get there:
+
+- **PebbleOS 4.44 and later, with the default limit.** The watch asks for up to 60 ms (fw `174564059`),
+  above the default 50 ms, so the request can fail on every connection, **also with K5**. Set the limit to
+  60 ms (the unit is 1.25 ms):
+
+  ```ini
+  # /etc/bluetooth/main.conf
+  [LE]
+  MaxConnectionInterval=48
+  ```
+
+  Restart bluetoothd (`systemctl restart bluetooth`) and let the watch reconnect. With K5 that is all.
+  Without it the stored `[ConnectionParameters]` group must go too (next item), as it takes precedence.
+- **A stored fast connection, without K5.** If a connection ever ends right after the watch's own 15 ms
+  request, every later connection starts at 15 ms with 15 ms as its limit, and any idle request is rejected.
+  Stop bluetoothd, remove the `[ConnectionParameters]` group from that file, and start it again; or carry K5.
+
+The watch reports it: on 4.48, `ble_conn_slave_lat0_time_ms` about equal to `connectivity_connected_time_ms`
+and `ble_conn_param_update_count` at 0 in `stoandl watch battery heartbeat`, hour after hour, mean the link
+never relaxed. (On 4.44 to 4.47 the interval times read 0 then, because those releases start counting at the
+first update.) A Time 2 on 4.48.3 with an OnePlus 6 (K5, no `MaxConnectionInterval`) showed this in all of its
+147 hourly records. That the 50 ms limit is the cause is inferred from both sources, and neither a btmon capture
+nor the setting has been tried yet ([TESTING.md §5.78f](../TESTING.md)).
+
+What it costs the watch, estimated: PebbleOS measured 5.77 µC per connection event it listens to on a Round 2,
+the same chip as the Time 2's. 67 events a second are then about 0.39 mA against 0.02 mA at 60 ms / latency 4,
+or 4–5 % of a Time 2's battery a day. The phone saves about 50 radio events a second.
 
 ### Quiet Time pause
 
