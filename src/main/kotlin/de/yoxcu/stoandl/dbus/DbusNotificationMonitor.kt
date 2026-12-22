@@ -65,7 +65,8 @@ data class IncomingNotification(
     val source: NotifSource = NotifSource.FDO,
     /** FDO: unique bus name of the server that assigned [id] (null if unresolved). */
     val owner: String? = null,
-    /** PORTAL/GTK: the app id; FDO: the `desktop-entry` hint, if any. */
+    /** PORTAL/GTK: the app id; FDO: the `desktop-entry` hint, else KNotifications' `x-kde-appname` (a KDE daemon
+     *  without a GUI has no desktop entry, and its [appName] is translated), if any. */
     val appId: String? = null,
     /** PORTAL/GTK: the app's own notification id. */
     val portalId: String? = null,
@@ -114,7 +115,7 @@ private data class PendingNotify(
     val appName: String,
     val summary: String,
     val body: String,
-    val desktopEntry: String?,
+    val appId: String?,
     val actions: List<Pair<String, String>>,
     val transient: Boolean,
     val attachment: String?,
@@ -122,9 +123,13 @@ private data class PendingNotify(
     val urgent: Boolean,
     val category: String?,
     val kdeEvent: String?,
+    /** It updates a notification already shown (`replaces_id`). */
     val replaces: Boolean,
     val atMs: Long,
 )
+
+/** The notification last posted under one app name and title. */
+private data class LastSeen(val atMs: Long, val body: String)
 
 /** Unwrap D-Bus [Variant]s (possibly nested) to their value. */
 internal fun unwrapVariant(v: Any?): Any? {
@@ -277,7 +282,7 @@ internal class NotificationMonitorState(
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
     private val pending = ConcurrentHashMap<CallKey, PendingNotify>()
-    private val lastSeen = ConcurrentHashMap<String, Long>()
+    private val lastSeen = ConcurrentHashMap<String, LastSeen>()
     private val crossDedupe = CrossSourceDedupe()
 
     fun onNotifyCall(caller: String?, serial: Long, params: Array<Any?>?) {
@@ -291,7 +296,7 @@ internal class NotificationMonitorState(
             appName = params[0] as? String ?: "",
             summary = summary,
             body = params[4] as? String ?: "",
-            desktopEntry = dictString(params.getOrNull(6), "desktop-entry"),
+            appId = dictString(params.getOrNull(6), "desktop-entry") ?: dictString(params.getOrNull(6), "x-kde-appname"),
             actions = parseNotifyActions(params.getOrNull(5)),
             transient = dictBool(params.getOrNull(6), "transient"),
             attachment = imageAttachment(params.getOrNull(6)),
@@ -299,7 +304,7 @@ internal class NotificationMonitorState(
             urgent = criticalUrgency(params.getOrNull(6)),
             category = dictString(params.getOrNull(6), "category"),
             kdeEvent = kdeEvent(params.getOrNull(6)),
-            replaces = ((params[1] as? Number)?.toLong() ?: 0L) != 0L,
+            replaces = (params[1] as? Number)?.toLong()?.let { it != 0L } == true,
             atMs = now,
         )
     }
@@ -320,14 +325,16 @@ internal class NotificationMonitorState(
         // bridge them (otherwise the watch would show the alert twice).
         if (p.appName == STOANDL_DESKTOP_ONLY_APP) return
         // Plasma <= 6.6 turns a portal notification (already bridged) into a Notify as well.
-        if (!crossDedupe.admitFdo(p.desktopEntry, p.summary, now)) return
-        val dedupeKey = "${p.appName}|${p.summary}"
-        val prev = lastSeen.put(dedupeKey, now)
-        if (lastSeen.size > 512) lastSeen.entries.removeIf { now - it.value > 1_000L }
-        if (prev == null || now - prev >= 200L) {
+        if (!crossDedupe.admitFdo(p.appId, p.summary, now)) return
+        val prev = lastSeen.put("${p.appName}|${p.summary}", LastSeen(now, p.body))
+        if (lastSeen.size > 512) lastSeen.entries.removeIf { now - it.value.atMs > 1_000L }
+        // One notification seen twice, or updated in quick steps. Two texts under one title at once are neither:
+        // Spacebar posts everything that came in while the modem was off in one go, each as "Message from Anna".
+        val repeated = prev != null && now - prev.atMs < 200L && (p.replaces || p.body == prev.body)
+        if (!repeated) {
             emit(NotificationEvent.Posted(IncomingNotification(
                 id, p.appName, p.summary, p.body,
-                source = NotifSource.FDO, owner = server, appId = p.desktopEntry, actions = p.actions,
+                source = NotifSource.FDO, owner = server, appId = p.appId, actions = p.actions,
                 transient = p.transient, attachment = p.attachment, voiceNote = p.voiceNote,
                 urgent = p.urgent, category = p.category, kdeEvent = p.kdeEvent, replaces = p.replaces,
             )))

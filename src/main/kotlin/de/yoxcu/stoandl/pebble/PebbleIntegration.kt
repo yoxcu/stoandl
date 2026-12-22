@@ -38,7 +38,10 @@ import de.yoxcu.stoandl.config.ConfigApply
 import de.yoxcu.stoandl.config.changedConfigFields
 import de.yoxcu.stoandl.config.fileEdits
 import de.yoxcu.stoandl.notification.AppNamePlacements
+import de.yoxcu.stoandl.notification.ChatMutes
 import de.yoxcu.stoandl.notification.GlobalMute
+import de.yoxcu.stoandl.notification.desktopChat
+import de.yoxcu.stoandl.notification.isSpacebar
 import de.yoxcu.stoandl.notification.NotificationFilters
 import de.yoxcu.stoandl.notification.NotificationImageStore
 import de.yoxcu.stoandl.notification.bannerTitleFor
@@ -472,6 +475,8 @@ class PebbleIntegration(
     private val appNamePlacements = AppNamePlacements(File(StoandlConfig.configDir(), "notification-app-name"))
     // "Mute all for a while", apart from the per-app mutes (own file under configDir; set via NotifSetMuteAll).
     private val globalMute = GlobalMute(File(StoandlConfig.configDir(), "notification-muted-until"))
+    // Single chats muted from the wrist (own file under configDir; lifted via UnmuteChat).
+    private val chatMutes = ChatMutes(File(StoandlConfig.configDir(), "notification-chat-mutes.json"))
     // Secret store for CalDAV passwords: the system keyring (org.freedesktop.secrets) when it's unlocked,
     // else a 0600 file under the config dir (kept OUT of backups). So a password never sits in
     // stoandl.conf or a backup tarball. Used by the live calendar sources + the source-CRUD methods.
@@ -783,8 +788,9 @@ class PebbleIntegration(
             mutedUntil = { globalMute.mutedUntil() },
             hostSilenced = { hostDnd.isOn() },
             bannerTitle = { bannerTitleFor(libPebble.watchesIfLoaded()) },
+            chatMutes = chatMutes,
         )
-        wristActions.attach(WatchActionRouter(routeTable, notifOwners, notifDao, timelineNotifDao, scope, notificationImages))
+        wristActions.attach(WatchActionRouter(routeTable, notifOwners, notifDao, timelineNotifDao, scope, notificationImages, chatMutes = chatMutes))
         // Extension supervisor: constructed now (so the control service can reach it); started below.
         extensionManager = ExtensionManager(
             extDir = File(StoandlConfig.configDir(), "ext"),
@@ -2731,7 +2737,7 @@ class PebbleIntegration(
     private fun registerControlService() {
         try {
             // Exported through timeSlowCalls, which logs any method that takes SLOW_DBUS_CALL_MS or longer.
-            val control = StoandlControlImpl(libPebbleRef, callArbiter, weatherSyncRef, watchPrefsControlRef, calendarSyncRef, firmwareControl, languageControl, screenshotControl, logsControl, watchTasks, debugControl, developerControl, notificationAppsControl, globalMute, healthExporterRef, batteryStoreRef, heartbeatStoreRef, extensionManager, scope, pairingGate, pairingState, pairingConfirmation, requireConfirm, pairingResult, bondCache, syncControl, notificationFilters, watchNotifier, { mprisMusicControl }, ::wakeups, voiceControl, ttsService, pluginControl, vibePatterns, manualDisconnect, { quietTimeLink?.held == true }, ::watchUpdateRunning, chatControl, storeService) { libPebble.bluetoothEnabled.value.enabled() }
+            val control = StoandlControlImpl(libPebbleRef, callArbiter, weatherSyncRef, watchPrefsControlRef, calendarSyncRef, firmwareControl, languageControl, screenshotControl, logsControl, watchTasks, debugControl, developerControl, notificationAppsControl, globalMute, chatMutes, healthExporterRef, batteryStoreRef, heartbeatStoreRef, extensionManager, scope, pairingGate, pairingState, pairingConfirmation, requireConfirm, pairingResult, bondCache, syncControl, notificationFilters, watchNotifier, { mprisMusicControl }, ::wakeups, voiceControl, ttsService, pluginControl, vibePatterns, manualDisconnect, { quietTimeLink?.held == true }, ::watchUpdateRunning, chatControl, storeService) { libPebble.bluetoothEnabled.value.enabled() }
             serviceConn.exportObject(STOANDL_OBJECT_PATH, timeSlowCalls(StoandlControl::class.java, control))
             log.info { "D-Bus control service registered at $STOANDL_OBJECT_PATH" }
         } catch (e: Exception) {
@@ -3128,8 +3134,8 @@ internal class DbusNotificationListenerConnection(
         // so they're only offered when that server has the method; otherwise a button that always
         // fails would be worse than none. The canned list is filled in by WatchNotifier.
         val caps = desktopOwner.capabilitiesFor(notification)
-        val reply = inlineReplyLabel(notification.actions)
-            ?.takeIf { caps.invokeReply }?.let { ReplySpec(label = it) }
+        val replyLabel = inlineReplyLabel(notification.actions)
+        val reply = replyLabel?.takeIf { caps.invokeReply }?.let { ReplySpec(label = it) }
         val actions = desktopWristActions(notification.actions, caps, openActionOn(), MAX_WRIST_ACTIONS)
         // Where the app name goes (notification.app_name), per-app mute/style and the "Mute" action
         // are applied in WatchNotifier. The desktop ref rides in the route as the owner token, so a
@@ -3150,10 +3156,12 @@ internal class DbusNotificationListenerConnection(
                 title = chat?.person ?: notification.summary,
                 subtitle = chat?.person?.let { chat.conversation },
                 sender = chat?.conversation,
+                chat = desktopChat(notification, chat, takesReply = replyLabel != null),
                 // The watch draws text; a body the desktop draws as markup is converted first.
                 body = if (markup) markupToPlainText(notification.body) else notification.body,
                 actions = actions,
                 reply = reply,
+                appIcon = TimelineIcon.GenericSms.takeIf { isSpacebar(notification) },
                 transient = notification.transient,
                 image = image,
                 urgent = notification.urgent,
@@ -3194,7 +3202,7 @@ private class LateNotificationActions : JvmNotificationActions {
         router?.canReplyToDisplayedNotification(at) ?: false
 }
 
-/** App actions offered on the wrist besides Reply, Open, Mute and Dismiss. */
+/** App actions offered on the wrist besides Reply, Open, the two Mutes and Dismiss. */
 private const val MAX_WRIST_ACTIONS = 3
 
 /** How long a call's notification waits for the call itself to be reported. */
@@ -3205,8 +3213,8 @@ private const val CALL_WAIT_MS = 1_500L
 internal fun isDialerApp(dialerApps: List<String>, appName: String, appId: String?): Boolean =
     dialerApps.any { it.equals(appName, ignoreCase = true) || (appId != null && it.equals(appId, ignoreCase = true)) }
 
-internal fun perAppIcon(code: String?, appName: String): TimelineIcon =
-    code?.let(::timelineIconOf) ?: iconForApp(appName)
+internal fun perAppIcon(code: String?, appName: String, appIcon: TimelineIcon? = null): TimelineIcon =
+    code?.let(::timelineIconOf) ?: appIcon ?: iconForApp(appName)
 
 
 
@@ -3669,6 +3677,7 @@ private class StoandlControlImpl(
     // Null when notification.per_app is off.
     private val notificationAppsControl: NotificationAppsControl?,
     private val globalMute: GlobalMute,
+    private val chatMutes: ChatMutes,
     // Null when health.export is off (no exporter to re-project on demand).
     private val healthExporterRef: AtomicReference<HealthExporter?>,
     // Battery insights sources: heartbeat (primary) is preferred; the GATT-level series is the fallback.
@@ -4326,6 +4335,10 @@ private class StoandlControlImpl(
 
     override fun NotifMuteAllStatus(): String =
         globalMute.mutedUntil()?.let { "muted:${it.epochSeconds}" } ?: "none:"
+
+    override fun ListChatMutes(): List<String> = chatMutes.list()
+
+    override fun UnmuteChat(key: String): String = chatMutes.unmute(key)
 
     override fun NotifSetStyle(query: String, color: String, icon: String, vibe: String): String =
         notificationAppsControl?.setStyle(query, color, icon, vibe)

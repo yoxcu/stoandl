@@ -184,7 +184,7 @@ private fun printUsage() {
     row("", "hide show")
     row("store", "sources search info install updates")
     row("settings", "list · set <id> <value> · reset")
-    row("notif", "list mute unmute style vibe-test filter")
+    row("notif", "list mute unmute chats style vibe-test filter")
     row("chat", "list add remove move status send")
     row("ext", "list install enable disable")
     row("", "restart uninstall config")
@@ -1198,7 +1198,7 @@ private fun renderProgressBar(label: String, pct: Int) {
     System.out.flush()
 }
 
-/** Dispatch `stoandl notif ...`: `styles` (offline), else `list`/`mute`/`unmute`/`mute-all`/`unmute-all`/`style`/`images`. */
+/** Dispatch `stoandl notif ...`: `styles` (offline), else `list`/`mute`/`unmute`/`mute-all`/`unmute-all`/`chats`/`unmute-chat`/`style`/`images`. */
 private fun ctlNotif(rest: List<String>) {
     val sub = rest.firstOrNull() ?: "list"
     // `styles` lists the available colours/icons/vibes — generated from the enums, fully offline
@@ -1209,8 +1209,10 @@ private fun ctlNotif(rest: List<String>) {
             "list" -> {
                 val (muted, until) = splitStatus(control.NotifMuteAllStatus())
                 until.toLongOrNull()?.takeIf { muted == "muted" }?.let { epoch ->
-                    val at = LocalDateTime.ofEpochSecond(epoch, 0, ZoneId.systemDefault().rules.getOffset(java.time.Instant.ofEpochSecond(epoch)))
-                    println("All notifications muted until ${at.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))} (stoandl notif unmute-all)\n")
+                    println("All notifications muted until ${localMinute(epoch)} (stoandl notif unmute-all)\n")
+                }
+                control.ListChatMutes().size.takeIf { it > 0 }?.let { n ->
+                    println("$n chat${if (n == 1) "" else "s"} muted (stoandl notif chats)\n")
                 }
                 printNotifList(control.NotifList())
             }
@@ -1264,6 +1266,22 @@ private fun ctlNotif(rest: List<String>) {
                     System.err.println("Usage: stoandl notif mute-all <30m|1h|2d|today>  ·  stoandl notif unmute-all"); System.exit(EXIT_USAGE); return
                 }
                 handleStatusResponse(control.NotifSetMuteAll(spec))
+            }
+            // The chats the wrist's "Mute <chat>" muted.
+            "chats" -> {
+                val rows = control.ListChatMutes().map { it.split('\t') } // key \t app \t chat \t until
+                if (rows.isEmpty()) println("No chat is muted. The watch offers it on a message: Mute <chat> 1h.")
+                else {
+                    println("  %-12s  %-16s  %-16s  %s".format("KEY", "UNTIL", "APP", "CHAT"))
+                    rows.forEach { f -> println("  %-12s  %-16s  %-16s  %s".format(f[0], localMinute(f[3].toLong()), f[1], f[2])) }
+                }
+            }
+            "unmute-chat" -> {
+                val key = rest.drop(1).joinToString(" ")
+                if (key.isBlank()) {
+                    System.err.println("Usage: stoandl notif unmute-chat <key|chat>  ('stoandl notif chats' lists them)"); System.exit(EXIT_USAGE); return
+                }
+                handleStatusResponse(control.UnmuteChat(key))
             }
             "style" -> {
                 val query = rest.getOrNull(1)
@@ -1335,12 +1353,16 @@ private fun ctlNotif(rest: List<String>) {
                 }
             }
             else -> {
-                System.err.println("Usage: stoandl notif <list|styles|mute <app> [spec]|unmute <app>|mute-all <30m|1h|2d|today>|unmute-all|style <app> [--color <c>] [--icon <i>] [--vibe <v>] [--app-name <a>]|images <app> on|off|default|vibes|vibe-test <v>|vibe-add <name> <ms,…>|vibe-remove <name>|filter <list|add|remove>>")
+                System.err.println("Usage: stoandl notif <list|styles|mute <app> [spec]|unmute <app>|mute-all <30m|1h|2d|today>|unmute-all|chats|unmute-chat <key|chat>|style <app> [--color <c>] [--icon <i>] [--vibe <v>] [--app-name <a>]|images <app> on|off|default|vibes|vibe-test <v>|vibe-add <name> <ms,…>|vibe-remove <name>|filter <list|add|remove>>")
                 System.exit(EXIT_USAGE)
             }
         }
     }
 }
+
+/** [epoch] seconds as the local date and minute. */
+private fun localMinute(epoch: Long): String =
+    java.time.Instant.ofEpochSecond(epoch).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
 
 // ---- chat group (the watch's Send Text app over ModemManager) --------------------------------------
 

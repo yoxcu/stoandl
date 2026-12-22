@@ -6,6 +6,7 @@ import de.yoxcu.stoandl.calendar.TodoWriter
 import de.yoxcu.stoandl.config.ConfList
 import de.yoxcu.stoandl.dbus.sendDesktopNotification
 import de.yoxcu.stoandl.imaging.ImageSource
+import de.yoxcu.stoandl.notification.chatOfMessage
 import de.yoxcu.stoandl.pebble.NotifAction
 import de.yoxcu.stoandl.pebble.NotifOwner
 import de.yoxcu.stoandl.pebble.NotifOwnerRegistry
@@ -13,6 +14,7 @@ import de.yoxcu.stoandl.pebble.NotifRequest
 import de.yoxcu.stoandl.pebble.ReplySpec
 import de.yoxcu.stoandl.pebble.WatchNotifier
 import de.yoxcu.stoandl.pebble.launchConfirmed
+import de.yoxcu.stoandl.pebble.timelineIconOf
 import de.yoxcu.stoandl.plugin.HostPluginAccess
 import de.yoxcu.stoandl.secret.SecretStore
 import de.yoxcu.stoandl.util.ConfFile
@@ -1210,9 +1212,10 @@ internal fun notifRequestOf(params: JsonObject, defaultApp: String): NotifReques
         // no longer read: the firmware offers Voice on any watch with a microphone regardless.
         ReplySpec(canned, r.str("label") ?: "Reply")
     }
+    val title = params.str("title") ?: ""
     return NotifRequest(
         appName = params.str("appName") ?: defaultApp,
-        title = params.str("title") ?: "",
+        title = title,
         body = params.str("body") ?: "",
         subtitle = params.str("subtitle"),
         actions = actions,
@@ -1228,6 +1231,7 @@ internal fun notifRequestOf(params: JsonObject, defaultApp: String): NotifReques
         urgent = params["urgent"]?.jsonPrimitive?.booleanOrNull == true,
         // What the watch's history groups by (PebbleOS 4.39+), typically the conversation.
         sender = params.str("sender"),
+        chat = chatOfMessage(params.str("iconCode")?.let(::timelineIconOf), params.str("sender"), title),
     )
 }
 

@@ -229,7 +229,8 @@ only while its Group by Sender setting (watch pref `notifGroupingRange`) is not 
 on the watch under Settings → Notifications, or with `stoandl settings` on PebbleOS 4.48 or later. Up to
 PebbleOS 4.47 it isn't drawn on the card; a Pebble Time 2 from 4.48 draws it as a message's banner title, with
 the title as the card's title under it. It is cut to 64 bytes. The Matrix extension sends a group room's name
-and nothing for a DM.
+and nothing for a DM. The watch's "Mute <chat> 1h" action mutes the `sender`, or without one the title of a
+notification with a messaging `iconCode` (a DM's person); an email `iconCode` never gets it.
 
 `reply.cannedReplies` may be empty: the host then uses `notification.canned_replies`. The list is cut
 after the last whole item that fits the firmware's 512 bytes. `reply.label` (optional, default `Reply`)

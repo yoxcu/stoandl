@@ -1590,7 +1590,7 @@ send, and `stoandl chat send` sends one by hand. A send the modem hasn't confirm
 wrist and its outcome arrives later as a notification. No internet egress, but the carrier may charge, and the
 messages don't appear in Spacebar's or Chatty's history (they never pass through an SMS app). Turning it off again
 removes the Chat app from the locker and withdraws the replies record. Linux has no starred contacts, so nothing
-seeds the list. Reading and replying to received SMS is not part of it.
+seeds the list. Replying to a received SMS is [its own path](#reply-to-an-sms-from-the-watch-spacebar-on-plasma).
 
 Off-device: `ModemChatPlatformTest` (a mock ModemManager on a private bus: the message's properties, Send, Delete,
 a slow Send given up, availability as the modem and its Messaging interface come and go), `ChatControlTest`,
@@ -1955,6 +1955,42 @@ Pebbles to verify. _To be tested._ Known gaps before multi-watch is fully usable
   range first; a classic watch pairs via the BR/EDR inquiry, which no
   longer waits for an arming BLE watch._
 
+### Mute one chat from the watch
+
+_Implemented — to be tested ([TESTING.md §5.112](../TESTING.md)):_ a chat message carries **Mute *chat* 1h** on the
+watch, right before *Mute app 1h*. It holds back that chat's notifications for an hour, on this device, and
+nothing else of the app. The chat is the group room, or the person of a direct chat: NeoChat's by its title
+(a pushed "Person (Room)" too), the Matrix extension's rooms and people, an SMS's writer (Spacebar), and for any
+other app the title of a notification that takes an inline reply. A mail or a system notice has none, and a
+chat named like its app gets the app's only. Chats are told apart by app and exact name, so two rooms of the same
+name in one app are one chat. The mute works whatever `notification.per_app` says (the app's own is only offered
+while that is on), survives a daemon restart, and an allow filter still gets through. A muted voice message isn't
+transcribed. `stoandl notif chats` lists the muted chats, `stoandl notif unmute-chat <key|chat>` lifts one, and the
+GUI's Alerts tab shows a *Muted chats* card while there is one. Stored in `notification-chat-mutes.json` in the
+config directory, readable by its owner only.
+
+Off-device: `ChatMutesTest`, `ChatMuteActionTest` (also the fullest notification, 8 actions, against the firmware's
+2044-byte message limit), `ChatTitleTest`; the GUI's mock smoke lifts one.
+
+### Reply to an SMS from the watch (Spacebar on Plasma)
+
+_Implemented — to be tested ([TESTING.md §5.113](../TESTING.md)):_ an incoming SMS that Spacebar announces is
+answered like any other message ([Reply to desktop notifications](#reply-to-desktop-notifications)): *Reply*, then a
+canned reply, emoji or dictation, and Spacebar sends it, so it is in its history too. stoandl sends nothing itself
+and `chat.enabled` (the watch's own Send Text app) isn't needed. It takes two patches, neither in a KDE release: the
+`InvokeReply` one in plasma-workspace, and one in Spacebar that gives its notification a reply action
+(`KNotificationReplyAction`). Without either, and on GNOME, there is no *Reply* on an SMS. A sender that is a
+name ("DHL") has none, as no SMS reaches it. In a group conversation the title names the writer, but the reply goes
+to the group. The lock screen doesn't matter. The wrist says *Sent* once Plasma took the text; when the modem then
+refuses it, Spacebar's own "Message not sent" notification follows. Leave Spacebar out of `call.dialer_apps`.
+
+With it, an SMS has the chat icon and is laid out as a message on a Time 2 (PebbleOS 4.48), and several
+messages from one person that arrive at once all reach the watch: those within 0.2 s of each other used to be
+taken for one, in any app.
+
+Off-device: `SmsReplyTest` (Spacebar's `Notify` through the monitor to the watch, and the wrist's text to a fake
+patched Plasma on a private bus), `NotificationMonitorStateTest`.
+
 ## Not yet implemented
 
 ### Send text / reply
@@ -1966,15 +2002,14 @@ works everywhere, GNOME included, is **per-channel, bypassing the notification b
 ([`examples/extensions/matrix`](../examples/extensions/matrix), mautrix-go + pure-Go goolm; long-poll
 `/sync` → watch, canned reply → same room, E2EE handled), in daily use and signed off on the watch
 ([TESTING.md §5.26, §5.49, §5.71](../TESTING.md)). Sending **SMS** from the watch's own Send Text app goes through
-ModemManager ([above](#send-text-from-the-watch-sms-through-modemmanager), to be tested); replying to a received SMS is still to build. The watch side is shared by every channel (a `Response` action
+ModemManager ([above](#send-text-from-the-watch-sms-through-modemmanager), to be tested); replying to a received one goes through Spacebar on a patched Plasma ([above](#reply-to-an-sms-from-the-watch-spacebar-on-plasma), to be tested). The watch side is shared by every channel (a `Response` action
 carrying canned text). _(The reply *mechanism* — the Extensions umbrella — is done, above.)_
 
 ### Per-chat notification settings
 
-Mute/style per *conversation*, not just per app (e.g. mute one noisy Matrix room while keeping the
-rest). The per-app store keys on the app name; per-chat needs a finer key. Free-text **muting** per
-conversation already works today via the global notification filters (`stoandl notif filter add
-"(?i)noisy room" block`); what's still missing is per-conversation **styling** (color/icon/vibe) and a
+Mute/style per *conversation*, not just per app. An hour's mute is there
+([above](#mute-one-chat-from-the-watch), to be tested), and a lasting one works via the global notification filters
+(`stoandl notif filter add "(?i)noisy room" block`); what's still missing is per-conversation **styling** (color/icon/vibe) and a
 robust **Matrix**-native path with real room ids (matrix-nio / a direct integration that shares the
 listener with the per-channel reply item above), rather than the fragile free-text summary/body match.
 

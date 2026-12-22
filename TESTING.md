@@ -55,6 +55,8 @@ Still open:
 | 5.109, 5.118 | Interrupted firmware install goes on | a Core watch, a `.pbz` of its version, room to walk away |
 | 5.110 | libpebble3 `7c25578be` merge, Kotlin 2.5.0 | the OnePlus 6, the Time 2 and the Time Steel |
 | 5.111 | Alarms and timers of KDE's Clock | KClock on a Plasma Mobile phone |
+| 5.112 | Mute one chat from the watch | NeoChat with two rooms and a DM, the Matrix extension |
+| 5.113 | Reply to an SMS | the OnePlus 6 with a SIM, the patched Plasma and Spacebar, a second phone |
 | 5.5s, 5.5s2 | Quick Launch Nothing and Unassigned | a watch on fw ≥ 4.38, one below |
 
 ## 0. Setup & conventions
@@ -3439,3 +3441,40 @@ itself`, `KClock: snooze/dismiss from the watch for …`, `Suppressed KClock's n
 | 5.111q | The watch away | 5.111a with the watch out of range; stop the alarm; come back | No alert for the alarm that is over. |
 | 5.111r | Timer with a command | A timer of 1 minute with the command `sleep 30`, locked | The watch alerts 2-3 s after the sound starts, not after 30 s. *Stop* works once the command has ended, before that it says Failed. |
 | 5.111s | The watch's Quiet Time | Quiet Time on on the watch; 5.111a | The card shows without a vibration (the watch's own rule). |
+
+## 5.112 Mute one chat from the watch  ⚠️ UNVERIFIED (needs NeoChat with two group rooms and a direct chat, the Matrix extension, the Time 2)
+
+A message's action menu has *Mute <chat> 1h* before *Mute <app> 1h*. Off-device: `ChatMutesTest`, `ChatMuteActionTest`,
+`ChatTitleTest`. Log: `Muted a chat of 'NeoChat' for 1h from watch action`, then per held-back message `Muted
+notification from NeoChat (this chat until …)`.
+
+| # | Test | Steps | Expected |
+|---|------|-------|----------|
+| 5.112a | A group room | a message in room A; on the watch open its actions, *Mute A 1h*; then messages in A, in room B and a DM | The menu reads Reply, Mute A 1h, Mute NeoChat 1h (Dismiss first, as ever); the wrist shows "Muted for 1h". Nothing more from A; B and the DM arrive. |
+| 5.112b | From a push | NeoChat not running, A still muted; another member writes in A | Nothing on the watch ("Person (A)" is the same chat). |
+| 5.112c | A direct chat | *Mute <person> 1h* on a DM; that person writes in the DM and in a group | The DM is silent, the group arrives. |
+| 5.112d | See and lift it | `stoandl notif list`; `stoandl notif chats`; the GUI's Alerts tab; Unmute there; then mute again and `stoandl notif unmute-chat "<chat>"` | "1 chat muted", the chat with its end; the *Muted chats* card shows it and goes when lifted; messages arrive again both times. |
+| 5.112e | Restart and end | mute A; `systemctl --user restart stoandl`; a message in A; wait out the hour | Still muted after the restart; the first message after the hour arrives and `notif chats` is empty. `ls -l ~/.config/stoandl/notification-chat-mutes.json` shows `-rw-------`. |
+| 5.112f | Matrix extension | with the extension: mute a room, then a DM's person | Each mutes only itself; NeoChat's room of the same name isn't touched. |
+| 5.112g | Not a chat | a mail, `notify-send Test hi`, a system notice | Only *Mute <app> 1h*. |
+| 5.112h | Per-app settings off | `stoandl daemon set notification.per_app false`; a message | *Mute <chat> 1h* is there, *Mute <app> 1h* isn't; it mutes. |
+| 5.112i | Voice message | mute a chat, a voice message in it | Nothing on the watch, no `Voice message:` line in the log. |
+
+## 5.113 Reply to an SMS from the watch  ⚠️ UNVERIFIED (needs the OnePlus 6 with a SIM, plasma-workspace with `InvokeReply`, Spacebar with the reply-action patch, a second phone, the Time 2)
+
+Spacebar's notification carries `inline-reply`; stoandl hands the wrist's text to plasmashell's `InvokeReply`, and
+Spacebar sends it. Off-device: `SmsReplyTest`, `NotificationMonitorStateTest`. Log: `Notification server :1.x:
+InvokeAction=true, InvokeReply=true`, `Replied to D-Bus notification <id> from watch item …`.
+
+| # | Test | Steps | Expected |
+|---|------|-------|----------|
+| 5.113a | Dictated reply | the second phone sends an SMS; on the watch Reply, dictate | The SMS shows with the chat icon and the actions Open, Reply, Mute <name> 1h, Mute Spacebar 1h. The wrist shows *Sent*; the second phone gets exactly the dictated text, once; it is in Spacebar's conversation, which is marked as read; the phone's notification closes. |
+| 5.113b | Canned reply, phone locked | the same with the phone locked and its screen off | As a. |
+| 5.113c | Late reply | answer from the watch's notification history after the phone's popup is gone; then again after dismissing the notification on the phone | The first is sent while the notification is still in the phone's history with its reply field; otherwise the wrist says *Already closed*, and nothing is sent. |
+| 5.113d | A name as the sender | an SMS from an alphanumeric sender (a parcel service) | No *Reply*; *Mute <sender> 1h* is there. |
+| 5.113e | It can't be sent | reply with the SIM off (`mmcli -m any -d` after the SMS arrived) | *Sent* on the wrist, then Spacebar's "Message not sent" arrives on the watch, without Reply or a chat to mute. |
+| 5.113f | Several at once | airplane mode on; the second phone sends three SMS; airplane mode off | All three reach the watch. |
+| 5.113g | Group conversation | somebody writes in an MMS group; reply | The title names the writer; the reply goes to the group. **Record** whether the wrist makes that clear enough. |
+| 5.113h | Sender info hidden | Spacebar's settings: don't show the sender; an SMS | "New message" with *Reply* and only *Mute Spacebar 1h*. |
+| 5.113i | The phone in another language | switch Plasma's language to one that translates Spacebar's name too (French, Dutch), log in again; an SMS | *Mute <name> 1h* has the name only, not the whole title; the chat icon is there. |
+| 5.113j | On the Time 2 (4.48) | look at a's card | **Record** the banner: the title is Spacebar's "Message from <name>". |

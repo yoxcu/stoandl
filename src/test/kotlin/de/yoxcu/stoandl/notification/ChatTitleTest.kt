@@ -2,9 +2,13 @@ package de.yoxcu.stoandl.notification
 
 import de.yoxcu.stoandl.notification.AppNamePlacement.HEADER
 import de.yoxcu.stoandl.notification.AppNamePlacement.SMALL
+import de.yoxcu.stoandl.dbus.IncomingNotification
+import io.rebble.libpebblecommon.packets.blobdb.TimelineIcon
+import org.freedesktop.dbus.types.UInt32
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** NeoChat's title split into the person and the conversation: a wrong split puts a bridge's tag in the
@@ -18,6 +22,47 @@ class ChatTitleTest {
         assertTrue(isNeoChat("Whatever", "org.kde.neochat.desktop"))
         assertFalse(isNeoChat("Element", "im.riot.Riot"))
         assertFalse(isNeoChat("Demo", null))
+    }
+
+    private fun posted(app: String, title: String, appId: String? = null) =
+        IncomingNotification(UInt32(1), app, title, "hi", appId = appId)
+
+    @Test
+    fun `the chat to mute is NeoChat's room, an SMS's writer, else the title of what takes a reply`() {
+        val room = neoChatTitle("Bob (Team)", fromPush = true)
+        assertEquals("Team", desktopChat(posted("NeoChat", "Bob (Team)"), room, takesReply = true))
+        assertEquals("Ann", desktopChat(posted("Telegram Desktop", "Ann"), null, takesReply = true))
+        assertNull(desktopChat(posted("Thunderbird", "Ann"), null, takesReply = false), "a mail is no chat")
+        assertNull(desktopChat(posted("System Settings", "Updates available"), null, takesReply = false))
+        // An alphanumeric sender takes no reply and can still be muted.
+        assertEquals("DHL", desktopChat(posted("Spacebar", "Message from DHL", "spacebar"), null, takesReply = false))
+        assertEquals("Ann", desktopChat(posted("Spacebar", "Message from Ann", "spacebar"), null, takesReply = true))
+        // Who wrote is hidden, or it is no message: nothing to tell one chat from another by.
+        assertNull(desktopChat(posted("Spacebar", "New message", "spacebar"), null, takesReply = true))
+        assertNull(desktopChat(posted("Spacebar", "Message not sent", "spacebar"), null, takesReply = false))
+    }
+
+    @Test
+    fun `Spacebar's title gives its writer in any of its languages`() {
+        assertEquals("Ann (Work)", spacebarSender("Message from Ann (Work)"))
+        assertEquals("0170 1234567", spacebarSender("Nachricht von 0170 1234567"))
+        assertEquals("Ann", spacebarSender("Message de Ann"))
+        assertEquals("Ann", spacebarSender("來自 Ann 的簡訊"))
+        assertEquals("Ann", spacebarSender("Ann(e)ren mezua"))
+        assertNull(spacebarSender("Message from "))
+        assertNull(spacebarSender("Neue Nachricht"))
+        assertNull(spacebarSender("1 Attachment"))
+    }
+
+    @Test
+    fun `an extension's chat is the room it names, or a messaging icon's title`() {
+        val element = TimelineIcon.NotificationElement
+        assertEquals("Book club", chatOfMessage(element, "Book club", "Ann"))
+        assertEquals("Book club", chatOfMessage(null, "Book club", "Ann"))
+        assertEquals("Ann", chatOfMessage(element, null, "Ann"))
+        assertEquals("Ann", chatOfMessage(element, " ", "Ann"))
+        assertNull(chatOfMessage(null, null, "What's the weather?"), "an answer card, though it takes a reply")
+        assertNull(chatOfMessage(TimelineIcon.GenericEmail, "Ann", "Invoice"))
     }
 
     @Test
