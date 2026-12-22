@@ -54,6 +54,8 @@ Still open:
 | 5.108, 5.46k | NeoChat's voice messages as text; the Matrix extension's sent once | a NeoChat with the `x-neochat-voice-message` hint, a local speech model, somebody to send voice messages |
 | 5.109, 5.118 | Interrupted firmware install goes on | a Core watch, a `.pbz` of its version, room to walk away |
 | 5.110 | libpebble3 `7c25578be` merge, Kotlin 2.5.0 | the OnePlus 6, the Time 2 and the Time Steel |
+| 5.114 | Open a .pbw from the file manager or browser | the OnePlus 6, a desktop; 5.114h the Flatpak |
+| 5.115 | App pages in the GUI | the OnePlus 6, a desktop, a third-party app with settings |
 | 5.5s, 5.5s2 | Quick Launch Nothing and Unassigned | a watch on fw ≥ 4.38, one below |
 
 ## 0. Setup & conventions
@@ -2127,9 +2129,9 @@ in an upstream checkout.
 | 5.48k | Suspend | phone suspended for an hour with a subscribed watchface | After resume the values refresh within a minute (no stuck stale data). |
 | 5.48l | OAuth (own app) | register a Todoist app (redirect `http://127.0.0.1:47811/oauth`), write `~/.config/stoandl/oauth/todoist.conf`, install the todoist plugin pbw, sign in from its settings page | The browser opens Todoist's consent page; after it, "Signed in"; the plugin lists tasks; after the access token expires it refreshes without a new sign-in. Without the file: the plugin reports it can't sign in. |
 | 5.48m | Effective status | plugins on, policy `ask_if_exfiltrating`; an app that read Calendar (no network) and one that asked for a domain; `stoandl perms list <each>` | Calendar `auto` for the first, the domain `waiting` for the second; after `perms allow` it reads `granted`, after `perms deny` `denied`, after `perms reset` back to `waiting`. A manifest-v2 app's global `Internet` row (if it asked for one) reads `blocked`. |
-| 5.48n | Closed app's request | 5.48f, close the app on the watch before answering; `stoandl perms` | The request is still listed with `[not running]`; no watch/desktop prompt is (re)posted for it; the GUI shows a banner "(asked earlier, while it was open)" and a badge on the app's Permissions button. Allow in the GUI → the app works next launch, the banner and badge go away. |
+| 5.48n | Closed app's request | 5.48f, close the app on the watch before answering; `stoandl perms` | The request is still listed with `[not running]`; no watch/desktop prompt is (re)posted for it; the GUI shows a banner "(asked earlier, while it was open)" and an *asks permission* chip on the app's row. Allow in the GUI → the app works next launch, the banner and chip go away. |
 | 5.48o | Ask later | 5.48f with the app running; `stoandl perms later <app>` (or the banner's Later) | The watch and desktop prompts are retracted and not reposted while the app keeps asking; `perms` shows `[put off]`; the GUI banner goes, the badge stays; the app stays refused. `perms reset <app> <key>` → it asks again. |
-| 5.48p | GUI permissions dialog | Apps & Faces → the Permissions button on an app with grants | Lists each permission with its status ("Allowed automatically", "Waiting for your answer", …) and "used N min ago"; Allow/Deny on undecided rows, the switch on decided ones and Reset all take effect (`perms list` agrees) and the dialog refreshes. With plugins off the button only shows for an app with a waiting request, and the dialog says permissions are off. |
+| 5.48p | GUI permissions dialog | Apps & Faces → an app with grants → Permissions | Lists each permission with its status ("Allowed automatically", "Waiting for your answer", …) and "used N min ago"; Allow/Deny on undecided rows, the switch on decided ones and Reset all take effect (`perms list` agrees) and the dialog refreshes. With plugins off the row only shows for an app with a waiting request, and the dialog says permissions are off. |
 | 5.48q | Signal | GUI open, answer or put off a request from the CLI; start/stop the asking app | The banners update without a refresh (PermissionRequestsChanged). |
 
 ## 5.49 Extension secrets and keepAwake  ✅ Signed off by daily use (2026-12-16)
@@ -3168,7 +3170,7 @@ to plain letters by the firmware's own table (fw `ec240e08a`) before the byte ca
 
 ## 5.101 Hide a watchapp from the watch launcher  ⚠️ UNVERIFIED (needs a Core watch (the Time 2) and a Classic one (the Time Steel) with a third-party watchapp; 5.101d a watch on fw ≥ 4.46 and a `.pbw` whose menu icon is over 8 KiB)
 
-`SetAppHidden` (`stoandl apps hide|show`, the GUI's eye button on a watchapp row) calls libpebble3's
+`SetAppHidden` (`stoandl apps hide|show`, the GUI's switch on a watchapp's page) calls libpebble3's
 `setAppHiddenInLauncher` (upstream `54497071`), which sets the locker entry's launcher-visibility flag (AppDB flag
 `0x2`) and re-syncs the entry; no firmware gate. The flag is a column of the Room 58 database that came with the
 `1117046d` merge (5.97a: rolling the jar back past it wipes the database). System apps, watchfaces and plugin-only
@@ -3406,3 +3408,35 @@ same log lines and CLI output, the watches and SpO2 minutes kept.
 | 5.110e | Dictation and health | Dictate a reply on the wrist; `stoandl health sync`, then `stoandl health` | The text arrives; today's steps and sleep are there. |
 | 5.110f | Send Text | Only with `chat.enabled` on: 5.104a's send with a canned reply | The SMS arrives and the wrist shows *Sent*. |
 | 5.110g | musl | On the OnePlus 6: start the daemon; `stoandl status`; `grep -c __isnan /tmp/stoandl.log` | It starts and answers; the count is 0. |
+
+## 5.114 Open a .pbw from the file manager or browser  ⚠️ UNVERIFIED (needs the OnePlus 6 with the packaged GUI and a connected watch, a desktop, and for 5.114h the Flatpak)
+
+The GUI package installs the file type `application/x-pebble-app` (`*.pbw`) and opens it (`stoandl-gui %F`): it reads
+the app's name from the file, asks, and starts the usual sideload task. Off-device: `tst_pbwfile` (paths, URLs, the
+name, refusals), the mock smoke started with a `.pbw`, and by hand against the mock: a second launch handing its file to
+the first, a GUI from before this change, the daemon down and coming up, several files.
+
+| # | Test | Steps | Expected |
+|---|------|-------|----------|
+| 5.114a | File type | After installing the package: `gio info -a standard::content-type app.pbw`, `xdg-mime query default application/x-pebble-app` | `application/x-pebble-app` and `de.yoxcu.stoandl.gui.desktop`. If not, `update-mime-database` / `update-desktop-database` didn't run. |
+| 5.114b | From the file manager | GUI closed: tap a `.pbw` in the file manager | stoandl opens and asks "Install <name>?" with version, developer and file name. Cancel: nothing is installed. Again, Install: "Installing <name>…", then the result; the app opens on the watch. |
+| 5.114c | From the browser | Download a `.pbw` and open it from the browser's download list, the GUI already open on another tab, then minimised | The open window comes to the front and asks; no second window. |
+| 5.114d | Several files | Select three `.pbw` files, open them with stoandl | One question listing all three; Install puts them on the watch one after the other, each with its result. |
+| 5.114e | Daemon down | `systemctl --user stop stoandl`, tap a `.pbw`, then Start daemon in the question | The question says stoandl isn't running and Install is off; once it is up, Install works. |
+| 5.114f | No watch | `stoandl watch disconnect`, install a `.pbw` this way; `stoandl watch connect` | It is added to the list ("Not yet" on its page) and goes to the watch on the connect. |
+| 5.114g | Not an app | `stoandl-gui firmware.pbz`; a `.zip` or web page renamed to `.pbw`; a file that is gone | "Can't install <file>: …", no question. |
+| 5.114h | Flatpak | The same as b and c with the Flatpak; then *Install .pbw* on the Apps tab | Both install: the daemon on the host can open the `/run/user/<uid>/doc/…` path. |
+
+## 5.115 App pages in the GUI  ⚠️ UNVERIFIED (needs the OnePlus 6 and a desktop, a connected watch with a third-party app that has settings, plugins on, and for 5.115e an app from the store with an update)
+
+A Faces/Apps row opens the app's page and keeps one button. Off-device: the GUI's mock smoke (`stoandl-smoke: app page
+…`) and screenshots at 360×740 and 1100×760.
+
+| # | Test | Steps | Expected |
+|---|------|-------|----------|
+| 5.115a | Rows on the phone | Apps → Faces, then Apps, held upright | Names are readable, chips sit under them, one button at the right. A tap on the row opens its page; the button shows the face or launches the app and opens no page. |
+| 5.115b | The page | Open a third-party app's page | Icon, name, developer and version; type, on the watch, installed from, UUID. Launch, Settings and Remove in the toolbar; Settings opens the app's page in the browser. |
+| 5.115c | Launcher and place | Turn *Show in watch launcher* off and on; Move to top, down, up | The watch's launcher follows each; "N of M" counts along; the first and last place disable their buttons. |
+| 5.115d | Remove | Remove → Cancel; Remove → Remove | Cancel changes nothing. The app leaves the watch and the page closes by itself. `stoandl apps remove` with the page open closes it too. |
+| 5.115e | Store, permissions, data usage | Open each from the page (Store page shows only with the store on) | The store page with Update; the permissions dialog; Data usage with only this app, opened. "Waiting for your answer" while it asks for a permission. |
+| 5.115f | Desktop | A wide window: open an app, then another from the list beside it | The second replaces the first; Back returns to the list. |

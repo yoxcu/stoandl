@@ -103,8 +103,8 @@ stopped (a watchface's PKJS, a plugin read, often running for a second) stays up
 desktop until 5 minutes after it appeared, and answering it there still decides it. It goes at once when
 answered elsewhere or put off. A prompt lists every request on the desktop; on the watch, a list too long
 for it ends in "and N more — answer in stoandl" and offers only Deny. A request from an app that has since closed stays waiting:
-`stoandl perms` lists it (`[not running]`), and the GUI shows it as a banner and a badge on the app's
-Permissions button. **Later** (`perms later`) stops asking about a request without deciding it: no more
+`stoandl perms` lists it (`[not running]`), and the GUI shows it as a banner and an "asks permission" chip
+on the app's row. **Later** (`perms later`) stops asking about a request without deciding it: no more
 prompts or banners, the app stays refused, and the app's permission page still offers Allow / Deny.
 
 `perms list` (and the GUI's per-app Permissions dialog) shows each permission's effective status:
