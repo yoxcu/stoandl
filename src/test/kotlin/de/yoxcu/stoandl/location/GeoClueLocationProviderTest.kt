@@ -186,7 +186,8 @@ class GeoClueLocationProviderTest {
         assertNotNull(p.fix(GeoClueAccuracy.CITY, timeout = 5.seconds, maxAge = 5.minutes))
         assertEquals(emptyList(), session.log, "cached street fix serves a city request")
         session.accuracies = listOf(10.0)
-        assertNotNull(p.fix(GeoClueAccuracy.EXACT, timeout = 5.seconds, maxAge = 5.minutes))
+        // The linger keeps the stop from racing the assertion.
+        assertNotNull(p.fix(GeoClueAccuracy.EXACT, timeout = 5.seconds, maxAge = 5.minutes, linger = 10.seconds))
         assertEquals(listOf("start ${GeoClueAccuracy.EXACT}"), session.log, "a street fix can't serve an exact request")
         p.stop()
     }
