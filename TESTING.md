@@ -3426,6 +3426,7 @@ the first, a GUI from before this change, the daemon down and coming up, several
 | 5.114f | No watch | `stoandl watch disconnect`, install a `.pbw` this way; `stoandl watch connect` | It is added to the list ("Not yet" on its page) and goes to the watch on the connect. |
 | 5.114g | Not an app | `stoandl-gui firmware.pbz`; a `.zip` or web page renamed to `.pbw`; a file that is gone | "Can't install <file>: …", no question. |
 | 5.114h | Flatpak | The same as b and c with the Flatpak; then *Install .pbw* on the Apps tab | Both install: the daemon on the host can open the `/run/user/<uid>/doc/…` path. |
+| 5.114i | During another install | While a store install or a sideload from the GUI runs, open a `.pbw` and press Install | "Another install is running; this comes next", then it installs. |
 
 ## 5.115 App pages in the GUI  ⚠️ UNVERIFIED (needs the OnePlus 6 and a desktop, a connected watch with a third-party app that has settings, plugins on, and for 5.115e an app from the store with an update)
 
@@ -3440,3 +3441,4 @@ A Faces/Apps row opens the app's page and keeps one button. Off-device: the GUI'
 | 5.115d | Remove | Remove → Cancel; Remove → Remove | Cancel changes nothing. The app leaves the watch and the page closes by itself. `stoandl apps remove` with the page open closes it too. |
 | 5.115e | Store, permissions, data usage | Open each from the page (Store page shows only with the store on) | The store page with Update; the permissions dialog; Data usage with only this app, opened. "Waiting for your answer" while it asks for a permission. |
 | 5.115f | Desktop | A wide window: open an app, then another from the list beside it | The second replaces the first; Back returns to the list. |
+| 5.115g | Plugin-only app | 5.48e's stocks `.pbw`: its row and page | No launch button; type *Plugin, runs on this device*, no "On the watch" and no place in the watch's list; Settings, Permissions and Remove work. |
