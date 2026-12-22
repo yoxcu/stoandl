@@ -22,11 +22,14 @@ private val log = KotlinLogging.logger {}
  *
  * Persisted as epoch milliseconds in `<configDir>/notification-muted-until`, so a restart inside the mute
  * stays muted; resuming (or the time passing) makes it inert, and a resume deletes the file.
+ *
+ * [onChanged] runs after a mute or a resume, not when the time passes: whoever shows the mute knows its end.
  */
 class GlobalMute(
     private val file: File,
     private val clock: () -> Instant = { Clock.System.now() },
     private val zone: () -> ZoneId = { ZoneId.systemDefault() },
+    private val onChanged: () -> Unit = {},
 ) {
     @Volatile private var until: Instant? = load()
 
@@ -91,7 +94,9 @@ class GlobalMute(
                 Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
             }
         }
+        val changed = until != next
         until = next
+        if (changed) onChanged()
     }
 
     private companion object {

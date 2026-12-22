@@ -474,7 +474,10 @@ class PebbleIntegration(
     // Per-app overrides of notification.app_name (own file under configDir; set live via NotifSetAppName).
     private val appNamePlacements = AppNamePlacements(File(StoandlConfig.configDir(), "notification-app-name"))
     // "Mute all for a while", apart from the per-app mutes (own file under configDir; set via NotifSetMuteAll).
-    private val globalMute = GlobalMute(File(StoandlConfig.configDir(), "notification-muted-until"))
+    private val globalMute = GlobalMute(
+        File(StoandlConfig.configDir(), "notification-muted-until"),
+        onChanged = { emit(StoandlControl.NotifMuteAllChanged(STOANDL_OBJECT_PATH)) },
+    )
     // Single chats muted from the wrist (own file under configDir; lifted via UnmuteChat).
     private val chatMutes = ChatMutes(File(StoandlConfig.configDir(), "notification-chat-mutes.json"))
     // Secret store for CalDAV passwords: the system keyring (org.freedesktop.secrets) when it's unlocked,
@@ -2766,12 +2769,14 @@ class PebbleIntegration(
     private fun startSignalEmitters() {
 
         // WatchesChanged: poke when the watch list's name/state/battery/transport signature changes
-        // (the records ListWatches returns, so any GUI-visible change re-fetches), or LinkPause does.
+        // (the records ListWatches returns, so any GUI-visible change re-fetches), or LinkPause or
+        // FindWatchRinging does.
         combine(
             libPebble.watches.map { devices -> devices.joinToString("\n", transform = ::watchRecord) },
             manualDisconnect.paused,
             quietTimeLink?.heldState ?: flowOf(false),
-        ) { records, manual, quiet -> Triple(records, manual, quiet) }
+            callArbiter.get()?.shown?.map { it == TEST_CALL } ?: flowOf(false),
+        ) { records, manual, quiet, ringing -> listOf(records, manual, quiet, ringing) }
             .distinctUntilChanged()
             .drop(1)
             .onEach { emit(StoandlControl.WatchesChanged(STOANDL_OBJECT_PATH)) }
@@ -4777,6 +4782,8 @@ private class StoandlControlImpl(
             },
         ))
     }
+
+    override fun FindWatchRinging(): Boolean = callArbiter.get()?.shown?.value == TEST_CALL
 
     private fun findPkjsApp(query: String): PKJSApp? {
         val apps = currentPkjsApps()

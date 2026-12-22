@@ -49,6 +49,19 @@ class GlobalMuteTest {
     }
 
     @Test
+    fun `a mute and a resume are announced with the new state in place, nothing else is`() {
+        val announced = mutableListOf<Instant?>()
+        lateinit var m: GlobalMute
+        m = GlobalMute(file, clock = { now }, zone = { zone }, onChanged = { announced += m.mutedUntil() })
+        m.set("1h")
+        m.set("1h") // the same end
+        m.set("always")
+        m.set("never")
+        m.set("never")
+        assertEquals(listOf(Instant.parse("2026-10-19T13:10:00Z"), null), announced)
+    }
+
+    @Test
     fun `per-app states and nonsense are refused without changing anything`() {
         val m = mute()
         for (spec in listOf("always", "weekdays", "weekends", "tomorrow")) {

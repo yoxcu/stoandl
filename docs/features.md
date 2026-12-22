@@ -1573,6 +1573,22 @@ page: what it is, whether it is on the watch, where it came from, and everything
 settings, permissions, data usage, the store page with an update, *Show in watch launcher*, its place in the watch's
 list, remove). The row keeps one button, which launches the app or shows the face; its states are chips under the name.
 
+### Quick settings tiles on Plasma Mobile
+
+_Implemented — to be tested ([TESTING.md §5.116](../TESTING.md)):_ stoandl-gui installs two tiles for the action
+drawer (not the Flatpak, whose files plasmashell doesn't see). They show up after Plasma restarts, at the end of
+the list; System Settings orders and hides them like Plasma's own.
+
+- **Watch** says *Connected · 80%*, *Disconnected* or *stoandl isn't running*, and is lit while notifications reach
+  the watch. A tap pauses all of them for an hour (*Paused until 15:00*), another lets them through again; with
+  `notification.forward` off (*Notifications off*) a tap turns it on. A long press opens the app, and so does a tap
+  when there is nothing to switch.
+- **Find my watch** rings the watch and stops it again. It is in the drawer only while a watch is connected, and goes
+  back to *Tap to ring* when a button on the watch ends the ring.
+
+They ask the daemon when the drawer opens and when it signals a change (`NotifMuteAllChanged` is new, and
+`WatchesChanged` now covers the ring), never on a timer while the drawer is closed.
+
 ### Hide a watchapp from the watch launcher
 
 _Implemented — to be tested ([TESTING.md §5.101](../TESTING.md)):_ as in the official app (libpebble3 `54497071`,

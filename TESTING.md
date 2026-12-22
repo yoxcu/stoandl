@@ -59,6 +59,8 @@ Still open:
 | 5.113 | Reply to an SMS | the OnePlus 6 with a SIM, the patched Plasma and Spacebar, a second phone |
 | 5.114 | Open a .pbw from the file manager or browser | the OnePlus 6, a desktop; 5.114h the Flatpak |
 | 5.115 | App pages in the GUI | the OnePlus 6, a desktop, a third-party app with settings |
+
+| 5.116 | Quick settings tiles on Plasma Mobile | the OnePlus 6 with stoandl-gui installed as a package |
 | 5.5s, 5.5s2 | Quick Launch Nothing and Unassigned | a watch on fw ≥ 4.38, one below |
 
 ## 0. Setup & conventions
@@ -3514,3 +3516,25 @@ A Faces/Apps row opens the app's page and keeps one button. Off-device: the GUI'
 | 5.115e | Store, permissions, data usage | Open each from the page (Store page shows only with the store on) | The store page with Update; the permissions dialog; Data usage with only this app, opened. "Waiting for your answer" while it asks for a permission. |
 | 5.115f | Desktop | A wide window: open an app, then another from the list beside it | The second replaces the first; Back returns to the list. |
 | 5.115g | Plugin-only app | 5.48e's stocks `.pbw`: its row and page | No launch button; type *Plugin, runs on this device*, no "On the watch" and no place in the watch's list; Settings, Permissions and Remove work. |
+
+## 5.116 Quick settings tiles on Plasma Mobile  ⚠️ UNVERIFIED (needs the OnePlus 6 on Plasma Mobile 6.8 with stoandl-gui from the `.apk` (or `cmake --install`), and a watch)
+
+The tiles are QML inside plasmashell (`gui/plasma-mobile/`). Off-device: `gui/tests/plasma-mobile/run.sh`, on stubs and
+(`--plasma`) on Alpine's Plasma Mobile 6.8.4 with its own D-Bus module, quick settings model and tile delegates against
+the mock daemon: states, taps, long press, a daemon that stops and comes back. Not seen there: a real action drawer or
+lock screen, the app's launch, and what it costs a phone that sleeps. Warnings: `journalctl --user -b | grep -i stoandl.quicksetting`.
+
+| # | Test | Steps | Expected |
+|---|------|-------|----------|
+| 5.116a | They appear | Install, `systemctl --user restart plasma-plasmashell`, open the drawer; then System Settings → the quick settings page | *Watch* and *Find my watch* at the end of the drawer, each with its icon in the text colour (light and dark). Both can be moved and hidden in System Settings. |
+| 5.116b | Status | Compare with `stoandl watch list`; walk out of range and back | *Connected · n%*, lit; then *Disconnected* (the list and the app say connecting), not lit, and *Find my watch* is gone; both come back. |
+| 5.116c | Pause | Tap *Watch*; `stoandl notif test`; tap again; `stoandl notif test` | *Paused until HH:MM*, an hour on; nothing on the watch. Then lit again and the notification arrives. The GUI's chip on the Watch tab follows at once, as the tile follows `stoandl notif mute-all 30m`. |
+| 5.116d | A pause ends | `stoandl notif mute-all 1m`; look at once, close the drawer, open it after two minutes | *Connected* again. |
+| 5.116e | Forwarding off | `stoandl daemon set notification.forward false`; tap *Watch* | *Notifications off*; the tap turns it on (`stoandl daemon get notification.forward`). |
+| 5.116f | Find | Tap *Find my watch*; tap again; tap, then press a button on the watch | The watch rings, *Ringing, tap to stop*; it stops; the third time the tile goes back to *Tap to ring* by itself. |
+| 5.116g | Find during a call | During a real call on the watch tap *Find my watch* | *Can't ring now*; the call stays on the watch. |
+| 5.116h | Open the app | Long press on each tile, with stoandl-gui closed and with it open in the background; tap *Watch* while disconnected | The drawer closes and the app comes to the front. **Record** whether the launch splash stays (up to 8 s) when it was open already. |
+| 5.116i | No daemon | `systemctl --user stop stoandl`; open the drawer; tap *Watch*; start it again | *stoandl isn't running*, no *Find my watch*; the tap opens the app and does not start the daemon. After the start both are back without opening the drawer again. |
+| 5.116j | Locked | On the lock screen: drawer, tap and long press *Watch* | The tap pauses and resumes. A long press does the same and doesn't open the app. |
+| 5.116k | Reordered while out of range | Watch out of range; move a quick setting in System Settings; come back | **Record** whether *Find my watch* shows twice: Plasma Mobile 6.8 keeps a hidden tile's old copy when it reloads them (fixed on its master). A Plasma restart clears it. |
+| 5.116l | A night | Drawer closed, the phone asleep, watch connected | No more wakeups than before (`stoandl` and plasmashell in `powertop` or the wakeup sources); no warnings in the journal. |
