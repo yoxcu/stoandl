@@ -31,6 +31,24 @@ class NotificationMonitorStateTest {
         assertEquals(listOf("default" to "Open"), second.actions)
     }
 
+    /** Spacebar posts all that came in while the modem was off in one go, each titled by who wrote it. */
+    @Test
+    fun `two messages from one person at once both arrive, a repeat and a quick update don't`() {
+        var serial = 1L
+        fun post(body: String, replaces: Long = 0) {
+            val call = notify("Spacebar", "Message from Ann").also { it[1] = UInt32(replaces); it[4] = body }
+            state.onNotifyCall(":1.10", serial, call)
+            state.onReturn(":1.37", ":1.10", serial) { arrayOf(UInt32(40 + serial)) }
+            serial++
+            now += 20
+        }
+        post("On my way"); post("Bring milk"); post("Bring milk"); post("Bring milk!", replaces = 42)
+        assertEquals(listOf("On my way", "Bring milk"), posted().map { it.body })
+        now += 200
+        post("Bring milk")
+        assertEquals(3, posted().size)
+    }
+
     @Test
     fun `the owner of a notification is the server that answered`() {
         state.onNotifyCall(":1.10", 3, notify("NeoChat", "hi"))

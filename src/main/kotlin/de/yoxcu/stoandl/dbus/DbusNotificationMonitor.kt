@@ -114,8 +114,13 @@ private data class PendingNotify(
     val voiceNote: String?,
     val urgent: Boolean,
     val category: String?,
+    /** It updates a notification already shown (`replaces_id`). */
+    val replaces: Boolean,
     val atMs: Long,
 )
+
+/** The notification last posted under one app name and title. */
+private data class LastSeen(val atMs: Long, val body: String)
 
 /** Unwrap D-Bus [Variant]s (possibly nested) to their value. */
 internal fun unwrapVariant(v: Any?): Any? {
@@ -264,7 +269,7 @@ internal class NotificationMonitorState(
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
     private val pending = ConcurrentHashMap<CallKey, PendingNotify>()
-    private val lastSeen = ConcurrentHashMap<String, Long>()
+    private val lastSeen = ConcurrentHashMap<String, LastSeen>()
     private val crossDedupe = CrossSourceDedupe()
 
     fun onNotifyCall(caller: String?, serial: Long, params: Array<Any?>?) {
@@ -285,6 +290,7 @@ internal class NotificationMonitorState(
             voiceNote = voiceNoteFile(params.getOrNull(6)),
             urgent = criticalUrgency(params.getOrNull(6)),
             category = dictString(params.getOrNull(6), "category"),
+            replaces = (params[1] as? Number)?.toLong()?.let { it != 0L } == true,
             atMs = now,
         )
     }
@@ -306,10 +312,12 @@ internal class NotificationMonitorState(
         if (p.appName == STOANDL_DESKTOP_ONLY_APP) return
         // Plasma <= 6.6 turns a portal notification (already bridged) into a Notify as well.
         if (!crossDedupe.admitFdo(p.desktopEntry, p.summary, now)) return
-        val dedupeKey = "${p.appName}|${p.summary}"
-        val prev = lastSeen.put(dedupeKey, now)
-        if (lastSeen.size > 512) lastSeen.entries.removeIf { now - it.value > 1_000L }
-        if (prev == null || now - prev >= 200L) {
+        val prev = lastSeen.put("${p.appName}|${p.summary}", LastSeen(now, p.body))
+        if (lastSeen.size > 512) lastSeen.entries.removeIf { now - it.value.atMs > 1_000L }
+        // One notification seen twice, or updated in quick steps. Two texts under one title at once are neither:
+        // Spacebar posts everything that came in while the modem was off in one go, each as "Message from Anna".
+        val repeated = prev != null && now - prev.atMs < 200L && (p.replaces || p.body == prev.body)
+        if (!repeated) {
             emit(NotificationEvent.Posted(IncomingNotification(
                 id, p.appName, p.summary, p.body,
                 source = NotifSource.FDO, owner = server, appId = p.desktopEntry, actions = p.actions,

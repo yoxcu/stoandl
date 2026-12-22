@@ -167,6 +167,7 @@ class DesktopNotifOwner(
     private val syncDismissals: () -> Boolean = { false },
     /** Clears a watch item dismissed on the desktop ([WatchNotifier.retract]). */
     private val retract: suspend (Uuid) -> Unit = {},
+    private val openBus: () -> DBusConnection = ::openSessionBus,
 ) : NotifOwner {
     override val id = "desktop"
     private val log = KotlinLogging.logger {}
@@ -401,6 +402,6 @@ class DesktopNotifOwner(
         val existing = conn
         if (existing != null && existing.isConnected()) return existing
         existing?.disconnect()
-        return openSessionBus().also { conn = it }
+        return openBus().also { conn = it }
     }
 }

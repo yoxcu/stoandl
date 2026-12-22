@@ -3294,6 +3294,7 @@ private val appIconMappings: List<Pair<String, TimelineIcon>> = listOf(
     "kmail" to TimelineIcon.GenericEmail,
     "sms" to TimelineIcon.GenericSms,
     "messages" to TimelineIcon.GenericSms,
+    "spacebar" to TimelineIcon.GenericSms,
     "phone" to TimelineIcon.IncomingPhoneCall,
 )
 
