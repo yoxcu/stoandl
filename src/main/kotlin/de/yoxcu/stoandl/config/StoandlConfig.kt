@@ -126,6 +126,10 @@ data class StoandlConfig(
     /** Move a call answered on the watch to the loudspeaker through callaudiod, unless a headset or Bluetooth
      *  audio is in use. Off by default. Read per call ([de.yoxcu.stoandl.dbus.CallSpeaker]). */
     val callAnswerOnSpeaker: Boolean,
+    /** KClock's ringing alarms and timers alert the watch ([de.yoxcu.stoandl.dbus.KClockMonitor]). On by default. */
+    val alarmsAlerts: Boolean,
+    /** KClock's next alarm as a timeline pin. Off by default. */
+    val alarmsPin: Boolean,
     /** The watch's Send Text app sends SMS through ModemManager ([de.yoxcu.stoandl.calls.ModemChatPlatform]): the
      *  SupportsSendTextApp capability and libpebble3's chat support. Off by default; restart-scoped. */
     val chatEnabled: Boolean,
@@ -544,6 +548,8 @@ data class StoandlConfig(
                 dialerApps = list("call.dialer_apps", DEFAULT_DIALER_APPS),
                 callDndAllow = list("call.dnd_allow"),
                 callAnswerOnSpeaker = parseBool(map["call.answer_on_speaker"]),
+                alarmsAlerts = map["alarms.alerts"]?.let { parseBool(it) } ?: true,
+                alarmsPin = parseBool(map["alarms.pin"]),
                 chatEnabled = parseBool(map["chat.enabled"]),
                 chatReplies = list("chat.replies", DEFAULT_CHAT_REPLIES).ifEmpty { DEFAULT_CHAT_REPLIES },
                 vcardPaths = list("contacts.vcard_paths", DEFAULT_VCARD_PATHS).map(::expandTilde),
@@ -698,6 +704,8 @@ data class StoandlConfig(
                     (if (cfg.notificationWindowState) ", windowState=true" else "") +
                     (if (cfg.callDndAllow.isNotEmpty()) ", callDndAllow=${cfg.callDndAllow.size}" else "") +
                     (if (cfg.callAnswerOnSpeaker) ", answerOnSpeaker=true" else "") +
+                    (if (!cfg.alarmsAlerts) ", alarmAlerts=off" else "") +
+                    (if (cfg.alarmsPin) ", alarmPin=true" else "") +
                     (if (cfg.chatEnabled) ", chat=true" else "") +
                     (if (!cfg.alertsEnabled) ", alerts=off"
                      else listOfNotNull(

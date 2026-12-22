@@ -77,6 +77,8 @@ back unchanged.
 | Calls | `call.dnd_allow` | list | live | read per incoming call by `DndCallFilter` while the host is in Do Not Disturb; numbers match exactly, names against the vCard contacts | _(empty)_ |
 | Calls | `call.answer_on_speaker` | toggle | live | read as each watch-answered call starts (`CallSpeaker`, callaudiod; not with a headset or Bluetooth audio, told by pactl) | `false` |
 | Calls | `contacts.vcard_paths` | list | live | `ContactResolver` re-reads on its file-signature check | `~/.local/share/kpeoplevcard` |
+| Alarms and timers | `alarms.alerts` | toggle | live | `serviceForConfigKey` → `applyAlarms` restarts `KClockMonitor`; off clears the card on the watch | `true` |
+| Alarms and timers | `alarms.pin` | toggle | live | the same; off removes the pin | `false` |
 | Chat | `chat.enabled` | toggle | **restart** | a `JvmHost` claim (`chatSupported`, with the `ModemChatPlatform` it builds) and the `SupportsSendTextApp` capability, read once when `init()` builds libpebble3 | `false` |
 | Chat | `chat.replies` | list | live | projected (`chatCannedResponses`); ChatManager rewrites the Send Text app's replies record | `What's up?,On the way!,Ready?,I'm here.,Where are you?` |
 | Messages from stoandl | `alerts.enabled` and `alerts.pairing`, `alerts.bluetooth`, `alerts.extensions`, `alerts.permissions`, `alerts.battery_full`, `alerts.scan_failed` | toggle | live | read per alert via `alertsAllow` | `true` |

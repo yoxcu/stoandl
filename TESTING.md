@@ -54,6 +54,7 @@ Still open:
 | 5.108, 5.46k | NeoChat's voice messages as text; the Matrix extension's sent once | a NeoChat with the `x-neochat-voice-message` hint, a local speech model, somebody to send voice messages |
 | 5.109, 5.118 | Interrupted firmware install goes on | a Core watch, a `.pbz` of its version, room to walk away |
 | 5.110 | libpebble3 `7c25578be` merge, Kotlin 2.5.0 | the OnePlus 6, the Time 2 and the Time Steel |
+| 5.111 | Alarms and timers of KDE's Clock | KClock on a Plasma Mobile phone |
 | 5.5s, 5.5s2 | Quick Launch Nothing and Unassigned | a watch on fw ≥ 4.38, one below |
 
 ## 0. Setup & conventions
@@ -3406,3 +3407,32 @@ same log lines and CLI output, the watches and SpO2 minutes kept.
 | 5.110e | Dictation and health | Dictate a reply on the wrist; `stoandl health sync`, then `stoandl health` | The text arrives; today's steps and sleep are there. |
 | 5.110f | Send Text | Only with `chat.enabled` on: 5.104a's send with a canned reply | The SMS arrives and the wrist shows *Sent*. |
 | 5.110g | musl | On the OnePlus 6: start the daemon; `stoandl status`; `grep -c __isnan /tmp/stoandl.log` | It starts and answers; the count is 0. |
+
+## 5.111 Alarms and timers of KDE's Clock  ⚠️ UNVERIFIED (needs the Time 2 and the OnePlus 6 with KClock; not run against a real kclockd yet)
+
+`alarms.alerts` (default on) alerts the watch while an alarm or timer of KClock rings (`dbus/KClockMonitor.kt`,
+`alarms/KClockRings.kt`), `alarms.pin` (default off) pins the next alarm. The interface was read from KClock's source and
+tried against a fake kclockd only, so 5.111a comes first. `busctl --user tree org.kde.kclockd` lists the alarms and
+timers (it starts kclockd if it isn't running). Log lines: `KClock: alarm '…' rings`, `KClock: … stopped ringing by
+itself`, `KClock: snooze/dismiss from the watch for …`, `Suppressed KClock's notification '…'`, `Alarm pin: …`. Keep
+`STOANDL_LOG=DEBUG`. Off-device: `KClockRingsTest`, `KClockMonitorTest`, `KClockForwardTest`.
+
+| # | Test | Steps | Expected |
+|---|------|-------|----------|
+| 5.111a | Alarm, screen locked | An alarm "Work" in two minutes; lock the phone | The watch buzzes long five times and shows "Work" with the alarm's time and the alarm clock icon, actions Snooze, Stop, Mute Clock 1h, Dismiss. The phone shows KClock's full-screen window. |
+| 5.111b | Snooze on the wrist | 5.111a, Snooze | The sound stops, the card goes, and it rings again after the snooze time, with a new card. KClock's window on the lock screen stays (known limit). |
+| 5.111c | Stop on the wrist | 5.111a, Stop; the same with an alarm that repeats | The sound stops, the card goes. A one-time alarm is off in KClock, a repeating one still on for its next day. |
+| 5.111d | Dismiss on the wrist | 5.111a, Dismiss | As Stop. |
+| 5.111e | Stopped on the phone | 5.111a, then Dismiss, and once Snooze, in KClock's window | The card disappears from the watch within a second or two. |
+| 5.111f | Nobody reacts | An alarm with a ring duration of 1 minute, left alone | When the sound stops the card goes (INFO `… stopped ringing by itself`). A repeating alarm left like this rings on the watch again the next day. |
+| 5.111g | Unlocked: one alert | 5.111a with the phone unlocked | One alert on the watch, not two: INFO `Suppressed KClock's notification`. The phone's notification is there as before, and goes with Stop on the wrist. |
+| 5.111h | Timer | A timer of 1 minute, locked, then unlocked; once with a name | "Timer" (or its name) with "1m"; Stop ends it. |
+| 5.111i | Running timer | Start a timer of 3 minutes and close KClock (its notification counts down) | At most one card for the running timer on the watch, not one per second. |
+| 5.111j | Do Not Disturb | Phone in Do Not Disturb, the watch's Respect Phone Do Not Disturb on; 5.111a | It alerts all the same. |
+| 5.111k | Phone asleep | An alarm in 15 minutes, screen off, the phone suspended; `STOANDL_LOG=DEBUG` | The watch buzzes within a few seconds of the phone's sound. `sleep block taken: a KClock alarm or timer rings`, released right after the card was queued. |
+| 5.111l | Restart during the ring | 5.111a with a long ring duration; `systemctl --user restart stoandl`; then Stop | No second alert; Stop still works. |
+| 5.111m | Next-alarm pin | `stoandl daemon set alarms.pin true`; two alarms; change, snooze and turn off the next one | One pin "Alarm" or its name at the next alarm's time, under Alarms in the timeline; it follows each change and goes with the last alarm. With `false` it goes at once. |
+| 5.111n | Switch off during a ring | 5.111a, `stoandl daemon set alarms.alerts false` | The card goes, the phone rings on; the next ring reaches the watch only as KClock's notification, when unlocked. |
+| 5.111o | Never started | No alarm on, no timer: `pgrep kclockd` empty; restart stoandl | Still empty. |
+| 5.111p | Mute | Mute Clock on the wrist, then 5.111a | Nothing on the watch, also not KClock's own notification. |
+| 5.111q | The watch away | 5.111a with the watch out of range; stop the alarm; come back | No alert for the alarm that is over. |

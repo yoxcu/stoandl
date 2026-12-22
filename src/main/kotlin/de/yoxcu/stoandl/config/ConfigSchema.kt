@@ -354,6 +354,7 @@ private val S_FORWARDING = ConfigSection(P_NOTIF, "Forwarding")
 private val S_NOTIF_WATCH = ConfigSection(P_NOTIF, "On the watch")
 private val S_PER_APP = ConfigSection(P_NOTIF, "Per app")
 private val S_CALLS = ConfigSection(P_NOTIF, "Calls")
+private val S_ALARMS = ConfigSection(P_NOTIF, "Alarms and timers")
 private val S_CHAT = ConfigSection(P_NOTIF, "Chat")
 private val S_MESSAGES = ConfigSection(P_NOTIF, "Messages from stoandl")
 
@@ -511,6 +512,13 @@ val GUI_CONFIG_FIELDS: List<ConfigField> = listOf(
         help = "Numbers are matched on their last digits, so +49… and 0… forms both work; folders are searched " +
             "recursively. The default is Plasma Mobile's address book. Nothing leaves this device.",
         placeholder = "~/.local/share/kpeoplevcard") { it.vcardPaths },
+    toggle("alarms.alerts", S_ALARMS, "Alarms and timers",
+        "The watch buzzes when an alarm or timer of KDE's Clock rings",
+        help = "With Snooze and Stop for an alarm and Stop for a timer; Dismiss stops it too. Also while the screen is " +
+            "locked, when Clock posts no notification, and during Do Not Disturb. Stopping it here clears the watch.") { it.alarmsAlerts },
+    toggle("alarms.pin", S_ALARMS, "Next alarm on the timeline",
+        "A timeline pin for the next alarm in KDE's Clock",
+        help = "It moves when the alarm is changed or snoozed, and goes when no alarm is on.") { it.alarmsPin },
     toggle("chat.enabled", S_CHAT, "Send Text from the watch",
         "The watch's Send Text app sends SMS through this device's modem",
         help = "On the watch, pick a favourite, dictate or pick a reply, and it goes out as a real SMS through " +

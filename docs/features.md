@@ -1598,6 +1598,31 @@ a slow Send given up, availability as the modem and its Messaging interface come
 `ChatJvmTest` (the Chat locker row only while the host sends, a Send Text reply reaching the host's platform, no
 replies record unless Ready); the GUI's mock smoke adds, moves and removes a favourite.
 
+### Alarms and timers of KDE's Clock
+
+_Implemented — to be tested ([TESTING.md §5.111](../TESTING.md)):_ while an alarm or timer of KClock (Plasma Mobile's
+and KDE's clock) rings, the watch shows one alert with its name, the alarm's time or the timer's length, and *Snooze*
+and *Stop* (a timer: *Stop*). With the screen locked KClock opens a full-screen window and posts no notification, so
+until now such a ring never reached the watch. stoandl follows `org.kde.kclockd` on the session bus by its signals (no
+polling) and never starts it. The alert is urgent, so it passes Do Not Disturb and *Only when the screen is off or
+locked*; muting the app *Clock*, filters and pausing notifications hold it back as usual. *Dismiss* on the wrist stops
+the ring like *Stop* (KClock treats closing its own notification the same way). When the ring ends on the phone (dismissed,
+snoozed, its ring duration over, KClock gone), the card is cleared, and a press that comes too late is refused. With
+the screen unlocked KClock posts a notification as well; it isn't forwarded while the watch has the ring. Its
+notification for a *running* timer is still forwarded, once: KClock re-posts it every second with the time left, which
+used to be a new alert each second.
+
+`alarms.pin` (off by default) also puts the next alarm, snoozes included, on the timeline. Both switches are under
+Settings → Notifications › Alarms and timers.
+
+Known limits: KClock's full-screen window on the lock screen has no way to notice that the alarm was stopped elsewhere,
+so after *Stop* or *Snooze* on the wrist it stays open, silent, until closed there. When
+stoandl starts in the middle of a *snoozed* alarm's ring, it can't tell that ring from an alarm left alone hours ago
+and doesn't alert. A timer with a command is reported only once that command has ended, since KClock waits for it.
+
+Off-device: `KClockRingsTest`, `KClockMonitorTest` (a fake kclockd on a private bus), `KClockForwardTest`,
+`ConfigSchemaTest`.
+
 ### Watch list: case colour and shape, a firmware install's reboot
 
 As on the official app's watches screen, each known watch on the Watch tab leads with its case: a rounded

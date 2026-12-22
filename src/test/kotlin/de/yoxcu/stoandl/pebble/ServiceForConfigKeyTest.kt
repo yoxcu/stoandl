@@ -72,6 +72,12 @@ class ServiceForConfigKeyTest {
     }
 
     @Test
+    fun `the alarm switches restart the KClock follower, which clears what is off`() {
+        assertEquals("alarms", serviceForConfigKey("alarms.alerts"))
+        assertEquals("alarms", serviceForConfigKey("alarms.pin"))
+    }
+
+    @Test
     fun `the store switch and its stores re-project the download gate, the update check follows the config itself`() {
         assertEquals("store", serviceForConfigKey("store.enabled"))
         assertEquals("store", serviceForConfigKey("store.sources"))
