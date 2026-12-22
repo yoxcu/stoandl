@@ -795,7 +795,7 @@ class PebbleIntegration(
         libPebble = StoandlLibPebble(jvm.libPebble)
         libPebbleRef.set(libPebble)
         healthSettingsDao = jvm.healthSettings
-        firmwareControl = FirmwareControl(libPebbleRef, scope, { config }, notifyDesktop = { summary, body, action ->
+        firmwareControl = FirmwareControl(libPebbleRef, scope, { config }, pendingInstalls = jvm.pendingFirmwareInstalls, notifyDesktop = { summary, body, action ->
             // Desktop-only (not bridged to the watch): the watch gets a direct notif too.
             if (action == null) sendDesktopNotification(summary, body, STOANDL_DESKTOP_ONLY_APP)
             else sendActionableNotification(summary, body, action.first, onInvoke = action.second)

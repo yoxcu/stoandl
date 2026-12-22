@@ -9,9 +9,11 @@ import io.rebble.libpebblecommon.connection.ConnectedPebbleDeviceInRecovery
 import io.rebble.libpebblecommon.connection.FirmwareUpdateCheckResult
 import io.rebble.libpebblecommon.connection.LibPebble
 import io.rebble.libpebblecommon.connection.PebbleDevice
+import io.rebble.libpebblecommon.connection.endpointmanager.FirmwareInstall
 import io.rebble.libpebblecommon.connection.endpointmanager.FirmwareUpdateTrigger
 import io.rebble.libpebblecommon.connection.endpointmanager.FirmwareUpdater
 import io.rebble.libpebblecommon.connection.endpointmanager.FirmwareUpdater.FirmwareUpdateStatus
+import io.rebble.libpebblecommon.connection.endpointmanager.PendingFirmwareInstalls
 import io.rebble.libpebblecommon.database.entity.QuietTimeSchedule
 import io.rebble.libpebblecommon.metadata.WatchColor
 import io.rebble.libpebblecommon.metadata.WatchHardwarePlatform
@@ -65,10 +67,13 @@ class FirmwareAutoUpdateTest {
     /** Desktop notifications, as "summary|body|button" (button empty for none). */
     private val desktop = CopyOnWriteArrayList<String>()
 
+    /** libpebble3's record of unfinished installs. */
+    private val pending = PendingFirmwareInstalls()
+
     private val control = FirmwareControl(
         AtomicReference(fakeLibPebble()), scope, { config.get() },
         notifyDesktop = { summary, body, action -> desktop.add("$summary|$body|${action?.first.orEmpty()}") },
-        sourceOverride = { source }, nowMs = { clock.get() },
+        sourceOverride = { source }, nowMs = { clock.get() }, pendingInstalls = pending,
     )
 
     @AfterTest
@@ -96,6 +101,63 @@ class FirmwareAutoUpdateTest {
         clock.addAndGet(FirmwareControl.CHECK_TTL_MS)
         connect(watch("v4.41.1"))
         awaitFlashes(2)
+    }
+
+    @Test
+    fun anInstallTheLinkDroppedIsStartedAgainThreeTimesInAll() = runBlocking {
+        config.set(config.get().copy(firmwareNotify = false))
+        repeat(FirmwareControl.MAX_AUTO_STARTS) { n ->
+            connect(watch("v4.41.1"))
+            awaitFlashes(n + 1)
+            recordInstall(PendingFirmwareInstalls.Reason.Interrupted)
+        }
+        connect(watch("v4.41.1"))
+        settle()
+        assertEquals(FirmwareControl.MAX_AUTO_STARTS, flashed.size)
+        assertEquals(setOf(FirmwareUpdateTrigger.AutoUpdate), flashed.toSet())
+        assertEquals(emptyMap(), pending.all.value, "given up: no longer an interrupted install")
+    }
+
+    @Test
+    fun aDroppedInstallWaitsForTheWindow() = runBlocking {
+        config.set(config.get().copy(firmwareAutoUpdateWindow = "02:00-05:00", firmwareNotify = false))
+        clock.set(at(4, 50))
+        connect(watch("v4.41.1"))
+        awaitFlashes(1)
+        recordInstall(PendingFirmwareInstalls.Reason.Interrupted)
+        // Back after the window closed: not now.
+        clock.set(at(5, 10))
+        connect(watch("v4.41.1"))
+        settle()
+        assertEquals(1, flashed.size)
+        clock.set(at(3, 0))
+        connect(watch("v4.41.1"))
+        awaitFlashes(2)
+    }
+
+    @Test
+    fun aBuildThatDidNotBootIsNotStartedAgain() = runBlocking {
+        config.set(config.get().copy(firmwareNotify = false))
+        connect(watch("v4.41.1"))
+        awaitFlashes(1)
+        recordInstall(PendingFirmwareInstalls.Reason.DidNotBoot)
+        connect(watch("v4.41.1"))
+        settle()
+        assertEquals(1, flashed.size)
+    }
+
+    @Test
+    fun nothingComesOverTheUsersInterruptedInstall() = runBlocking {
+        recordInstall(PendingFirmwareInstalls.Reason.Interrupted, FirmwareUpdateTrigger.Sideload, "v4.40.0")
+        connect(watch("v4.41.1"))
+        settle()
+        assertEquals(0, flashed.size)
+        assertEquals(emptyList(), desktop, "nor is another version offered")
+        assertEquals(0, source.lookups.get())
+        // The user may still start something else.
+        assertEquals("ok:", control.update().take(3))
+        awaitFlashes(1)
+        assertEquals(listOf(FirmwareUpdateTrigger.Ui), flashed)
     }
 
     @Test
@@ -286,6 +348,15 @@ class FirmwareAutoUpdateTest {
         watches.value = emptyList()
         watches.value = listOf(dev)
         control.autoUpdateOrNotify(DAILY)
+    }
+
+    /** What libpebble3 records about the test watch's install. */
+    private fun recordInstall(
+        reason: PendingFirmwareInstalls.Reason,
+        trigger: FirmwareUpdateTrigger = FirmwareUpdateTrigger.AutoUpdate,
+        version: String = "v4.42.0",
+    ) {
+        pending.record(watch("v4.41.1").identifier, FirmwareInstall(found(version), Path(pbz.path), trigger), reason)
     }
 
     private suspend fun awaitFlashes(n: Int) = withTimeout(5.seconds) {

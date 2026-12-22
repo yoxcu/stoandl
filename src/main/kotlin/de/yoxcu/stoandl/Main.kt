@@ -1115,6 +1115,8 @@ private fun printFirmwareStatusOnce(resp: String) {
         "reboot" -> "Transfer complete — watch rebooting to apply"
         "prf" -> "Downgrade to $body: the watch is rebooting into recovery; it is installed from there once the watch reconnects"
         "failed" -> "Last firmware update failed: ${body.ifEmpty { "unknown error" }}"
+        "interrupted" -> "Install of $body interrupted: the watch disconnected. It goes on when the watch is back in range " +
+            "(an automatic install only inside its window)"
         "notready" -> body.ifEmpty { "No watch connected" }
         else -> resp
     }
@@ -1122,7 +1124,8 @@ private fun printFirmwareStatusOnce(resp: String) {
 }
 
 /** Polls FirmwareStatus() while a flash runs, rendering a progress bar in place. Treats `reboot:`
- *  (or a disconnect after activity) as success and `failed:` as failure. A downgrade (`prf:`) reboots
+ *  (or a disconnect after activity) as success and `failed:` as failure; `interrupted:` ends it too (exit 1,
+ *  not installed yet), since the watch may stay away for hours. A downgrade (`prf:`) reboots
  *  into recovery first and is flashed from there, so polling follows it across that reconnect. */
 private fun pollFirmwareStatus(control: StoandlControl) {
     var startMs = System.currentTimeMillis()
@@ -1160,6 +1163,13 @@ private fun pollFirmwareStatus(control: StoandlControl) {
             "failed" -> {
                 if (barShown) println()
                 System.err.println("Firmware update failed: ${body.ifEmpty { "unknown error" }}")
+                System.exit(1); return
+            }
+            // Before any activity it is a leftover of the install this one replaces.
+            "interrupted" -> if (sawActivity) {
+                if (barShown) println()
+                System.err.println("The watch disconnected before $body was installed. stoandl goes on when it is back " +
+                    "in range; see 'stoandl firmware status'.")
                 System.exit(1); return
             }
             "notready" -> if (sawActivity) {
@@ -3221,6 +3231,7 @@ private fun ctlStatus() = withControl { control ->
             kind == "idle" && body.startsWith("available ") -> "${body.removePrefix("available ")} available (stoandl firmware update)"
             kind in setOf("downloading", "waiting", "inprogress", "reboot", "prf") -> "updating ($kind${if (body.isNotBlank()) " $body" else ""})"
             kind == "failed" -> "last update failed: $body"
+            kind == "interrupted" -> "install of $body interrupted, goes on when the watch is back"
             else -> null
         }
     }?.let { println("Firmware: $it") }

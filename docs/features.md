@@ -714,6 +714,13 @@ the `de47e36f` bump; before, stoandl did; the CLI and the GUI follow it; `firmwa
 asset digest, the cohorts `sha-256`) before it reaches the watch, and a failed or damaged download shows
 as `failed:` with the reason instead of falling back to idle (TESTING §5.11i).
 
+_Implemented — to be tested ([TESTING.md §5.109](../TESTING.md)):_ **an interrupted install goes on.** When the
+watch goes out of range during a flash, `firmware status`, the CLI and the GUI say so (they used to report the
+disconnect as the reboot into the new firmware), and libpebble3 continues with the same file once the watch is
+back: only on the firmware it ran before or in recovery, at most five times, never after a refusal. An
+automatic install is started again by stoandl, inside its window and at most three times. Not across a daemon
+restart. The GUI's update question now also names the built-in translations an update to 4.38 removes.
+
 _Implemented — to be tested ([TESTING.md §5.11j–5.11l](../TESTING.md)):_ **the check is cached.** A
 GitHub check downloaded the whole release list (5–7 MB, 8–9 s on a OnePlus 6) every time, and the GUI
 asked on every Watch page. Now the daemon keeps the answer for **3 hours** per source, board and running

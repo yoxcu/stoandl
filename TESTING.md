@@ -50,6 +50,8 @@ Still open:
 | 5.104 | Send Text over ModemManager | a SIM, a second phone |
 | 5.105 | PebbleOS 4.48 update | a Time 2 on 4.47.3 |
 | 5.106 | App store (Pebble App Store, Rebble App Store) | the Time 2 and the Time Steel, both stores |
+| 5.5s, 5.5s2 | Quick Launch Nothing and Unassigned | a watch on fw ≥ 4.38, one below |
+| 5.109, 5.118 | Interrupted firmware install goes on | a Core watch, a `.pbz` of its version, room to walk away |
 
 ## 0. Setup & conventions
 
@@ -690,7 +692,7 @@ A bundle for the *wrong* board is the safe way to exercise the safety-check path
 | 5.115 | GitHub check (enabled) | set `firmware.github = true`, restart daemon, `stoandl firmware check` | Prints `Watch board / Running / Latest on repo` and either `→ Update available (…)` or `→ Up to date.` Classic Pebbles instead print the "no firmware published for board" note. |
 | 5.116 | GitHub update | `stoandl firmware update` when an update is available | CLI prints `Updating <board>: <cur> → <latest> (…)`, then `Downloading …`, then the progress bar to `Done — watch rebooting…`. Watch boots the new version. |
 | 5.117 | GitHub update (up to date) | `stoandl firmware update` when already current | CLI prints `… is current (latest …)`; nothing is flashed. |
-| 5.118 | Interrupted transfer | start a flash, then walk the watch out of range mid-transfer | CLI eventually reports a failure (or times out at 10 min); the watch falls back to recovery/its prior firmware rather than bricking. Re-running the flash in range recovers. |
+| 5.118 | Interrupted transfer ⚠️ UNVERIFIED since 2026-12-22 | start a flash, then walk the watch out of range mid-transfer | The CLI ends with `The watch disconnected before <version> was installed. …` and exit code 1, not a success; the watch keeps its prior firmware or recovery rather than bricking. Back in range the install goes on by itself: §5.109. |
 | 5.119 | Update notification on connect | with `firmware.github = true` and an update available, connect the watch | Within a few seconds the **watch** shows **Firmware update** (Update / Dismiss buttons) **and** a **desktop** notification **Firmware update available** (with an Update button) appears on the phone/laptop — **exactly one on each surface** (the desktop one is tagged `stoandl-desktop` so the passive monitor doesn't bridge it → no double on the watch). Log: `Sent firmware-update notification to watch: <cur> → <new>`. |
 | 5.11a | Update button flashes (either surface) | press **Update** on the watch notification **or** on the desktop one | The daemon downloads + flashes (same progress as 5.116). Log: `Watch-triggered firmware update: ok:…` (watch) or `Desktop-triggered firmware update: ok:…` (desktop). |
 | 5.11d | No double on the watch | observe the watch when 5.119 fires | The firmware alert appears **once** on the watch (the desktop copy is not bridged), not twice. |
@@ -3292,3 +3294,21 @@ each store request logs `Store: GET <host><path>`, `Store: POST …` or `Store: 
 | 5.106k | Updates on demand | Install an older version of a store app first (sideload its old `.pbw`, then `stoandl store install <ref>` replaces it with the store's), or use an app updated since it was installed: `stoandl store updates --check`, then `--install` | `--check` lists it (`installed → latest`); `--install` updates it (`Updated <title> <old> → <new>`), and it doesn't open by itself on the watch. `stoandl status` shows `Store: on (…) · updates: n (checked …)`. |
 | 5.106l | Daily check and notice | `stoandl daemon set store.check_updates true` with an update pending (5.106k before `--install`); `systemctl --user restart stoandl`; wait ~10 minutes | One notice "App updates" on the watch and on the desktop (`Quartz 1.81 → 1.82, …`), each with Update; Update (either one) installs them all. A second check the next day with nothing new stays quiet. |
 | 5.106m | Live toggles | Toggle `store.enabled`, `store.sources` and `store.check_updates` from the GUI and with `stoandl daemon set` while the daemon runs | Each applies without a restart: off answers `disabled:` at once and the libpebble3 gate closes (`stoandl daemon get store.enabled`; 5.106i); a store removed from `store.sources` is no longer contacted; the check starts 10 minutes after `store.check_updates` is turned on. |
+
+## 5.109 An interrupted firmware install goes on  ⚠️ UNVERIFIED (needs a Core watch on its charger or well charged, a `.pbz` for its board, and enough distance to lose the link)
+
+When the watch disconnects during a flash, `FirmwareStatus` says `interrupted:<version>` (it used to read as the
+reboot into the new firmware), and the fork's `resumeSideload` goes on when it reconnects. Off-device: fork
+`FirmwareSideloadResumeTest`, `FirmwareInterruptedTest`, `FirmwareAutoUpdateTest`. Log: `Resuming the interrupted
+install of <v> (n/5)`, `Resume offsets: firmware=… resources=…`, or `Not resuming the install of <v>: <reason>`.
+
+| # | Test | Steps | Expected |
+|---|------|-------|----------|
+| 5.109a | First half | `stoandl firmware sideload <file.pbz>`; walk away at about 30 %; `stoandl firmware status`; `stoandl status`; come back | The CLI says the watch disconnected before `<v>` was installed and exits 1. `firmware status`: `Install of <v> interrupted: …`. Back in range it goes on without a command, at about the same percent, and the watch boots `<v>`. |
+| 5.109b | Resources | The same, leaving at about 75 % | It starts again from 0 % and finishes. |
+| 5.109c | GUI | Flash from the GUI (or Update now), leave at about 30 %, come back | A toast says the watch disconnected before PebbleOS `<v>` was installed; never "Firmware flashed" at the drop. The progress banner comes back when the watch does, and ends with "Firmware flashed". |
+| 5.109d | In recovery | A downgrade (5.11e); leave while recovery installs it; come back | It goes on in recovery and the watch boots the older version. |
+| 5.109e | Daemon restart | 5.109a, but `systemctl --user restart stoandl` before coming back; then the same sideload by hand | Nothing is flashed on the reconnect (`idle:`). The sideload by hand begins at about the percent it had reached. |
+| 5.109f | The file is gone | 5.109a with the `.pbz` in `/tmp`, deleted before coming back | `failed:The firmware file is gone or changed; start the install again`; nothing is flashed, the watch keeps running its firmware. |
+| 5.109g | Automatic install | 5.89c–d's setup; leave during the automatic install, come back inside the window; again, coming back after it closed | Inside: `Installing firmware … automatically` again, continuing at about the same percent. After it closed: nothing is flashed until the next window. |
+| 5.109h | Refused with the link up | Start a flash with the watch's battery critically low, or a `.pbz` for another board (5.110); then `stoandl watch disconnect` and `connect` | `Firmware update failed: …` after at most 5 s more; nothing is flashed on the reconnect. |

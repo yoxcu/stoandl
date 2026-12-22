@@ -22,9 +22,9 @@ Review 7 added the 573 B heartbeat layout (§1.1), the 4.48 prefs, among them `n
 made syncable (TESTING 5.77q, §5.98, signed off), and the language-pack additions (§5.1).
 
 **Still open.**
-- Hardware rows: 4.4–4.4d (weather units), 5.29M (heartbeat layouts), 5.11e–5.11i and 5.77h (firmware), 5.45
+- Hardware rows: 4.4–4.4d (weather units), 5.29M (heartbeat layouts), 5.11e–5.11i and 5.77h, 5.109 (firmware), 5.45
   (pictures, album art), 5.53 and 5.54a (§5.4), 5.77y and 5.103 (language packs), 5.105 (the 4.48 update).
-- Code: firmware auto-resume on reconnect and the eng-dash source (§4.5); the dev connection, the QEMU transport
+- Code: the eng-dash source (§4.5); the dev connection, the QEMU transport
   and reverse PPoG v2 (§4.6).
 - Elsewhere: the PebbleOS issue about `textStyle` is not filed; the fork tip before `1117046d` (`1082b201`) has no bisect-baseline tag yet (§3, step 16).
 
@@ -51,7 +51,7 @@ made syncable (TESTING 5.77q, §5.98, signed off), and the language-pack additio
 | 5 | Small correctness fixes: notification timeout ≥15 s, all-day at UTC midnight, session distance ×100, sleep-card cherry-picks, `textStyle` docs | Each is a wrong result in a shipped feature | trivial each | no | Done; signed off: timeout floor and sleep card (5.33, 5.33k), `textStyle` (5.30b, in §5.5), session distance (5.219d), all-day dates (5.56a) |
 | 6 | libpebble3 bumps (§3) | Unlocks notification images, album art, weather v4, new prefs, QEMU testing, firmware resume/CRC | 4–6 d + 1–2 d HW | — | Done: on `1117046d` (Room 58), promoted to `stoandl`; every bump's hardware pass signed off (§5.77 except rows h, n–o, s, x–z) |
 | 7 | Host features independent of the bump (§5) | `pebbleos-translations` packs (4.38 removed built-in languages), Quick Launch actions, MPRIS seek | small each | no | Done; signed off: 5.5q–r and 5.77r (Quick Launch), 5.43c–d (seek); TBT 5.5s (Quick Launch "Nothing"), 5.77y, 5.103 (packs), 5.54a (`hrm_activity`), 5.53 (fully charged) |
-| 8 | Features on top of the bump (§4) | New prefs → weather v4 → album art → notification images, by value for effort | 0.5–3 d each | yes | Done: prefs (§4.1), weather v4 (signed off, 5.82), album art and notification images (TBT 5.45), downgrades (TBT 5.11e, 5.77h), digest check (TBT 5.11i), reminder vibe. Open: firmware auto-resume, eng-dash, dev connection, QEMU, reverse PPoG v2 |
+| 8 | Features on top of the bump (§4) | New prefs → weather v4 → album art → notification images, by value for effort | 0.5–3 d each | yes | Done: prefs (§4.1), weather v4 (signed off, 5.82), album art and notification images (TBT 5.45), downgrades (TBT 5.11e, 5.77h), digest check (TBT 5.11i), firmware auto-resume (TBT 5.109), reminder vibe. Open: eng-dash, dev connection, QEMU, reverse PPoG v2 |
 
 ---
 
@@ -522,8 +522,15 @@ not 4.36 (`a0f41c0eb`). The notes below are the original plan.
 - **Free with the bump:**
   - CRC check against the `.pbz` manifest (`4224d7ba`).
   - Watch-side resume on a manual re-run (`c9894f45`).
-- **Needs work: auto-resume on reconnect.** It needs the `updateFirmware(FoundUpdate)` path instead of
-  `sideloadFirmware(Path)`. Not done: the online update still downloads the `.pbz` and sideloads it.
+- **Auto-resume on reconnect: done, to be tested (TESTING 5.109).** Upstream's resumer (`maybeAutoResume`) covers
+  only `updateFirmware(FoundUpdate)`, its own downloads; stoandl sideloads everything. The fork records a sideload as
+  `Interrupted` too (`installSideload`) and resumes it on its own rules (`resumeSideload`), since upstream's don't
+  fit: its `running >= target` drops a downgrade or a reflash, its resume needs an offset the watch can't report
+  once the firmware object is complete, it doesn't count attempts, and it would download a missing file from an
+  empty URL. The same bundle, the firmware it began on or recovery, 5 resumes; a failure with the link up clears the
+  record after 5 s; `AutoUpdate` is left to `FirmwareControl` (window, 3 starts). `FirmwareStatus` says
+  `interrupted:` from that one record (`JvmLibPebble.pendingFirmwareInstalls`). Tests: fork
+  `FirmwareSideloadResumeTest`, `FirmwareInterruptedTest`, `FirmwareAutoUpdateTest`.
 - **⚠️ Downgrades (`2461f781`).**
   - **What happens:** sideloading an *older* `.pbz` on a dual-slot watch (obelix/getafix) reboots it into PRF
     without transferring anything, and stoandl maps that to "reboot:" = success.

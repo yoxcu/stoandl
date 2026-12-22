@@ -59,7 +59,7 @@ poll methods — they do not replace them:
 | Signal | D-Bus sig | Meaning | Client reaction |
 |---|---|---|---|
 | `WatchesChanged` | *(none)* | a known watch's set / connection-state / battery / transport changed | re-call `ListWatches` |
-| `FirmwareProgress` | `sis` | firmware-flash `phase` (the `FirmwareStatus` kinds, `prf` included) + `percent` (0–100 while `inprogress`, else −1) + `detail` | drive the progress UI directly; every phase change and % tick |
+| `FirmwareProgress` | `sis` | firmware-flash `phase` (the `FirmwareStatus` kinds, `prf` and `interrupted` included) + `percent` (0–100 while `inprogress`, else −1) + `detail` | drive the progress UI directly; every phase change and % tick |
 | `LockerChanged` | *(none)* | the locker (installed apps/faces), the active watchface or a watchapp's launcher visibility (`hidden`) changed — incl. from the watch or another client | re-call `ListApps` |
 | `LanguageProgress` | `sis` | language-pack install `phase` + `percent` (0–100 while `installing`, else −1) + `detail` | drive the progress UI directly; every phase change and % tick |
 | `ExtensionsChanged` | *(none)* | an extension's installed/enabled/running state changed (enable/disable/restart/install/uninstall — incl. from the CLI) | re-call `ExtList` |
@@ -526,7 +526,7 @@ tracked timestamp; per-source health for calendars is in `ListCalendarSources`.
 | `CheckFirmwareForce` | `() → s` | `CheckFirmware` that asks the source afresh (and refreshes the cache); joins a lookup already in flight. Same replies. For an explicit user refresh only. Added 2026-10; a client that must work with older daemons falls back to `CheckFirmware` on `UnknownMethod`. | `firmware check --refresh` |
 | `UpdateFirmware` | `() → s` | Re-check the source (never answered from the cache, so it can't act on a stale "up to date"), download newer firmware and start flashing. `ok:<board>\t<current>\t<latest>\t<asset>` once started; `uptodate:`/`noasset:`/`busy:` (while the watch's own update state is active: an install running, a reboot to apply one, a downgrade waiting for or running in recovery)/`disabled:`/`notready:`/`error:`. Poll `FirmwareStatus`. | `firmware update` |
 | `SideloadFirmware` | `(s) → s` | Flash a local `.pbz` (absolute daemon-side path), async. `ok:`/`busy:` (as `UpdateFirmware`)/`error:`/`notready:`. Poll `FirmwareStatus`. | `firmware sideload <file.pbz>` / `firmware <file.pbz>` |
-| `FirmwareStatus` | `() → s` | Flash state: `idle:` (or `idle:available <version>` when the last check, cached and at most a few hours old, found newer firmware; it never checks online itself) / `downloading:<asset>` / `waiting:` / `inprogress:<percent>` / `reboot:` (success) / `prf:<version>` (a downgrade on a dual-slot watch: rebooting into recovery with nothing flashed yet; libpebble3 installs the same `.pbz` once the watch reconnects there) / `failed:<reason>` (also when the watch comes back on its normal firmware instead of recovery, so the downgrade was dropped: libpebble3's `The watch didn't reboot into recovery to install the update`; it stays until the next flash) / `notready:`. | `firmware status` (also polled during update/sideload); a `Firmware:` line in `status` |
+| `FirmwareStatus` | `() → s` | Flash state: `idle:` (or `idle:available <version>` when the last check, cached and at most a few hours old, found newer firmware; it never checks online itself) / `downloading:<asset>` / `waiting:` / `inprogress:<percent>` / `reboot:` (success) / `prf:<version>` (a downgrade on a dual-slot watch: rebooting into recovery with nothing flashed yet; libpebble3 installs the same `.pbz` once the watch reconnects there) / `failed:<reason>` (also when the watch comes back on its normal firmware instead of recovery, so the downgrade was dropped: libpebble3's `The watch didn't reboot into recovery to install the update`; it stays until the next flash) / `interrupted:<version>` (the watch disconnected before the install was done, so no reboot: libpebble3 goes on with the same file when the watch is back, as `waiting:` again, or ends it as `failed:`; an automatic install waits for its window) / `notready:`. A transfer that breaks with the watch still connected reads `waiting:` for the 5 s it takes to tell the two apart. | `firmware status` (also polled during update/sideload); a `Firmware:` line in `status` |
 
 ### Language packs (`stoandl language`)
 
@@ -724,13 +724,14 @@ polls). The CLI's poll loops document the cadence and terminal states:
 | Operation | Start method | Polled method | Cadence | Timeout | Terminal states |
 |---|---|---|---|---|---|
 | **Pair / Repair** | `Pair()` / `Repair(name)` | `PairStatus()` | 1.5 s | 145 s | `ok:` (paired), `error:`, `timeout:`; `pending:<msg>` continues (progress, or a `Discovery paused — …`/`BLE scan paused — …`/`Searching again — the phone slept …`/`Scan failed, retrying — …` reason); `confirm:<code>` → answer with `ConfirmPairing(b)` (≤60 s or it declines) |
-| **Firmware flash** | `UpdateFirmware()` / `SideloadFirmware(path)` | `FirmwareStatus()` | 0.8 s | 600 s | `reboot:` or post-activity `notready:` = success; `failed:` = failure; `prf:` continues (restart the activity tracking and the timeout: the flash resumes from recovery after a reconnect) |
+| **Firmware flash** | `UpdateFirmware()` / `SideloadFirmware(path)` | `FirmwareStatus()` | 0.8 s | 600 s | `reboot:` or post-activity `notready:` = success; `failed:` = failure; post-activity `interrupted:` ends the follow without a result (not installed yet; the watch may be away for hours, and a later `waiting:` starts it again); `prf:` continues (restart the activity tracking and the timeout: the flash resumes from recovery after a reconnect) |
 | **Language install** | `InstallLanguage(query)` / `AddLanguage(query)` / `SideloadLanguage(path)` | `LanguageStatus()` | 0.6 s | 180 s | `done:` = success; `failed:` = failure; post-activity `notready:` = disconnected |
 | **Watch tasks** | `SideloadApp(path)` / `InstallStoreApp(refs)` / `TakeScreenshot(path)` / `GatherLogs(path)` / `GetCoreDump(path)` | `TaskStatus(kind)` (+ `TaskChanged`) | 0.3 s | 300 s (a store install: 5 min per app, at most 30) | `ok:`, `none:`, `notready:`, `error:`; `running:<what>` continues, its text may change (a CLI that gives up leaves the task running in the daemon) |
 
 For firmware/language, the start method returns `ok:` (kicked off) and the *snapshot* status is read
 repeatedly. A successful flash/install ends with the watch rebooting, so the link drops and the poll
-loop treats a `notready:` *after* it has seen activity as success. (Language install skips one stale
+loop treats a `notready:` *after* it has seen activity as success (a watch that left mid-transfer says
+`interrupted:` instead). (Language install skips one stale
 sticky `done:`/`idle:`/`failed:` on the first poll — it can be the previous install's terminal value
 before the new kickoff propagates.)
 

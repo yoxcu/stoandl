@@ -929,7 +929,18 @@ reflash so it can leave recovery.
 > non-critical watch when trying it the first time.
 
 `stoandl firmware status` prints the current state at any time (`idle`, `downloading`, `inprogress`,
-`reboot`, `failed`).
+`reboot`, `interrupted`, `failed`).
+
+### When the watch disconnects during an install
+
+An install you started goes on by itself when the watch is back in range, from where the watch stopped (from the
+beginning if it had already taken the whole firmware part and was receiving the resources). Until then
+`stoandl firmware status` says it was interrupted, and the command that started it ends with exit code 1. It
+continues only with the same file, on a watch that still runs what it ran before (or sits in recovery), and at
+most five times; otherwise it ends as failed, with the reason, and nothing is flashed. A failure while the watch
+is connected (low battery, a wrong file) is final too. stoandl keeps this in memory: after a daemon restart
+nothing goes on by itself, but starting the same install again still picks up at the watch's position. There is no
+setting for it.
 
 ### Automatic install
 
@@ -940,7 +951,8 @@ always boots directly), on a classic watch Rebble's (`v4.4.3-rbl`). Never a pre-
 `firmware.github_prereleases` on, betas and release candidates are still only offered. Never on a watch in
 recovery and never over a dev or local build, and each version once per watch: a watch that comes back on
 its old build isn't flashed with the same version again (until the daemon restarts) and gets the usual Update
-notification instead. The install goes to the watch it was checked for: if another one is connected by the
+notification instead. Only an install the watch's disconnection cut off is started again when it is back, inside
+the window and at most three times in all. The install goes to the watch it was checked for: if another one is connected by the
 time the download is done, nothing is flashed. When the watch reconnects running the new version, a **PebbleOS
 updated** notification (`<watch> was updated to <version>`) shows on the watch and the desktop, without a
 button. Whatever isn't installed is notified as before, if `firmware.notify` is on.

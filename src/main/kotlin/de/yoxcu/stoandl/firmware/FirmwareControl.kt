@@ -6,12 +6,16 @@ import de.yoxcu.stoandl.config.StoandlConfig
 import de.yoxcu.stoandl.pebble.isCoreDevice
 import de.yoxcu.stoandl.pebble.sendWatchNotice
 import de.yoxcu.stoandl.util.connectedDevice
+import de.yoxcu.stoandl.util.watchesNow
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.rebble.libpebblecommon.connection.CommonConnectedDevice
 import io.rebble.libpebblecommon.connection.ConnectedPebbleDevice
 import io.rebble.libpebblecommon.connection.LibPebble
+import io.rebble.libpebblecommon.connection.PebbleDevice
+import io.rebble.libpebblecommon.connection.PebbleIdentifier
 import io.rebble.libpebblecommon.connection.endpointmanager.FirmwareUpdateTrigger
 import io.rebble.libpebblecommon.connection.endpointmanager.FirmwareUpdater.FirmwareUpdateStatus
+import io.rebble.libpebblecommon.connection.endpointmanager.PendingFirmwareInstalls
 import io.rebble.libpebblecommon.connection.endpointmanager.isRelease
 import io.rebble.libpebblecommon.database.entity.QuietTimeSchedule
 import io.rebble.libpebblecommon.services.FirmwareVersion
@@ -65,8 +69,12 @@ private val log = KotlinLogging.logger {}
  * there (upstream 5f24440b, `PendingFirmwareInstalls`). A watch that comes back on its normal firmware
  * instead ends as an `Idle` failure (our `failed:`). stoandl only reports those states and refuses a new
  * flash while one is under way ([busyReason]), so it never flashes a second time.
+ *
+ * An install a disconnection cuts off is libpebble3's too (the fork's `resumeSideload`): it goes on by itself
+ * when the watch is back, as long as it is the same file on the same firmware; [status] says `interrupted:`
+ * until then. Only an automatic one is retried from here, by [autoUpdateOrNotify] and inside its window.
  */
-class FirmwareControl(
+internal class FirmwareControl(
     private val libPebbleRef: AtomicReference<LibPebble?>,
     private val scope: CoroutineScope,
     /**
@@ -88,6 +96,8 @@ class FirmwareControl(
     private val sourceOverride: ((core: Boolean) -> FirmwareSource)? = null,
     /** Test seam: the clock behind [CHECK_TTL_MS], the daily throttle and `firmware.auto_update_window`. */
     private val nowMs: () -> Long = System::currentTimeMillis,
+    /** libpebble3's unfinished installs per watch: the one record of an interrupted one. */
+    private val pendingInstalls: PendingFirmwareInstalls = PendingFirmwareInstalls(),
 ) {
     private val config: StoandlConfig get() = configOf()
 
@@ -130,12 +140,14 @@ class FirmwareControl(
     private val notifying = AtomicBoolean(false)
 
     /**
-     * Per watch (serial), the version an automatic install last handed to libpebble3. It is the "once per
-     * version and watch" rule — a watch that keeps booting its old build (libpebble3's DidNotBoot) is not
-     * flashed again with the same version — and, once the watch reconnects running it, the "updated"
-     * notice, which removes the entry. In memory: a daemon restart allows one more try.
+     * Per watch (serial), the version an automatic install last handed to libpebble3, and how often. It is the
+     * "once per version and watch" rule — a watch that keeps booting its old build (libpebble3's DidNotBoot) is
+     * not flashed again with the same version, only an install the link dropped is started again, up to
+     * [MAX_AUTO_STARTS] times — and, once the watch reconnects running it, the "updated" notice, which removes
+     * the entry. In memory: a daemon restart allows one more try.
      */
-    private val autoTargets = ConcurrentHashMap<String, String>()
+    private data class AutoTarget(val version: String, val starts: Int)
+    private val autoTargets = ConcurrentHashMap<String, AutoTarget>()
 
     /** Outcome of an online firmware check, shared by [check]/[update]/[autoUpdateOrNotify]. */
     private sealed class CheckResult {
@@ -195,20 +207,47 @@ class FirmwareControl(
         is FirmwareUpdateStatus.NotInProgress -> null
     }
 
+    /** [dev]'s install that a disconnection interrupted (or may be interrupting), or null. */
+    private fun interruptedInstall(dev: PebbleDevice, installs: Map<PebbleIdentifier, PendingFirmwareInstalls.Pending> = pendingInstalls.all.value) =
+        if (installs.isEmpty()) null
+        else installs[dev.identifier]?.takeIf { it.reason == PendingFirmwareInstalls.Reason.Interrupted }
+
+    /** What [status] and [statusFlow] report on: the connected watch, and the version of its interrupted
+     *  install; with no watch connected, that of whichever watch has one. */
+    private class Seen(val dev: CommonConnectedDevice?, val interrupted: String?)
+
+    private fun seen(devs: List<PebbleDevice>, installs: Map<PebbleIdentifier, PendingFirmwareInstalls.Pending>): Seen {
+        val dev = devs.filterIsInstance<CommonConnectedDevice>().firstOrNull()
+        val pending = (if (dev != null) listOf(dev) else devs).firstNotNullOfOrNull { interruptedInstall(it, installs) }
+        return Seen(dev, pending?.install?.update?.version?.stringVersion)
+    }
+
+    private fun statusString(seen: Seen): String {
+        val st = seen.dev?.firmwareUpdateState
+            ?: return seen.interrupted?.let { "interrupted:$it" } ?: "notready:No watch connected"
+        // The transfer broke, and libpebble3 waits a few seconds to see whether the link is going too (then it is
+        // `interrupted:` and goes on later) before it drops the install (then this is its `failed:`).
+        val undecided = seen.interrupted != null && (st is FirmwareUpdateStatus.NotInProgress.ErrorStarting ||
+            (st is FirmwareUpdateStatus.NotInProgress.Idle && st.lastFailure != null && prep.value == null))
+        return if (undecided) "waiting:" else statusString(st)
+    }
+
     /**
      * Current firmware-update state of the connected watch, as a status-prefixed string:
      * `idle:`, `downloading:<asset>`, `waiting:`, `inprogress:<percent>`, `reboot:` (success, watch
      * rebooting), `prf:<version>` (a downgrade: the watch is rebooting into recovery, nothing flashed
      * yet; libpebble3 installs it there), `failed:<reason>` (also a downgrade the watch dropped by coming
-     * back on its normal firmware), or `notready:` (no watch). An `idle:` reads `idle:available
+     * back on its normal firmware), `interrupted:<version>` (the watch disconnected before the install was
+     * done; libpebble3 goes on when it is back, an automatic one waits for its window), or `notready:` (no
+     * watch). An `idle:` reads `idle:available
      * <version>` while the check cache knows newer firmware for the watch: never a network call, so a
      * status poll can't cost egress.
      */
     fun status(): String {
-        val dev = device() ?: return "notready:No watch connected"
-        val s = statusString(dev.firmwareUpdateState)
-        if (s != "idle:") return s
-        return cachedUpdate(dev)?.let { "idle:available $it" } ?: s
+        val seen = seen(libPebbleRef.get()?.watchesNow().orEmpty(), pendingInstalls.all.value)
+        val s = statusString(seen)
+        if (seen.dev == null || s != "idle:") return s
+        return cachedUpdate(seen.dev)?.let { "idle:available $it" } ?: s
     }
 
     /** The newer firmware version a fresh cached check found for [dev], or null (nothing cached, up to
@@ -253,7 +292,8 @@ class FirmwareControl(
      * phase transitions AND each in-progress percentage tick. The percentage lives in a nested
      * `InProgress.progress: StateFlow<Float>` that the outer device/watches flow does NOT re-surface, so
      * we [flatMapLatest] into it while flashing. Drives the `FirmwareProgress` D-Bus signal. Emits
-     * `notready:` when no watch is connected (and follows connect/disconnect via `watches`).
+     * `notready:` when no watch is connected (and follows connect/disconnect via `watches`), or
+     * `interrupted:` (following [pendingInstalls]).
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun statusFlow(): Flow<String> {
@@ -261,15 +301,15 @@ class FirmwareControl(
         return lp.watches
             // CommonConnectedDevice (not ConnectedPebbleDevice) so this matches status()/device() and
             // also covers a watch connected in recovery (PRF) — the un-brick flash must report progress.
-            .map { devs -> devs.filterIsInstance<CommonConnectedDevice>().firstOrNull() }
-            .distinctUntilChanged { a, b -> a === b }
-            .combine(prep) { dev, _ -> dev }
-            .flatMapLatest { dev ->
-                if (dev == null) return@flatMapLatest flowOf("notready:")
-                when (val st = dev.firmwareUpdateState) {
+            .combine(pendingInstalls.all, ::seen)
+            .distinctUntilChanged { a, b -> a.dev === b.dev && a.interrupted == b.interrupted }
+            .combine(prep) { seen, _ -> seen }
+            .flatMapLatest { seen ->
+                when (val st = seen.dev?.firmwareUpdateState) {
                     is FirmwareUpdateStatus.InProgress ->
                         st.progress.map { "inprogress:${(it * 100).toInt().coerceIn(0, 100)}" }
-                    else -> flowOf(statusString(st))
+                    null -> flowOf(if (seen.interrupted != null) statusString(seen) else "notready:")
+                    else -> flowOf(statusString(seen))
                 }
             }
             .distinctUntilChanged()
@@ -339,6 +379,14 @@ class FirmwareControl(
         if (!install && !config.firmwareNotify) return
         // Offering the latest release now would invite undoing the downgrade (or any flash) in flight.
         if (device()?.let(::busyReason) != null) return
+        device()?.let { dev ->
+            val interrupted = interruptedInstall(dev) ?: return@let
+            // Nor over the user's own interrupted install, which libpebble3 is about to go on with.
+            if (interrupted.install.trigger != FirmwareUpdateTrigger.AutoUpdate) return
+            // An automatic one that won't be started again is over, not `interrupted:` on every later disconnect.
+            val startsLeft = autoTargets[dev.serial]?.let { mayRestart(dev, it) } == true
+            if (!config.firmwareAutoUpdate || !startsLeft) pendingInstalls.clear(dev.identifier, interrupted)
+        }
         if (!notifying.compareAndSet(false, true)) return
         try {
             val now = nowMs()
@@ -378,7 +426,8 @@ class FirmwareControl(
      * the user's), never over a development build nor one onto the watch, never a pre-release (even
      * with `firmware.github_prereleases` on: those are offered, not installed), and each version once per
      * watch ([autoTargets]: that also covers libpebble3's DidNotBoot, which would send the same version
-     * through recovery next time, and lasts as long as this daemon too).
+     * through recovery next time, and lasts as long as this daemon too), unless the link dropped during it: then
+     * it is started again, and goes on where the watch stopped, up to [MAX_AUTO_STARTS] times in all.
      *
      * A dual-slot watch boots whichever slot pblboot ranks higher, so there both builds must be releases by
      * its rule (libpebble3's [isRelease]: no 4-part backport tag); a newer release over a release then always
@@ -395,9 +444,17 @@ class FirmwareControl(
             target == null || isDevBuild(update.latest) || (running.isDualSlot && !isDualSlotRelease(update.latest)) ->
                 "${update.latest} is not a release"
             target.suffix?.let(PRE_RELEASE::matches) == true -> "${update.latest} is a pre-release"
-            autoTargets[dev.serial] == update.latest -> "it was installed automatically once already"
+            autoTargets[dev.serial]?.let { it.version == update.latest && !mayRestart(dev, it) } == true ->
+                "it was installed automatically once already"
             else -> null
         }
+    }
+
+    /** Whether the automatic install [target] was cut off by a disconnection and has a start left. */
+    private fun mayRestart(dev: CommonConnectedDevice, target: AutoTarget): Boolean {
+        val install = interruptedInstall(dev)?.install ?: return false
+        return target.starts < MAX_AUTO_STARTS && install.trigger == FirmwareUpdateTrigger.AutoUpdate &&
+            FirmwareTag.parse(target.version)?.compareNumbers(FirmwareTag.of(install.update.version)) == 0
     }
 
     /** Whether `firmware.auto_update_window` holds the local time now: always when it is empty, never when it
@@ -417,7 +474,7 @@ class FirmwareControl(
     private suspend fun announceAutoUpdate(dev: CommonConnectedDevice) {
         val target = autoTargets[dev.serial] ?: return
         val running = dev.watchInfo.runningFwVersion
-        if (running.isRecovery || FirmwareTag.parse(target)?.compareNumbers(FirmwareTag.of(running)) != 0) return
+        if (running.isRecovery || FirmwareTag.parse(target.version)?.compareNumbers(FirmwareTag.of(running)) != 0) return
         if (!autoTargets.remove(dev.serial, target)) return
         val body = "${dev.displayName()} was updated to ${running.stringVersion}."
         watchNotice("PebbleOS updated", body, updateButton = false)
@@ -451,7 +508,9 @@ class FirmwareControl(
                     log.info { "Not installing firmware ${update.latest} automatically after all: $refusal" }
                     prep.value = null
                 } else {
-                    if (trigger == FirmwareUpdateTrigger.AutoUpdate) autoTargets[dev.serial] = update.latest
+                    if (trigger == FirmwareUpdateTrigger.AutoUpdate) autoTargets.compute(dev.serial) { _, last ->
+                        AutoTarget(update.latest, if (last?.version == update.latest) last.starts + 1 else 1)
+                    }
                     flash(dev, file.absolutePath, trigger)
                 }
             } catch (e: CancellationException) {
@@ -590,6 +649,9 @@ class FirmwareControl(
     companion object {
         /** A build someone made rather than a published one: `git describe`'s `-<n>-g<hash>`, or a dirty tree. */
         private val DEV_BUILD = Regex("""-\d+-g\p{XDigit}+|-dirty""")
+
+        /** How often one version is started automatically on one watch, the restarts after a lost link included. */
+        internal const val MAX_AUTO_STARTS = 3
 
         /** A [FirmwareTag.suffix] that marks a beta or a release candidate. */
         private val PRE_RELEASE = Regex("""(?:beta|rc)\d*""")
