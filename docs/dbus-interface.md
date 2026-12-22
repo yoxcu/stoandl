@@ -19,7 +19,7 @@ document is the contract between the daemon and any out-of-process front-end.
 > gdbus introspect --session --dest de.yoxcu.stoandl --object-path /de/yoxcu/stoandl
 > ```
 >
-> A live introspection should show the 141 methods below **plus 13 signals** (see
+> A live introspection should show the 143 methods below **plus 13 signals** (see
 > [Thirteen signals](#thirteen-signals-augment-polling-no-properties)) and no properties.
 
 ## Service summary
@@ -97,7 +97,7 @@ the public control API — callers never invoke it; BlueZ does.
 
 ### Type signatures
 
-Six types appear across the 141 methods and the signals:
+Six types appear across the 143 methods and the signals:
 
 | Kotlin | D-Bus sig | Plain language |
 |---|---|---|
