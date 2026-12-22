@@ -68,12 +68,14 @@ internal sealed interface KClockEvent {
  * ([de.yoxcu.stoandl.dbus.KClockMonitor] has that): [KClockEvent]s handled one at a time, in bus order.
  *
  * kclockd's signals carry no values, so each one is answered by reading the whole alarm or timer again; signals
- * that arrive during a read cost one more read. Two things kclockd doesn't tell:
+ * that arrive during a read cost one more read. Three things kclockd doesn't tell:
  * - An alarm's ring duration only stops its sound. `ringing` stays on until somebody dismisses or snoozes it, so the
  *   end is timed here ([startRingTimer]), and an alarm left like that rings the next day without `ringingChanged`:
  *   only the ring time it had has passed.
  * - After a (re)start of stoandl, whether an alarm that says `ringing` still sounds: taken so with a card on the watch,
  *   else only while its set time is less than its ring duration ago.
+ * - Anything while it runs a finished timer's command, which it waits for: a timer that signalled `ringing` and then
+ *   can't be read has begun to ring ([ringsUnread]).
  */
 internal class KClockRings(
     /** Show rings on the watch. Off, only the next alarm is followed. */
@@ -233,19 +235,25 @@ internal class KClockRings(
         val path = event.path
         val again = reading.remove(path) ?: return
         val signalled = unread.remove(path)
+        val assumed = if (signalled && event.item == null && !event.gone) ringsUnread(path) else null
+        val item = event.item ?: assumed
         try {
             when {
-                event.item != null -> update(path, event.item, signalled)
+                item != null -> update(path, item, signalled)
                 event.gone -> remove(path)
             }
         } finally {
-            if (again) {
+            if (again || assumed != null) {
                 // What came meanwhile may be the ring.
-                if (signalled) unread += path
+                if (signalled && assumed == null) unread += path
                 requestRead(path)
             } else settle(path)
         }
     }
+
+    /** The timer at [path] as ringing, when it didn't when last read. */
+    private fun ringsUnread(path: String): ClockItem? =
+        items[path]?.takeIf { it.kind == ClockKind.TIMER && !it.ringing }?.copy(ringing = true)
 
     /** Nothing more to read about [path] for now. */
     private suspend fun settle(path: String) {

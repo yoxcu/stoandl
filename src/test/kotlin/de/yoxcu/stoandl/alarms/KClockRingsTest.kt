@@ -177,6 +177,34 @@ class KClockRingsTest {
     }
 
     @Test
+    fun `a timer whose command keeps kclockd busy rings at once, and once`() = runBlocking {
+        val rings = rings()
+        rings.load(timer to timer(false), alarm to alarm())
+        rings.signal(timer)
+        rings.answer(timer, null)
+        assertEquals(listOf(timer to "Timer"), shown.toList())
+        assertTrue(rings.rings(ClockKind.TIMER, 50.milliseconds), "KClock's own notification is dropped")
+        // Read once more, then only at its next signal: the command may run for hours.
+        rings.answer(timer, null)
+        assertEquals(0 to 0, reads.size to holds)
+        rings.signal(timer, ringing = false)
+        rings.answer(timer, timer(true))
+        assertEquals(1, shown.size)
+        rings.ringing(timer, timer(false))
+        assertEquals(0, cards.size)
+
+        // It did stop, and the answer was only late.
+        rings.signal(timer)
+        rings.answer(timer, null)
+        rings.answer(timer, timer(false))
+        assertEquals(0, cards.size)
+        // An alarm runs no command.
+        rings.signal(alarm)
+        rings.answer(alarm, null)
+        assertEquals(0, cards.size)
+    }
+
+    @Test
     fun `kclockd or the alarm going away ends the ring`() = runBlocking {
         val rings = rings()
         rings.load(alarm to alarm(), timer to timer(false))
@@ -265,9 +293,9 @@ class KClockRingsTest {
         rings.handle(KClockEvent.RingOver(alarm, timers.single().ring))
         assertFalse(rings.rings(ClockKind.ALARM, 50.milliseconds))
         // A read that failed is no ring.
-        rings.signal(timer)
-        rings.answer(timer, null)
-        assertFalse(rings.rings(ClockKind.TIMER, 50.milliseconds))
+        rings.signal(alarm)
+        rings.answer(alarm, null)
+        assertFalse(rings.rings(ClockKind.ALARM, 50.milliseconds))
         assertEquals(0, holds)
     }
 

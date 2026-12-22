@@ -3408,11 +3408,12 @@ same log lines and CLI output, the watches and SpO2 minutes kept.
 | 5.110f | Send Text | Only with `chat.enabled` on: 5.104a's send with a canned reply | The SMS arrives and the wrist shows *Sent*. |
 | 5.110g | musl | On the OnePlus 6: start the daemon; `stoandl status`; `grep -c __isnan /tmp/stoandl.log` | It starts and answers; the count is 0. |
 
-## 5.111 Alarms and timers of KDE's Clock  ⚠️ UNVERIFIED (needs the Time 2 and the OnePlus 6 with KClock; not run against a real kclockd yet)
+## 5.111 Alarms and timers of KDE's Clock  ⚠️ UNVERIFIED (needs the Time 2 and the OnePlus 6 with KClock; not run against an installed KClock yet)
 
 `alarms.alerts` (default on) alerts the watch while an alarm or timer of KClock rings (`dbus/KClockMonitor.kt`,
 `alarms/KClockRings.kt`), `alarms.pin` (default off) pins the next alarm. The interface was read from KClock's source and
-tried against a fake kclockd only, so 5.111a comes first. `busctl --user tree org.kde.kclockd` lists the alarms and
+tried in a container against kclockd 26.08.3's own alarm and timer code (KDE Frameworks stubbed, no watch), so 5.111a
+comes first. `busctl --user tree org.kde.kclockd` lists the alarms and
 timers (it starts kclockd if it isn't running). Log lines: `KClock: alarm '…' rings`, `KClock: … stopped ringing by
 itself`, `KClock: snooze/dismiss from the watch for …`, `Suppressed KClock's notification '…'`, `Alarm pin: …`. Keep
 `STOANDL_LOG=DEBUG`. Off-device: `KClockRingsTest`, `KClockMonitorTest`, `KClockForwardTest`.
@@ -3436,3 +3437,5 @@ itself`, `KClock: snooze/dismiss from the watch for …`, `Suppressed KClock's n
 | 5.111o | Never started | No alarm on, no timer: `pgrep kclockd` empty; restart stoandl | Still empty. |
 | 5.111p | Mute | Mute Clock on the wrist, then 5.111a | Nothing on the watch, also not KClock's own notification. |
 | 5.111q | The watch away | 5.111a with the watch out of range; stop the alarm; come back | No alert for the alarm that is over. |
+| 5.111r | Timer with a command | A timer of 1 minute with the command `sleep 30`, locked | The watch alerts 2-3 s after the sound starts, not after 30 s. *Stop* works once the command has ended, before that it says Failed. |
+| 5.111s | The watch's Quiet Time | Quiet Time on on the watch; 5.111a | The card shows without a vibration (the watch's own rule). |

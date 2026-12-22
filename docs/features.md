@@ -1618,7 +1618,10 @@ Settings → Notifications › Alarms and timers.
 Known limits: KClock's full-screen window on the lock screen has no way to notice that the alarm was stopped elsewhere,
 so after *Stop* or *Snooze* on the wrist it stays open, silent, until closed there. When
 stoandl starts in the middle of a *snoozed* alarm's ring, it can't tell that ring from an alarm left alone hours ago
-and doesn't alert. A timer with a command is reported only once that command has ended, since KClock waits for it.
+and doesn't alert. While a finished timer's own command runs, KClock answers nothing, so *Stop* works only once that has
+ended. The watch's own Quiet Time keeps the alert silent like any notification's (it still shows), and
+`power.quiet_time_link_off` keeps it off the watch until the link is back. KClock's own notifications can carry its
+translated name (*Uhr*), which is then an app of its own in the per-app settings.
 
 Off-device: `KClockRingsTest`, `KClockMonitorTest` (a fake kclockd on a private bus), `KClockForwardTest`,
 `ConfigSchemaTest`.

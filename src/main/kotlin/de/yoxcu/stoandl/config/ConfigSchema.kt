@@ -515,7 +515,8 @@ val GUI_CONFIG_FIELDS: List<ConfigField> = listOf(
     toggle("alarms.alerts", S_ALARMS, "Alarms and timers",
         "The watch buzzes when an alarm or timer of KDE's Clock rings",
         help = "With Snooze and Stop for an alarm and Stop for a timer; Dismiss stops it too. Also while the screen is " +
-            "locked, when Clock posts no notification, and during Do Not Disturb. Stopping it here clears the watch.") { it.alarmsAlerts },
+            "locked, when Clock posts no notification, and during this device's Do Not Disturb, but silent in the watch's " +
+            "Quiet Time. Stopping it here clears the watch.") { it.alarmsAlerts },
     toggle("alarms.pin", S_ALARMS, "Next alarm on the timeline",
         "A timeline pin for the next alarm in KDE's Clock",
         help = "It moves when the alarm is changed or snoozed, and goes when no alarm is on.") { it.alarmsPin },

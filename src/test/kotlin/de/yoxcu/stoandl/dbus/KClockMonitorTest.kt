@@ -61,10 +61,12 @@ class KClockMonitorTest {
         @Volatile var ringing = false
         val asked = CopyOnWriteArrayList<String>()
         abstract fun props(): Map<String, Variant<*>>
+        /** Answers nothing, as kclockd while a timer's command runs. */
+        @Volatile var busy = false
         @Suppress("UNCHECKED_CAST")
         override fun <A : Any?> Get(iface: String, name: String): A = props()[name]?.value as A
         override fun <A : Any?> Set(iface: String, name: String, value: A) = Unit
-        override fun GetAll(iface: String) = props()
+        override fun GetAll(iface: String) = props().also { while (busy) Thread.sleep(20) }
         override fun getObjectPath() = path
         override fun isRemote() = false
     }
@@ -185,6 +187,24 @@ class KClockMonitorTest {
         assertEquals(listOf("dismiss"), kclockd.timer.asked.toList())
         until { !runBlocking { monitor.rings(ClockKind.TIMER, 1.milliseconds) } }
         assertEquals(0, retracted.size, "the watch has removed it already")
+        kclockd.exit()
+    }
+
+    @Test
+    fun `a timer that runs a command alerts before the command has ended`() = withMonitor {
+        val kclockd = KClockd(address).start()
+        // Known once its start was signalled.
+        kclockd.timer.ring(false)
+        delay(500)
+        kclockd.timer.busy = true
+        kclockd.timer.ring(true)
+        assertTrue(monitor.rings(ClockKind.TIMER), "in time for KClock's own notification")
+        until { sent.size == 1 }
+        delay(2_500)
+        kclockd.timer.busy = false
+        kclockd.timer.ring(false)
+        until { retracted.size == 1 }
+        assertEquals(1, sent.size)
         kclockd.exit()
     }
 

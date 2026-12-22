@@ -78,6 +78,8 @@ internal class KClockMonitor(
     private val wakeups: () -> Flow<Unit> = { NoWakeups },
     private val openBus: () -> WatchedBus = ::openWatchedSessionBus,
     private val readTimeout: Duration = 20.seconds,
+    /** Shorter than [RING_WAIT]: kclockd answers nothing while it runs a finished timer's command. */
+    private val timerReadTimeout: Duration = 2.seconds,
     private val callTimeout: Duration = 5.seconds,
     private val reconnectDelay: Duration = 5.seconds,
 ) : NotifOwner {
@@ -276,7 +278,8 @@ internal class KClockMonitor(
         private fun read(owner: String, path: String) {
             work.launch {
                 post(try {
-                    KClockEvent.Item(owner, path, get(owner, path, readTimeout))
+                    val timeout = if (ClockKind.of(path) == ClockKind.TIMER) timerReadTimeout else readTimeout
+                    KClockEvent.Item(owner, path, get(owner, path, timeout))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

@@ -129,8 +129,8 @@ call.dnd_allow =
 call.answer_on_speaker = false
 
 # KClock (KDE's clock): while an alarm or timer rings, one alert on the watch with Snooze and Stop (a timer:
-# Stop), also with the screen locked and during Do Not Disturb. The wrist's Dismiss stops it too; stopping it
-# here clears the watch. Local only.
+# Stop), also with the screen locked and during this device's Do Not Disturb (the watch's own Quiet Time keeps it
+# silent). The wrist's Dismiss stops it too; stopping it here clears the watch. Local only.
 alarms.alerts = true
 # KClock's next alarm as a pin on the watch's timeline. Local only.
 alarms.pin = false
