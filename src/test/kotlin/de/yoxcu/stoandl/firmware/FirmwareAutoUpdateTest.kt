@@ -9,6 +9,7 @@ import io.rebble.libpebblecommon.connection.ConnectedPebbleDeviceInRecovery
 import io.rebble.libpebblecommon.connection.FirmwareUpdateCheckResult
 import io.rebble.libpebblecommon.connection.LibPebble
 import io.rebble.libpebblecommon.connection.PebbleDevice
+import io.rebble.libpebblecommon.connection.PebbleSocketIdentifier
 import io.rebble.libpebblecommon.connection.endpointmanager.FirmwareInstall
 import io.rebble.libpebblecommon.connection.endpointmanager.FirmwareUpdateTrigger
 import io.rebble.libpebblecommon.connection.endpointmanager.FirmwareUpdater
@@ -133,6 +134,21 @@ class FirmwareAutoUpdateTest {
         clock.set(at(3, 0))
         connect(watch("v4.41.1"))
         awaitFlashes(2)
+    }
+
+    @Test
+    fun aPostponedInstallIsStartedAgain() = runBlocking {
+        // What libpebble3 makes of the interrupted record once the watch is back on its normal firmware.
+        config.set(config.get().copy(firmwareNotify = false))
+        repeat(FirmwareControl.MAX_AUTO_STARTS) { n ->
+            connect(watch("v4.41.1"))
+            awaitFlashes(n + 1)
+            recordInstall(PendingFirmwareInstalls.Reason.Postponed)
+        }
+        connect(watch("v4.41.1"))
+        settle()
+        assertEquals(FirmwareControl.MAX_AUTO_STARTS, flashed.size)
+        assertEquals(emptyMap(), pending.all.value)
     }
 
     @Test
@@ -393,6 +409,7 @@ class FirmwareAutoUpdateTest {
         return Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { proxy, method, args ->
             when (method.name) {
                 "getSerial" -> "Q000000000003"
+                "getIdentifier" -> PebbleSocketIdentifier("AA:BB:CC:DD:EE:03")
                 "getFirmwareUpdateState" -> FirmwareUpdateStatus.NotInProgress.Idle()
                 "getWatchInfo" -> recoveryInfo(running)
                 "sideloadFirmware" -> flashed.add(args!![1] as FirmwareUpdateTrigger).let { null }

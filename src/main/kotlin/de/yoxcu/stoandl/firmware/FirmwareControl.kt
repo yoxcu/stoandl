@@ -13,6 +13,7 @@ import io.rebble.libpebblecommon.connection.ConnectedPebbleDevice
 import io.rebble.libpebblecommon.connection.LibPebble
 import io.rebble.libpebblecommon.connection.PebbleDevice
 import io.rebble.libpebblecommon.connection.PebbleIdentifier
+import io.rebble.libpebblecommon.connection.endpointmanager.FirmwareUpdateErrorStarting
 import io.rebble.libpebblecommon.connection.endpointmanager.FirmwareUpdateTrigger
 import io.rebble.libpebblecommon.connection.endpointmanager.FirmwareUpdater.FirmwareUpdateStatus
 import io.rebble.libpebblecommon.connection.endpointmanager.PendingFirmwareInstalls
@@ -72,7 +73,8 @@ private val log = KotlinLogging.logger {}
  *
  * An install a disconnection cuts off is libpebble3's too (the fork's `resumeSideload`): it goes on by itself
  * when the watch is back, as long as it is the same file on the same firmware; [status] says `interrupted:`
- * until then. Only an automatic one is retried from here, by [autoUpdateOrNotify] and inside its window.
+ * until then. Only an automatic one is retried from here, by [autoUpdateOrNotify] and inside its window; from
+ * the watch's return until then it is `Postponed` and no longer `interrupted:`. In recovery it goes on by itself too.
  */
 internal class FirmwareControl(
     private val libPebbleRef: AtomicReference<LibPebble?>,
@@ -207,10 +209,9 @@ internal class FirmwareControl(
         is FirmwareUpdateStatus.NotInProgress -> null
     }
 
-    /** [dev]'s install that a disconnection interrupted (or may be interrupting), or null. */
-    private fun interruptedInstall(dev: PebbleDevice, installs: Map<PebbleIdentifier, PendingFirmwareInstalls.Pending> = pendingInstalls.all.value) =
-        if (installs.isEmpty()) null
-        else installs[dev.identifier]?.takeIf { it.reason == PendingFirmwareInstalls.Reason.Interrupted }
+    /** [dev]'s install that a disconnection cut off and that may still go on, or null. */
+    private fun unfinishedInstall(dev: PebbleDevice): PendingFirmwareInstalls.Pending? = pendingInstalls.get(dev.identifier)
+        ?.takeIf { it.reason == PendingFirmwareInstalls.Reason.Interrupted || it.reason == PendingFirmwareInstalls.Reason.Postponed }
 
     /** What [status] and [statusFlow] report on: the connected watch, and the version of its interrupted
      *  install; with no watch connected, that of whichever watch has one. */
@@ -218,7 +219,9 @@ internal class FirmwareControl(
 
     private fun seen(devs: List<PebbleDevice>, installs: Map<PebbleIdentifier, PendingFirmwareInstalls.Pending>): Seen {
         val dev = devs.filterIsInstance<CommonConnectedDevice>().firstOrNull()
-        val pending = (if (dev != null) listOf(dev) else devs).firstNotNullOfOrNull { interruptedInstall(it, installs) }
+        val pending = if (installs.isEmpty()) null else (if (dev != null) listOf(dev) else devs).firstNotNullOfOrNull {
+            installs[it.identifier]?.takeIf { p -> p.reason == PendingFirmwareInstalls.Reason.Interrupted }
+        }
         return Seen(dev, pending?.install?.update?.version?.stringVersion)
     }
 
@@ -226,8 +229,10 @@ internal class FirmwareControl(
         val st = seen.dev?.firmwareUpdateState
             ?: return seen.interrupted?.let { "interrupted:$it" } ?: "notready:No watch connected"
         // The transfer broke, and libpebble3 waits a few seconds to see whether the link is going too (then it is
-        // `interrupted:` and goes on later) before it drops the install (then this is its `failed:`).
-        val undecided = seen.interrupted != null && (st is FirmwareUpdateStatus.NotInProgress.ErrorStarting ||
+        // `interrupted:` and goes on later) before it drops the install (then this is its `failed:`). An unusable
+        // file is no broken transfer, and starts no install: the record is then another one's.
+        val undecided = seen.interrupted != null && (
+            (st is FirmwareUpdateStatus.NotInProgress.ErrorStarting && st.error == FirmwareUpdateErrorStarting.ErrorDownloading) ||
             (st is FirmwareUpdateStatus.NotInProgress.Idle && st.lastFailure != null && prep.value == null))
         return if (undecided) "waiting:" else statusString(st)
     }
@@ -238,7 +243,8 @@ internal class FirmwareControl(
      * rebooting), `prf:<version>` (a downgrade: the watch is rebooting into recovery, nothing flashed
      * yet; libpebble3 installs it there), `failed:<reason>` (also a downgrade the watch dropped by coming
      * back on its normal firmware), `interrupted:<version>` (the watch disconnected before the install was
-     * done; libpebble3 goes on when it is back, an automatic one waits for its window), or `notready:` (no
+     * done; libpebble3 goes on when it is back, an automatic one waits for its window and is `idle:` from then
+     * on, so a later disconnection is a plain `notready:`), or `notready:` (no
      * watch). An `idle:` reads `idle:available
      * <version>` while the check cache knows newer firmware for the watch: never a network call, so a
      * status poll can't cost egress.
@@ -380,12 +386,12 @@ internal class FirmwareControl(
         // Offering the latest release now would invite undoing the downgrade (or any flash) in flight.
         if (device()?.let(::busyReason) != null) return
         device()?.let { dev ->
-            val interrupted = interruptedInstall(dev) ?: return@let
+            val unfinished = unfinishedInstall(dev) ?: return@let
             // Nor over the user's own interrupted install, which libpebble3 is about to go on with.
-            if (interrupted.install.trigger != FirmwareUpdateTrigger.AutoUpdate) return
-            // An automatic one that won't be started again is over, not `interrupted:` on every later disconnect.
+            if (unfinished.install.trigger != FirmwareUpdateTrigger.AutoUpdate) return
+            // An automatic one that won't be started again is over.
             val startsLeft = autoTargets[dev.serial]?.let { mayRestart(dev, it) } == true
-            if (!config.firmwareAutoUpdate || !startsLeft) pendingInstalls.clear(dev.identifier, interrupted)
+            if (!config.firmwareAutoUpdate || !startsLeft) pendingInstalls.clear(dev.identifier, unfinished)
         }
         if (!notifying.compareAndSet(false, true)) return
         try {
@@ -452,7 +458,7 @@ internal class FirmwareControl(
 
     /** Whether the automatic install [target] was cut off by a disconnection and has a start left. */
     private fun mayRestart(dev: CommonConnectedDevice, target: AutoTarget): Boolean {
-        val install = interruptedInstall(dev)?.install ?: return false
+        val install = unfinishedInstall(dev)?.install ?: return false
         return target.starts < MAX_AUTO_STARTS && install.trigger == FirmwareUpdateTrigger.AutoUpdate &&
             FirmwareTag.parse(target.version)?.compareNumbers(FirmwareTag.of(install.update.version)) == 0
     }

@@ -125,6 +125,31 @@ class FirmwareInterruptedTest {
     }
 
     @Test
+    fun aPostponedAutomaticInstallIsNotInterruptedByALaterDisconnection() {
+        // The watch has been back since the cut: nothing is under way that this disconnection could interrupt, and
+        // nothing may ever retry it (auto_update turned off meanwhile).
+        pending.record(away.identifier, FirmwareInstall(found, Path("/nonexistent.pbz"), FirmwareUpdateTrigger.AutoUpdate),
+            PendingFirmwareInstalls.Reason.Postponed)
+        watches.value = listOf(connected())
+        assertEquals("idle:", control.status())
+        watches.value = listOf(away)
+        assertEquals("notready:No watch connected", control.status())
+        // Another file's failure is its own.
+        watches.value = listOf(connected(broken))
+        assertEquals("failed:ErrorDownloading", control.status())
+    }
+
+    @Test
+    fun anUnusableFileFailsWhateverIsOnRecord() {
+        listOf(PendingFirmwareInstalls.Reason.Interrupted, PendingFirmwareInstalls.Reason.Postponed).forEach {
+            pending.record(away.identifier, FirmwareInstall(found, Path("/nonexistent.pbz"), FirmwareUpdateTrigger.AutoUpdate), it)
+            watches.value = listOf(connected(FirmwareUpdateStatus.NotInProgress.ErrorStarting(
+                FirmwareUpdateErrorStarting.ErrorParsingPbz, FirmwareUpdateTrigger.Sideload)))
+            assertEquals("failed:ErrorParsingPbz", control.status(), "$it")
+        }
+    }
+
+    @Test
     fun withoutARecordABrokenTransferIsAFailure() {
         watches.value = listOf(connected(broken))
         assertEquals("failed:ErrorDownloading", control.status())

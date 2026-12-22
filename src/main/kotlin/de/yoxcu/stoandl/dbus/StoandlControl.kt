@@ -488,7 +488,8 @@ interface StoandlControl : DBusInterface {
      *  (a downgrade on a dual-slot watch: rebooting into recovery, nothing flashed yet — the daemon
      *  flashes it once the watch reconnects there, so keep polling), `failed:<reason>`,
      *  `interrupted:<version>` (the watch disconnected before the install was done; it goes on by itself
-     *  when the watch is back: `waiting:` again, or `failed:` when it can't), or `notready:` (no watch). Poll this after [SideloadFirmware]/[UpdateFirmware]. While idle it is
+     *  when the watch is back: `waiting:` again, `failed:` when it can't, or `idle:` for an automatic one that
+     *  waits for its window), or `notready:` (no watch). Poll this after [SideloadFirmware]/[UpdateFirmware]. While idle it is
      *  `idle:available <version>` when the last check (cached, at most a few hours old) found newer
      *  firmware; it never checks online itself. */
     fun FirmwareStatus(): String

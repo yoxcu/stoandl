@@ -549,7 +549,8 @@ not 4.36 (`a0f41c0eb`). The notes below are the original plan.
   fit: its `running >= target` drops a downgrade or a reflash, its resume needs an offset the watch can't report
   once the firmware object is complete, it doesn't count attempts, and it would download a missing file from an
   empty URL. The same bundle, the firmware it began on or recovery, 5 resumes; a failure with the link up clears the
-  record after 5 s; `AutoUpdate` is left to `FirmwareControl` (window, 3 starts). `FirmwareStatus` says
+  record after 5 s; `AutoUpdate` is left to `FirmwareControl` (window, 3 starts) as `Postponed`, except in recovery,
+  where it resumes like the others. `FirmwareStatus` says
   `interrupted:` from that one record (`JvmLibPebble.pendingFirmwareInstalls`). Tests: fork
   `FirmwareSideloadResumeTest`, `FirmwareInterruptedTest`, `FirmwareAutoUpdateTest`.
 - **⚠️ Downgrades (`2461f781`).**

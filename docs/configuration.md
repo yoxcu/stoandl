@@ -948,8 +948,8 @@ With `firmware.auto_update` on, the same check installs what it finds instead of
 libpebble3's `AutoUpdate` trigger (the Watch page's firmware banner follows it like any flash). It installs
 only a release: on a Core watch a release tag as PebbleOS's boot order ranks them (a newer one over a release
 always boots directly), on a classic watch Rebble's (`v4.4.3-rbl`). Never a pre-release: with
-`firmware.github_prereleases` on, betas and release candidates are still only offered. Never on a watch in
-recovery and never over a dev or local build, and each version once per watch: a watch that comes back on
+`firmware.github_prereleases` on, betas and release candidates are still only offered. It is never started on a watch in
+recovery (one that was already installing there goes on after a disconnection) and never over a dev or local build, and each version once per watch: a watch that comes back on
 its old build isn't flashed with the same version again (until the daemon restarts) and gets the usual Update
 notification instead. Only an install the watch's disconnection cut off is started again when it is back, inside
 the window and at most three times in all. The install goes to the watch it was checked for: if another one is connected by the
