@@ -3418,7 +3418,7 @@ lock screen, the app's launch, and what it costs a phone that sleeps. Warnings: 
 | # | Test | Steps | Expected |
 |---|------|-------|----------|
 | 5.116a | They appear | Install, `systemctl --user restart plasma-plasmashell`, open the drawer; then System Settings → the quick settings page | *Watch* and *Find my watch* at the end of the drawer, each with its icon in the text colour (light and dark). Both can be moved and hidden in System Settings. |
-| 5.116b | Status | Compare with `stoandl watch list`; walk out of range and back | *Connected · n%*, lit; then *Disconnected*, not lit, and *Find my watch* is gone; both come back. |
+| 5.116b | Status | Compare with `stoandl watch list`; walk out of range and back | *Connected · n%*, lit; then *Disconnected* (the list and the app say connecting), not lit, and *Find my watch* is gone; both come back. |
 | 5.116c | Pause | Tap *Watch*; `stoandl notif test`; tap again; `stoandl notif test` | *Paused until HH:MM*, an hour on; nothing on the watch. Then lit again and the notification arrives. The GUI's chip on the Watch tab follows at once, as the tile follows `stoandl notif mute-all 30m`. |
 | 5.116d | A pause ends | `stoandl notif mute-all 1m`; look at once, close the drawer, open it after two minutes | *Connected* again. |
 | 5.116e | Forwarding off | `stoandl daemon set notification.forward false`; tap *Watch* | *Notifications off*; the tap turns it on (`stoandl daemon get notification.forward`). |
