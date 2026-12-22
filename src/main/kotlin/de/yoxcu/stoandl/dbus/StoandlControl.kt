@@ -673,6 +673,13 @@ interface StoandlControl : DBusInterface {
     /** Whether [NotifSetMuteAll] has notifications muted: `muted:<epoch seconds it ends>` or `none:`. */
     fun NotifMuteAllStatus(): String
 
+    /** The chats muted from the wrist ("Mute <chat>", an hour), the one that ends first on top: each
+     *  `key \t app \t chat \t until (epoch seconds)`. Kept across restarts; an ended one is gone. */
+    fun ListChatMutes(): List<String>
+
+    /** Lift the mute of the chat with [key] (from [ListChatMutes]) or, when only one muted chat has it, that name. `ok:` / `error:`. */
+    fun UnmuteChat(key: String): String
+
     /** Set per-app notification styling for the app matching [query], applied host-side to its
      *  outgoing notifications: [color] (a TimelineColor name), [icon] (a TimelineIcon enum name the watch
      *  has a small version of), and [vibe] (a built-in or custom vibration's name, see [NotifStyleChoices], or

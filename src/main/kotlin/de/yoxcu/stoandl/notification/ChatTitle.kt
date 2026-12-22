@@ -39,6 +39,44 @@ internal fun neoChatTitle(summary: String, fromPush: Boolean): ChatTitle {
     return ChatTitle(person, room)
 }
 
+/**
+ * The conversation a desktop notification belongs to, for "Mute <chat>", or null when it isn't a chat message.
+ * NeoChat's is in its title ([neoChatTitle], given as [chat]); any other app's is the title of a notification
+ * that takes a reply ([takesReply]: `inline-reply`, which only a message has), whatever the server can do with
+ * it. Spacebar words its title, also of a sender nobody can reply to, so that one is read out of it.
+ */
+internal fun desktopChat(n: IncomingNotification, chat: ChatTitle?, takesReply: Boolean): String? = when {
+    chat != null -> chat.conversation
+    isSpacebar(n.appName, n.appId) -> spacebarSender(n.summary)
+    takesReply -> n.summary
+    else -> null
+}
+
+/** Spacebar, Plasma Mobile's SMS app. Its daemon posts without a `desktop-entry` hint, as "Spacebar". */
+private fun isSpacebar(appName: String, appId: String?): Boolean =
+    appId?.startsWith("org.kde.spacebar") == true || appName.trim().equals("Spacebar", ignoreCase = true)
+
+/**
+ * Who an SMS is from, out of Spacebar's title: the contact's name or the number in "Message from %1"
+ * (`ChannelLogger::createNotification`), in whichever language it runs. Null for its other titles: "New message"
+ * (it hides who wrote), "Message not sent". A group's messages name their writer only, never the group.
+ */
+internal fun spacebarSender(summary: String): String? = SPACEBAR_TITLES.firstNotNullOfOrNull { (before, after) ->
+    summary.takeIf { it.length > before.length + after.length && it.startsWith(before) && it.endsWith(after) }
+        ?.let { it.substring(before.length, it.length - after.length).trim() }?.takeIf { it.isNotEmpty() }
+}
+
+/** Spacebar's translations of "Message from %1" (its `po` files, 2026-12), split at the name. */
+private val SPACEBAR_TITLES: List<Pair<String, String>> = listOf(
+    "Message from %1", "%1 ismarıcı", "%1 kişisinden ileti", "%1 üzenete", "%1 तः सन्देशः", "%1 से सन्देश है",
+    "%1 ਤੋਂ ਸੁਨੇਹਾ", "%1(e)ren mezua", "%1의 메시지", "Bericht van %1", "Meddelande från %1", "Melding frå %1",
+    "Mensagem de %1", "Mensaje de %1", "Mensaxe desde %1", "Mesaj de la %1", "Mesaĝo de %1", "Message de %1",
+    "Message ex  %1: ", "Messaggio da %1", "Missatge de %1", "Nachricht von %1", "Poruka od %1",
+    "Sporočilo od %1", "Správa od %1", "Viesti henkilöltä %1", "Wiadomość od %1", "Zpráva od %1",
+    "Žinutė nuo %1", "Повідомлення від %1", "Порука од %1", "Сообщение от %1", "הודעה מאת %1", "رسالة من %1",
+    "შეტყობინება %1-სგან", "來自 %1 的簡訊", "来自 %1 的消息",
+).map { it.substringBefore("%1") to it.substringAfter("%1") }
+
 /** "Name (Room)" as ("Name", "Room"): the last parenthesis that closes the text, nested ones kept whole, with a
  *  space before it and text on both sides. Null when [text] doesn't end that way. */
 private fun splitTrailingParenthesis(text: String): Pair<String, String>? {

@@ -101,6 +101,15 @@ internal val EMAIL_ICONS: Set<TimelineIcon> = setOf(
 internal fun isMessagingOrEmail(icon: TimelineIcon, sender: String?): Boolean =
     !sender.isNullOrBlank() || icon in MESSAGING_ICONS || icon in EMAIL_ICONS
 
+/** The conversation an extension's notification belongs to, for "Mute <chat>": the [sender] it names (a room),
+ *  else, for a messaging [icon], the [title] (a direct chat's person). Null for anything else, a mail among it. */
+internal fun chatOfMessage(icon: TimelineIcon?, sender: String?, title: String): String? = when {
+    icon in EMAIL_ICONS -> null
+    !sender.isNullOrBlank() -> sender
+    icon in MESSAGING_ICONS -> title
+    else -> null
+}
+
 /**
  * The text attributes for a notification from [appName]. A source's own [subtitle] (an extension's) keeps
  * the subtitle slot; the app name goes where [placement] says, and is left out when it would repeat the

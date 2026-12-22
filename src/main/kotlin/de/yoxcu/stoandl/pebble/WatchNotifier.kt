@@ -6,6 +6,8 @@ import de.yoxcu.stoandl.config.ConfigStore
 import de.yoxcu.stoandl.config.DEFAULT_CANNED_REPLIES
 import de.yoxcu.stoandl.imaging.ImageSource
 import de.yoxcu.stoandl.notification.AppNamePlacements
+import de.yoxcu.stoandl.notification.ChatKey
+import de.yoxcu.stoandl.notification.ChatMutes
 import de.yoxcu.stoandl.notification.NotificationFilters
 import de.yoxcu.stoandl.notification.NotificationImageStore
 import de.yoxcu.stoandl.notification.foldStyledLatin
@@ -105,14 +107,14 @@ data class ReplySpec(val cannedReplies: List<String> = emptyList(), val label: S
 private const val MAX_CANNED_BYTES = 512
 /** Longest action title we send (bytes, UTF-8). */
 private const val MAX_ACTION_TITLE_BYTES = 64
-/** How long the wrist's "Mute <app>" action mutes the app: one press sits right above Dismiss, so it never
- *  mutes for good (`stoandl notif mute <app>` does). */
+/** How long the wrist's "Mute <app>" and "Mute <chat>" actions mute: one press sits right above Dismiss, so it
+ *  never mutes for good (`stoandl notif mute <app>` does). */
 internal val WRIST_MUTE: Duration = 1.hours
 
-/** The wrist Mute action's title, "Mute <app> 1h": the app name is cut, never the duration. */
-internal fun wristMuteTitle(appName: String): String {
+/** A wrist Mute action's title, "Mute <app or chat> 1h": the name is cut, never the duration. */
+internal fun wristMuteTitle(name: String): String {
     val suffix = " $WRIST_MUTE"
-    return "Mute " + trimUtf8(appName, MAX_ACTION_TITLE_BYTES - "Mute ".length - suffix.encodeToByteArray().size) + suffix
+    return "Mute " + trimUtf8(name, MAX_ACTION_TITLE_BYTES - "Mute ".length - suffix.encodeToByteArray().size) + suffix
 }
 /** The firmware's limit for the Sender attribute (bytes, UTF-8). */
 private const val MAX_SENDER_BYTES = 64
@@ -170,6 +172,9 @@ data class NotifRequest(
     // What the watch's notification history groups by (PebbleOS 4.39+), typically the conversation: a group
     // chat's name, so its senders share one group labelled with it. Without it the title groups.
     val sender: String? = null,
+    // The conversation it belongs to, which "Mute <chat>" mutes ([ChatMutes]): a group's name, a direct chat's
+    // person. Null for what isn't a chat message.
+    val chat: String? = null,
     // The body, once it is known, from the one above; null sends nothing. Awaited after every check that can hold
     // the notification back (a muted app's voice message isn't transcribed) and before anything is sent, since a
     // notification on the watch can't be changed.
@@ -221,6 +226,9 @@ data class NotifRoute(
     // actionId → its [ActionResult] name, for the named actions whose result isn't Done; added later, so a
     // route saved before it answers Done.
     val namedResults: Map<Int, String> = emptyMap(),
+    // Non-null → a "Mute <chat>" action exists; both added later, so a route saved before has none.
+    val muteChat: ChatKey? = null,
+    val muteChatActionId: Int? = null,
 )
 
 /** Resolves an owner id (e.g. "desktop", or an extension name) to the live [NotifOwner]. */
@@ -357,6 +365,8 @@ class WatchNotifier internal constructor(
     // [de.yoxcu.stoandl.notification.bannerTitleFor]: the connected one, else the one catch-up delivers it to),
     // which [watchFields] lays the text out for. Read per notification; false with no watch known.
     private val bannerTitle: () -> Boolean = { false },
+    // The conversations muted for a while ([ChatMutes]). Null only in tests: no "Mute <chat>" action then.
+    private val chatMutes: ChatMutes? = null,
 ) {
     private val log = KotlinLogging.logger {}
 
@@ -377,8 +387,8 @@ class WatchNotifier internal constructor(
     /**
      * Build, mute-check, style, send, and route a notification on behalf of [ownerId] (with the
      * owner-opaque [ownerToken] recorded for the action callbacks). Returns the watch item UUID, or
-     * null if the app is muted (dropped host-side) or there's no watch connection. The action order
-     * (named… , reply, Mute, Dismiss) is mirrored into the [NotifRoute] so action ids line up.
+     * null if the app or chat is muted (dropped host-side) or there's no watch connection. The action order
+     * (named… , reply, Mute chat, Mute app, Dismiss) is mirrored into the [NotifRoute] so action ids line up.
      */
     suspend fun push(req: NotifRequest, ownerId: String, ownerToken: String?): Uuid? {
         inFlight.incrementAndGet()
@@ -447,6 +457,14 @@ class WatchNotifier internal constructor(
             }
             app = entry
         }
+        // Not an app setting, so it holds with notification.per_app off too. An app that titles its messages with
+        // its own name says nothing about the chat: its app mute covers that.
+        val chat = req.chat?.trim()?.takeIf { chatMutes != null && it.isNotEmpty() && !it.equals(req.appName.trim(), ignoreCase = true) }
+            ?.let { ChatKey(req.appName, it) }
+        if (!whitelisted) chat?.let { chatMutes?.mutedUntil(it) }?.let { until ->
+            log.info { "Muted notification from ${req.appName} (this chat until $until)" }
+            return null
+        }
         val body = req.finishBody?.let { finish -> outsideInFlight { finish(req.body) } ?: return null } ?: req.body
 
         // Action ids are assigned sequentially by the DSL in declaration order; mirror that here.
@@ -458,6 +476,7 @@ class WatchNotifier internal constructor(
             named[aid++] = a.id
         }
         val replyActionId = if (req.reply != null) aid++ else null
+        val muteChatActionId = if (chat != null) aid++ else null
         val muteActionId = if (app != null) aid++ else null
         // (the Dismiss action takes the next id; it's matched by type, not stored)
 
@@ -527,6 +546,9 @@ class WatchNotifier internal constructor(
                         attributes { title { reply.label }; cannedResponse { reply.cannedReplies } }
                     }
                 }
+                if (chat != null) {
+                    action(TimelineActionType.Generic) { attributes { title { wristMuteTitle(foldStyledLatin(chat.chat)) } } }
+                }
                 if (styled != null) {
                     action(TimelineActionType.Generic) { attributes { title { wristMuteTitle(foldStyledLatin(styled.name)) } } }
                 }
@@ -539,7 +561,7 @@ class WatchNotifier internal constructor(
             NotifRoute(
                 ownerId = ownerId, ownerToken = ownerToken, mutePkg = app?.packageName,
                 muteActionId = muteActionId, replyActionId = replyActionId, namedActions = named,
-                namedResults = results,
+                namedResults = results, muteChat = chat, muteChatActionId = muteChatActionId,
             ),
         )
         val lp = libPebbleRef.get()
@@ -619,7 +641,7 @@ internal fun displayedAt(history: List<DisplayedItem>, at: Instant): Uuid? =
  * [io.rebble.libpebblecommon.connection.NotificationReplies] (one object, `JvmHost.notificationActions`).
  * Looks up the [NotifRoute] for the acted-on item, resolves its owner via [NotifOwnerRegistry], and dispatches: Dismiss → drop the route,
  * then mark the item read (the watch already removed it; its notifDismissalSync pref decides about history) +
- * [NotifOwner.onDismiss]; the Mute action → host-side per-app mute; the Reply action → extract the
+ * [NotifOwner.onDismiss]; a Mute action → host-side mute of the chat or the app; the Reply action → extract the
  * chosen canned/dictated text and [NotifOwner.onReply]; a named Generic action → [NotifOwner.onAction], and the
  * wrist shows the [ActionResult] its route recorded ("Marked as read", "Deleted", …, else "Done").
  * Per-item overrides registered via `sendNotification(notif, handlers)` (e.g. FirmwareControl's Update
@@ -638,6 +660,7 @@ internal class WatchActionRouter(
     private val scope: CoroutineScope,
     private val images: NotificationImageStore? = null,
     private val now: () -> Instant = Clock.System::now,
+    private val chatMutes: ChatMutes? = null,
 ) : JvmNotificationActions {
     private val log = KotlinLogging.logger {}
     private val displayed = AtomicReference<List<DisplayedItem>>(emptyList())
@@ -734,6 +757,18 @@ internal class WatchActionRouter(
         val owner = owners.get(route.ownerId)
         val aid = action.actionID.toInt()
         return when {
+            aid == route.muteChatActionId -> {
+                val chat = route.muteChat
+                val mutes = chatMutes
+                if (chat == null || mutes == null) return TimelineActionResult(false, TimelineIcon.ResultFailed, "Not supported")
+                try {
+                    mutes.mute(chat, now() + WRIST_MUTE)
+                } catch (e: Exception) {
+                    return failed("Muting the chat", itemId, e)
+                }
+                log.info { "Muted a chat of '${chat.app}' for $WRIST_MUTE from watch action" }
+                TimelineActionResult(true, TimelineIcon.ResultMute, "Muted for $WRIST_MUTE")
+            }
             aid == route.muteActionId -> {
                 val pkg = route.mutePkg
                 val dao = notifAppDao
