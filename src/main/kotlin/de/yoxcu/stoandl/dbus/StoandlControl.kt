@@ -137,7 +137,7 @@ interface StoandlControl : DBusInterface {
      *  Returns false if libPebble is not ready, or another call has the watch. */
     fun FakeCallRing(name: String, number: String): Boolean
 
-    /** Debug: clear the current synthetic call (simulates the remote party hanging up). */
+    /** Clear the current synthetic call (simulates the remote party hanging up); also stops [FindWatch]'s ring. */
     fun FakeCallEnd(): Boolean
 
     /** "Find my watch": make the connected watch ring continuously (like an incoming call named
@@ -145,6 +145,10 @@ interface StoandlControl : DBusInterface {
      *  the watch's call screen is pressed (Answer or Decline both just silence it — there is no
      *  real call to hold). Returns false if libPebble is not ready, or a call on the watch keeps the ring off it. */
     fun FindWatch(): Boolean
+
+    /** Whether the watch still has [FindWatch]'s ring (or [FakeCallRing]'s call, the same slot). [WatchesChanged]
+     *  announces it; [FakeCallEnd] stops it. */
+    fun FindWatchRinging(): Boolean
 
     /** Debug: send a synthetic notification ([title] + [body]) to the watch through the normal send
      *  path (so per-app mute, style and the global filters all apply). The host-side counterpart of
@@ -922,8 +926,8 @@ interface StoandlControl : DBusInterface {
     // member name from the class and the interface from this @DBusInterfaceName); the daemon emits it via
     // `serviceConn.sendMessage(StoandlControl.X(STOANDL_OBJECT_PATH, …))`.
 
-    /** Poke emitted when the set / connection-state / battery / transport of known watches changes.
-     *  Carries no payload — the client re-calls [ListWatches] (the source of truth). */
+    /** Poke emitted when the set / connection-state / battery / transport of known watches changes, or
+     *  [LinkPause] or [FindWatchRinging] does. Carries no payload — the client re-calls [ListWatches] (the source of truth). */
     class WatchesChanged(path: String) : DBusSignal(path)
 
     /** Firmware-flash progress. [phase] is the status kind (`downloading`/`waiting`/`inprogress`/
@@ -984,6 +988,10 @@ interface StoandlControl : DBusInterface {
      *  or the daemon itself (a downloaded speech model). Re-call [GetConfig] (and [GetSyncStatus]). */
     // `configKey`, not `key`, for the same reason as `extensionName` above.
     class ConfigChanged(path: String, val configKey: String) : DBusSignal(path, configKey)
+
+    /** Poke: [NotifSetMuteAll] muted every app or resumed. Not emitted when a mute ends by itself, which
+     *  [NotifMuteAllStatus] says when it will. */
+    class NotifMuteAllChanged(path: String) : DBusSignal(path)
 
     /** The watch task [taskKind] started or ended; [status] is what [TaskStatus] now returns for it
      *  (`running:<what>` on start, the result on the end). */

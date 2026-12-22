@@ -19,8 +19,8 @@ document is the contract between the daemon and any out-of-process front-end.
 > gdbus introspect --session --dest de.yoxcu.stoandl --object-path /de/yoxcu/stoandl
 > ```
 >
-> A live introspection should show the 140 methods below **plus 12 signals** (see
-> [Twelve signals](#twelve-signals-augment-polling-no-properties)) and no properties.
+> A live introspection should show the 141 methods below **plus 13 signals** (see
+> [Thirteen signals](#thirteen-signals-augment-polling-no-properties)) and no properties.
 
 ## Service summary
 
@@ -30,8 +30,8 @@ document is the contract between the daemon and any out-of-process front-end.
 | **Bus name** | `de.yoxcu.stoandl` |
 | **Object path** | `/de/yoxcu/stoandl` |
 | **Interface** | `de.yoxcu.stoandl.Control` |
-| **Methods** | 140 |
-| **Signals** | **12** — `WatchesChanged`, `FirmwareProgress`, `LockerChanged`, `LanguageProgress`, `ExtensionsChanged`, `ExtensionStateChanged`, `PluginsChanged`, `PermissionRequestsChanged`, `CalendarsChanged`, `WatchPrefsChanged`, `ConfigChanged`, `TaskChanged` (reactive layer on top of the poll methods) |
+| **Methods** | 141 |
+| **Signals** | **13** — `WatchesChanged`, `FirmwareProgress`, `LockerChanged`, `LanguageProgress`, `ExtensionsChanged`, `ExtensionStateChanged`, `PluginsChanged`, `PermissionRequestsChanged`, `CalendarsChanged`, `WatchPrefsChanged`, `ConfigChanged`, `NotifMuteAllChanged`, `TaskChanged` (reactive layer on top of the poll methods) |
 | **Properties** | **0** |
 | **Activation** | **not** D-Bus-activated — a systemd **user** service ([`packaging/stoandl.service`](../packaging/stoandl.service); also OpenRC via `packaging/stoandl.openrc`). There is no `dbus-1/services/*.service` activation file — a caller that finds the name unowned must start/`enable` the service itself. |
 | **Startup** | Two names. `main()` first takes the private **`de.yoxcu.stoandl.Instance`**, the single-instance guard held for the daemon's life: a second daemon can't get it and exits before it touches any shared file (`SqliteNative`'s cache, the database). The public **`de.yoxcu.stoandl`** is requested only at the very end of `PebbleIntegration.init()`, once Control is exported and everything it answers about has started, so a client may call as soon as the name appears (on a phone that is ~20 s after the process starts). Instance is not for calling; a client that gets `ServiceUnknown` while Instance has an owner says "stoandl is starting" instead of "isn't running" (the CLI and the GUI do). `stoandl restore` checks Instance, so it refuses a daemon that is only starting too. |
@@ -51,14 +51,14 @@ by design (`CheckFirmwareForce` with a slow network, `Transcribe`, `PluginRead`)
 The watch transfers that used to block (`SideloadApp`, `TakeScreenshot`, `GatherLogs`, `GetCoreDump`)
 now start a [watch task](#watch-tasks) and answer at once.
 
-### Twelve signals augment polling; no properties
+### Thirteen signals augment polling; no properties
 
-`de.yoxcu.stoandl.Control` emits **twelve D-Bus signals** as a reactive layer **on top of** the
+`de.yoxcu.stoandl.Control` emits **thirteen D-Bus signals** as a reactive layer **on top of** the
 poll methods — they do not replace them:
 
 | Signal | D-Bus sig | Meaning | Client reaction |
 |---|---|---|---|
-| `WatchesChanged` | *(none)* | a known watch's set / connection-state / battery / transport changed | re-call `ListWatches` |
+| `WatchesChanged` | *(none)* | a known watch's set / connection-state / battery / transport changed, or `LinkPause` or `FindWatchRinging` did | re-call `ListWatches` |
 | `FirmwareProgress` | `sis` | firmware-flash `phase` (the `FirmwareStatus` kinds, `prf` and `interrupted` included) + `percent` (0–100 while `inprogress`, else −1) + `detail` | drive the progress UI directly; every phase change and % tick |
 | `LockerChanged` | *(none)* | the locker (installed apps/faces), the active watchface or a watchapp's launcher visibility (`hidden`) changed — incl. from the watch or another client | re-call `ListApps` |
 | `LanguageProgress` | `sis` | language-pack install `phase` + `percent` (0–100 while `installing`, else −1) + `detail` | drive the progress UI directly; every phase change and % tick |
@@ -69,13 +69,13 @@ poll methods — they do not replace them:
 | `CalendarsChanged` | *(none)* | a calendar sync added/dropped calendars — after a source CRUD (the sync runs ~5 s later + CalDAV discovery) or a periodic re-read | re-call `ListCalendars` (+ `ListCalendarSources`); lets the GUI update when the data's ready, not race the async sync |
 | `WatchPrefsChanged` | *(none)* | the connected watch's prefs changed: set by a client, changed on the wrist (a Quiet Time schedule added on the watch), or synced after a connect; one poke per burst (300 ms quiet) | re-call `ListWatchPrefs` |
 | `ConfigChanged` | `s` | the `stoandl.conf` key `configKey` (a `GetConfigSchema` row, secrets included) changed: written by `SetConfig`/`SetSyncEnabled`, by the daemon itself (a finished model or voice download sets `voice.local_model`/`tts.local_voice` and maybe the backend), or by a hand edit of `stoandl.conf` (applied live, below). One signal per changed key; a write that changes nothing emits none. | re-call `GetConfig` (and `GetSyncStatus` for a master) |
+| `NotifMuteAllChanged` | *(none)* | `NotifSetMuteAll` muted every app or resumed. Not sent when a mute ends by itself: its end is known | re-call `NotifMuteAllStatus` |
 | `TaskChanged` | `ss` | the [watch task](#watch-tasks) `taskKind` started or ended; `status` is what `TaskStatus(taskKind)` now returns (`running:<what>` on start, the result on the end) | show the result; `TaskStatus` is the fallback poll |
 
 The pokes carry no payload; the typed signals are `FirmwareProgress`/`LanguageProgress` (the live %, which a
 poke would lose), `ExtensionStateChanged` (the per-extension state a `quarantined` ext can't be polled
 for — its ExtList row still reads `running`), `ConfigChanged` (which key) and `TaskChanged` (which task, and
-its status). `NotifMuteAllStatus` has no signal: a client re-reads it on its own tick and when it comes to
-the front. **The methods stay the source of truth** — a signal says
+its status). **The methods stay the source of truth** — a signal says
 *something changed*, the client re-reads the authoritative method. Because the daemon is **not**
 D-Bus-activated (above), a client that starts late or after a daemon restart can **miss** a signal, so
 clients also (a) re-sync by calling the method once when the bus name appears and (b) keep a slow
@@ -97,7 +97,7 @@ the public control API — callers never invoke it; BlueZ does.
 
 ### Type signatures
 
-Six types appear across the 140 methods and the signals:
+Six types appear across the 141 methods and the signals:
 
 | Kotlin | D-Bus sig | Plain language |
 |---|---|---|
@@ -158,6 +158,7 @@ tab-separated payloads. "CLI" is the `stoandl` subcommand that calls each method
 | `Repair` | `(s) → s` | Forget one known watch (bond + Trusted intent) and reopen the pairing window; multi-watch-safe. Poll `PairStatus`. | `watch repair <name> [--yes]` |
 | `Unpair` | `(s) → s` | Forget watch(es): empty = blanket (all), name = single (exact-then-substring). libpebble `forget()` + BlueZ `RemoveDevice`. | `watch unpair [name]` |
 | `FindWatch` | `() → b` | Ring the watch continuously (a "Find My Watch" call screen) until a button is pressed. `false` = not ready, or a call on the watch keeps the ring off it (nothing rings later either). | `watch find` |
+| `FindWatchRinging` | `() → b` | Whether the watch still has `FindWatch`'s ring (or `FakeCallRing`'s call: they share one slot). `WatchesChanged` also fires when this changes. `FakeCallEnd` stops the ring. | none (the Plasma Mobile tile) |
 | `WatchDetails` | `() → s` | Structured details for the connected watch: `ok:name\tcode\tmodel\tplatform\ttransport\tfirmware\tserial\tbattery\tlastSync`, or `notready:`. | *(GUI; no standalone verb — see `support`/`watch list`)* |
 | `SetWatchNickname` | `(s,s) → s` | Rename a known watch `(query, nickname)` (exact-then-unique-substring; nickname non-empty). `ok:`/`notfound:`/`error:`/`notready:`. | `watch rename <name> <new name>` |
 
@@ -414,7 +415,7 @@ same, as on the watch.
 | `NotifList` | `() → as` | Per-app notification store, one record each (see below). | `notif list` (also bare `notif`) |
 | `NotifSetMute` | `(s,s) → s` | Set mute for the app matching `<query>`; spec = `always`/`never`/`weekdays`/`weekends` or a duration (`30m`/`1h`/`2d`). | `notif mute <app> [spec]` / `notif unmute <app>` (sends `never`) |
 | `NotifSetMuteAll` | `(s) → s` | Mute every app's notifications for a while: one temporary state **apart from** the per-app mutes, which it never touches (unmuting restores nothing because nothing was overwritten). `spec` ∈ a duration `30m`/`1h`/`2d`, `today` (until the next local midnight) or `never` (resume now). Persisted across restarts; applies whatever `notification.per_app` says, and an allow filter still gets through. `always`/`weekdays`/`weekends` are refused with `error:` — they are per-app states, and the indefinite form is `notification.forward`. `ok:<msg>` / `error:<msg>`. | `notif mute-all <30m\|1h\|2d\|today>` / `notif unmute-all` (sends `never`) |
-| `NotifMuteAllStatus` | `() → s` | Whether `NotifSetMuteAll` has notifications muted: `muted:<epoch seconds it ends>` or `none:`. No signal: a client re-reads it on its own tick and when it comes to the front. | `notif list` (a header line while muted), `status` |
+| `NotifMuteAllStatus` | `() → s` | Whether `NotifSetMuteAll` has notifications muted: `muted:<epoch seconds it ends>` or `none:`. `NotifMuteAllChanged` announces a mute and a resume; the end of one has no signal, so a client watches the clock. | `notif list` (a header line while muted), `status` |
 | `NotifSetStyle` | `(s,s,s,s) → s` | Per-app styling `(query, color, icon, vibe)` applied host-side; per value, empty = unchanged, `default` = reset. A name the watch can't show is refused (`error:`) and nothing changes; so is one of the 13 icons the watch has no small (25×25) version of (libpebble3's `hasTinyVariant`: `error:Icon 'ThumbsUp' has no small version on the watch …`). | `notif style <app> [--color] [--icon] [--vibe]` |
 | `NotifStyleChoices` | `() → as` | What a style picker offers: `vibe \t value \t label \t ms,ms,… \t builtin\|custom` (every built-in vibration, libpebble3's `DefaultVibePattern`, then the custom ones from `NotifSetVibePattern`, by name) or `icon \t value \t label` (a curated set). `value` is what `NotifSetStyle` takes and `NotifList` reports. The two vibe columns were appended, so a client reading three is unaffected. | `notif vibes` (vibes only); `notif styles` prints the built-ins offline |
 | `NotifSetVibePattern` | `(s,s) → s` | Add or replace a named custom vibration `(name, pattern)`, `pattern` a CSV of on/off ms (≤ 64 segments, ≤ 10 s in total); an empty `pattern` removes it. Stored in libpebble3's `VibePatternEntity` table next to the built-ins, so `NotifSetStyle`, the extension `notify` `vibe` field and `calendar.reminder_vibe` take the name. A name that is a built-in, a CSV or `default`/`none`/`clear` is refused. Case-insensitive: re-adding `work` replaces `Work`. `ok:` / `notfound:` (remove) / `error:`. Live; no signal (pickers re-read `NotifStyleChoices` on open). | `notif vibe-add <name> <ms,ms,…>` / `notif vibe-remove <name>` |
@@ -690,7 +691,7 @@ per-service masters (notifications, weather, calendar, music, health, dnd) are o
 | Method | In → Out | Purpose | CLI |
 |---|---|---|---|
 | `FakeCallRing` | `(s,s) → b` | Inject a synthetic incoming (ringing) call `(name, number)` so the watch shows the native call screen. `false` = not ready, or another call has the watch. | `fakecall ring [name] [number]` |
-| `FakeCallEnd` | `() → b` | Clear the current synthetic call. | `fakecall end` |
+| `FakeCallEnd` | `() → b` | Clear the current synthetic call, `FindWatch`'s ring too. | `fakecall end` |
 
 ## Tab-separated record formats (the `as` returns)
 
@@ -830,7 +831,7 @@ or egress concerns).
 > filters (`NotifListFilters`/`NotifAddFilter`/`NotifRemoveFilter`, a global allow/block list gated in
 > `WatchNotifier.push()`). **Quiet-hours was dropped** as redundant with `dnd.sync`.
 >
-> **Reactive signals landed** (the [Twelve signals](#twelve-signals-augment-polling-no-properties) section
+> **Reactive signals landed** (the [Thirteen signals](#thirteen-signals-augment-polling-no-properties) section
 > above): `WatchesChanged`, `FirmwareProgress`, `LockerChanged`, `LanguageProgress`, `ExtensionsChanged`,
 > `ExtensionStateChanged`, `PluginsChanged`, `PermissionRequestsChanged`, `CalendarsChanged`, and with the
 > QoL wave `ConfigChanged` and `TaskChanged` — so the Watch, firmware/language-progress, Apps, Plugins and
@@ -963,7 +964,7 @@ playing on this computer, and *Try a recording…* through `Transcribe`).
 | Music/MPRIS state (active player, playing?) | data | **done** — `MusicStatus() → s` (`playing\|paused\tplayer\ttrack`), shown on the Music page | `MusicStatus() → s` | **done** — reads `MprisMusicControl.playbackState`; refreshed on page open |
 | Weather location by city name | action | **done** — `SearchWeatherPlace(s) → s` + `AddWeatherLocation(s,d,d) → s`; the Weather page has a *Find a location* card (gated by `weather.place_search`, off by default) | *(covered)* | **implemented** |
 | DND ↔ Quiet Time sync mode (`dnd.sync`) | property + action | one four-way combo row (`SetConfig dnd.sync`), mode also in `GetSyncStatus.lastSync` | *(covered)* | **implemented (live)** |
-| Global mute push | signal | `NotifMuteAllStatus` is polled (the GUI's 20 s watch tick and on coming to the front) | a `ConfigChanged`-style signal for the global mute | **wiring-only** — daemon follow-up |
+| Global mute push | signal | **DONE** — `NotifMuteAllChanged` | — | **implemented** |
 
 ### Screen 5 — System
 
