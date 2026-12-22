@@ -47,14 +47,14 @@ internal fun neoChatTitle(summary: String, fromPush: Boolean): ChatTitle {
  */
 internal fun desktopChat(n: IncomingNotification, chat: ChatTitle?, takesReply: Boolean): String? = when {
     chat != null -> chat.conversation
-    isSpacebar(n.appName, n.appId) -> spacebarSender(n.summary)
+    isSpacebar(n) -> spacebarSender(n.summary)
     takesReply -> n.summary
     else -> null
 }
 
-/** Spacebar, Plasma Mobile's SMS app. Its daemon posts without a `desktop-entry` hint, as "Spacebar". */
-private fun isSpacebar(appName: String, appId: String?): Boolean =
-    appId?.startsWith("org.kde.spacebar") == true || appName.trim().equals("Spacebar", ignoreCase = true)
+/** Spacebar, Plasma Mobile's SMS app. Its daemon posts without a `desktop-entry` hint and under a translated name
+ *  ("Barre d'espace"), so it is known by its KNotifications component, `x-kde-appname`. */
+internal fun isSpacebar(n: IncomingNotification): Boolean = n.appId == "spacebar"
 
 /**
  * Who an SMS is from, out of Spacebar's title: the contact's name or the number in "Message from %1"

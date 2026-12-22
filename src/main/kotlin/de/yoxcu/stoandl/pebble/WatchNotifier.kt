@@ -154,6 +154,8 @@ data class NotifRequest(
     val actions: List<NotifAction> = emptyList(),
     val reply: ReplySpec? = null,
     val iconCode: String? = null,
+    // The app's icon while neither [iconCode] nor its per-app setting names one; null = picked by its name.
+    val appIcon: TimelineIcon? = null,
     val colorName: String? = null,
     val vibeName: String? = null,
     // Stable watch-item id: a re-send (even across daemon restarts) is the same item instead of a duplicate,
@@ -493,8 +495,8 @@ class WatchNotifier internal constructor(
         val imageAspect = req.image?.let { storeImage(itemId, it, sendsImages(cfg.notificationImages, styled)) }
         // Like styles: an app's own placement applies only while per-app settings are on.
         val placement = styled?.let { appNames.get(it.packageName) } ?: cfg.notificationAppName
-        // Explicit per-notification style wins, else the per-app store, else the app-name icon.
-        val appIcon = perAppIcon(req.iconCode ?: styled?.iconCode, req.appName)
+        // Explicit per-notification style wins, else the per-app store, else the app's icon.
+        val appIcon = perAppIcon(req.iconCode ?: styled?.iconCode, req.appName, req.appIcon)
         // Styled Latin (𝐛𝐨𝐥𝐝) as plain letters for firmware that draws boxes for it, before any byte cap.
         val senderText = req.sender?.trim()?.takeIf { it.isNotEmpty() }?.let(::foldStyledLatin)
         // Decided for the watch it goes to now: a record re-synced to another watch later keeps this layout.

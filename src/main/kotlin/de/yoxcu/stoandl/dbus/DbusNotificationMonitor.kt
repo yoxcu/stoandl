@@ -65,7 +65,8 @@ data class IncomingNotification(
     val source: NotifSource = NotifSource.FDO,
     /** FDO: unique bus name of the server that assigned [id] (null if unresolved). */
     val owner: String? = null,
-    /** PORTAL/GTK: the app id; FDO: the `desktop-entry` hint, if any. */
+    /** PORTAL/GTK: the app id; FDO: the `desktop-entry` hint, else KNotifications' `x-kde-appname` (a KDE daemon
+     *  without a GUI has no desktop entry, and its [appName] is translated), if any. */
     val appId: String? = null,
     /** PORTAL/GTK: the app's own notification id. */
     val portalId: String? = null,
@@ -107,7 +108,7 @@ private data class PendingNotify(
     val appName: String,
     val summary: String,
     val body: String,
-    val desktopEntry: String?,
+    val appId: String?,
     val actions: List<Pair<String, String>>,
     val transient: Boolean,
     val attachment: String?,
@@ -283,7 +284,7 @@ internal class NotificationMonitorState(
             appName = params[0] as? String ?: "",
             summary = summary,
             body = params[4] as? String ?: "",
-            desktopEntry = dictString(params.getOrNull(6), "desktop-entry"),
+            appId = dictString(params.getOrNull(6), "desktop-entry") ?: dictString(params.getOrNull(6), "x-kde-appname"),
             actions = parseNotifyActions(params.getOrNull(5)),
             transient = dictBool(params.getOrNull(6), "transient"),
             attachment = imageAttachment(params.getOrNull(6)),
@@ -311,7 +312,7 @@ internal class NotificationMonitorState(
         // bridge them (otherwise the watch would show the alert twice).
         if (p.appName == STOANDL_DESKTOP_ONLY_APP) return
         // Plasma <= 6.6 turns a portal notification (already bridged) into a Notify as well.
-        if (!crossDedupe.admitFdo(p.desktopEntry, p.summary, now)) return
+        if (!crossDedupe.admitFdo(p.appId, p.summary, now)) return
         val prev = lastSeen.put("${p.appName}|${p.summary}", LastSeen(now, p.body))
         if (lastSeen.size > 512) lastSeen.entries.removeIf { now - it.value.atMs > 1_000L }
         // One notification seen twice, or updated in quick steps. Two texts under one title at once are neither:
@@ -320,7 +321,7 @@ internal class NotificationMonitorState(
         if (!repeated) {
             emit(NotificationEvent.Posted(IncomingNotification(
                 id, p.appName, p.summary, p.body,
-                source = NotifSource.FDO, owner = server, appId = p.desktopEntry, actions = p.actions,
+                source = NotifSource.FDO, owner = server, appId = p.appId, actions = p.actions,
                 transient = p.transient, attachment = p.attachment, voiceNote = p.voiceNote,
                 urgent = p.urgent, category = p.category,
             )))

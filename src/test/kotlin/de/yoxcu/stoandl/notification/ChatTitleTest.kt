@@ -35,11 +35,11 @@ class ChatTitleTest {
         assertNull(desktopChat(posted("Thunderbird", "Ann"), null, takesReply = false), "a mail is no chat")
         assertNull(desktopChat(posted("System Settings", "Updates available"), null, takesReply = false))
         // An alphanumeric sender takes no reply and can still be muted.
-        assertEquals("DHL", desktopChat(posted("Spacebar", "Message from DHL"), null, takesReply = false))
-        assertEquals("Ann", desktopChat(posted("Spacebar", "Message from Ann"), null, takesReply = true))
+        assertEquals("DHL", desktopChat(posted("Spacebar", "Message from DHL", "spacebar"), null, takesReply = false))
+        assertEquals("Ann", desktopChat(posted("Spacebar", "Message from Ann", "spacebar"), null, takesReply = true))
         // Who wrote is hidden, or it is no message: nothing to tell one chat from another by.
-        assertNull(desktopChat(posted("Spacebar", "New message"), null, takesReply = true))
-        assertNull(desktopChat(posted("Spacebar", "Message not sent"), null, takesReply = false))
+        assertNull(desktopChat(posted("Spacebar", "New message", "spacebar"), null, takesReply = true))
+        assertNull(desktopChat(posted("Spacebar", "Message not sent", "spacebar"), null, takesReply = false))
     }
 
     @Test

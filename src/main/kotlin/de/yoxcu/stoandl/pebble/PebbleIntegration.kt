@@ -38,6 +38,7 @@ import de.yoxcu.stoandl.notification.AppNamePlacements
 import de.yoxcu.stoandl.notification.ChatMutes
 import de.yoxcu.stoandl.notification.GlobalMute
 import de.yoxcu.stoandl.notification.desktopChat
+import de.yoxcu.stoandl.notification.isSpacebar
 import de.yoxcu.stoandl.notification.NotificationFilters
 import de.yoxcu.stoandl.notification.NotificationImageStore
 import de.yoxcu.stoandl.notification.bannerTitleFor
@@ -3116,6 +3117,7 @@ internal class DbusNotificationListenerConnection(
                 body = if (markup) markupToPlainText(notification.body) else notification.body,
                 actions = actions,
                 reply = reply,
+                appIcon = TimelineIcon.GenericSms.takeIf { isSpacebar(notification) },
                 transient = notification.transient,
                 image = image,
                 urgent = notification.urgent,
@@ -3167,8 +3169,8 @@ private const val CALL_WAIT_MS = 1_500L
 internal fun isDialerApp(dialerApps: List<String>, appName: String, appId: String?): Boolean =
     dialerApps.any { it.equals(appName, ignoreCase = true) || (appId != null && it.equals(appId, ignoreCase = true)) }
 
-internal fun perAppIcon(code: String?, appName: String): TimelineIcon =
-    code?.let(::timelineIconOf) ?: iconForApp(appName)
+internal fun perAppIcon(code: String?, appName: String, appIcon: TimelineIcon? = null): TimelineIcon =
+    code?.let(::timelineIconOf) ?: appIcon ?: iconForApp(appName)
 
 
 
@@ -3294,7 +3296,6 @@ private val appIconMappings: List<Pair<String, TimelineIcon>> = listOf(
     "kmail" to TimelineIcon.GenericEmail,
     "sms" to TimelineIcon.GenericSms,
     "messages" to TimelineIcon.GenericSms,
-    "spacebar" to TimelineIcon.GenericSms,
     "phone" to TimelineIcon.IncomingPhoneCall,
 )
 

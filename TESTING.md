@@ -3443,5 +3443,5 @@ InvokeAction=true, InvokeReply=true`, `Replied to D-Bus notification <id> from w
 | 5.113f | Several at once | airplane mode on; the second phone sends three SMS; airplane mode off | All three reach the watch. |
 | 5.113g | Group conversation | somebody writes in an MMS group; reply | The title names the writer; the reply goes to the group. **Record** whether the wrist makes that clear enough. |
 | 5.113h | Sender info hidden | Spacebar's settings: don't show the sender; an SMS | "New message" with *Reply* and only *Mute Spacebar 1h*. |
-| 5.113i | The phone in another language | switch Plasma's language, log in again; an SMS | *Mute <name> 1h* has the name only, not the whole title. |
+| 5.113i | The phone in another language | switch Plasma's language to one that translates Spacebar's name too (French, Dutch), log in again; an SMS | *Mute <name> 1h* has the name only, not the whole title; the chat icon is there. |
 | 5.113j | On the Time 2 (4.48) | look at a's card | **Record** the banner: the title is Spacebar's "Message from <name>". |

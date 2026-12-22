@@ -109,14 +109,15 @@ class SmsReplyTest {
         }
 
         /** `Notify` as `NotifyByPopup::sendNotificationToServer` fills it for Spacebar's daemon. */
-        suspend fun sms(id: Long, title: String, body: String, event: String = "incomingMessage", reply: String? = "Reply"): TimelineNotification {
+        suspend fun sms(id: Long, title: String, body: String, event: String = "incomingMessage", reply: String? = "Reply",
+            app: String = "Spacebar"): TimelineNotification {
             val before = sent.size
             val hints = buildMap<String, Variant<*>> {
                 put("x-kde-appname", Variant("spacebar")); put("x-kde-eventId", Variant(event))
                 if (reply != null) { put("x-kde-reply-placeholder-text", Variant("Reply…")); put("x-kde-reply-submit-button-icon-name", Variant("")) }
             }
             val actions = listOf("default", "Open") + if (reply != null) listOf("inline-reply", reply) else emptyList()
-            state.onNotifyCall(":1.900", serial, arrayOf("Spacebar", UInt32(0), "message-new", title, body, actions, hints, -1))
+            state.onNotifyCall(":1.900", serial, arrayOf(app, UInt32(0), "message-new", title, body, actions, hints, -1))
             state.onReturn(plasma.uniqueName, ":1.900", serial++) { arrayOf(UInt32(id)) }
             withTimeout(10_000) { while (sent.size == before) delay(10) }
             return sent.last()
@@ -181,6 +182,15 @@ class SmsReplyTest {
         val failed = sms(10, "Message not sent", "Your reply to Ann could not be sent.", event = "messageNotSent", reply = null)
         assertEquals(listOf("Open", "Dismiss"), titles(failed))
         assertFalse(reply(failed, "x").success)
+    }
+
+    /** KNotifications sends the `Comment` of `spacebar.notifyrc` as the app name, in the user's language. */
+    @Test
+    fun `Spacebar is known by its hint where its name is translated`() = with(PatchedPlasma()) {
+        val n = sms(7, "Message de Ann", "salut", app = "Barre d'espace")
+        assertEquals(listOf("Open", "Reply", "Mute Ann 1h", "Dismiss"), titles(n))
+        assertTrue(n.content.attributes.filterIsInstance<BaseAttribute.IconAttribute>().any { it.icon == TimelineIcon.GenericSms })
+        assertEquals(listOf("Open", "Reply", "Dismiss"), titles(sms(8, "Nouveau message", "salut", app = "Barre d'espace")))
     }
 
     @Test
