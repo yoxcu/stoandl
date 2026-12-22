@@ -268,6 +268,15 @@ class VoiceTest {
     }
 
     @Test
+    fun `off and unavailable are answered before the file is looked at`() {
+        // The Matrix extension asks with an empty path before it downloads a voice note.
+        fun ask(c: ConfigStore) = VoiceControl(VoiceBackends(c, secrets(), models()), c).transcribeBlocking("")
+        assertEquals("off:", ask(config(StoandlConfig.VoiceBackend.OFF)))
+        assertEquals("unavailable", ask(config(StoandlConfig.VoiceBackend.COMMAND, "")).substringBefore(':'))
+        assertEquals("error", ask(config(StoandlConfig.VoiceBackend.COMMAND, "echo hi")).substringBefore(':'))
+    }
+
+    @Test
     fun `Ogg pages are split into packets across segment boundaries`() {
         val big = ByteArray(300) { 1 }
         val ogg = oggPage(7, "OpusHead".toByteArray() + ByteArray(11)) + oggPage(7, "OpusTags".toByteArray(), big) + oggPage(9, ByteArray(3))

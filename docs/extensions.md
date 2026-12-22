@@ -401,7 +401,9 @@ or invoke. Requests time out after 15 s.
 ```
 
 The daemon's own speech-to-text (`voice.*`), so an extension needs no engine, codec or network access of
-its own. `language` defaults to `voice.language`. Up to a minute; answered asynchronously. The Matrix
+its own. `off` and `unavailable: …` are answered before the file is looked at, so an extension can ask with an
+empty `path` first and spare itself a download (when voice is on, that is an `error: no such file`).
+`language` defaults to `voice.language`. Up to a minute; answered asynchronously. The Matrix
 extension uses it for voice notes.
 
 ### addTodo (save a to-do in the user's list)
