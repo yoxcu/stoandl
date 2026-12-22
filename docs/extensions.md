@@ -249,6 +249,10 @@ Callbacks (host→ext notifications, dispatched **async** — never blocking the
 the item dismissed (libpebble3 `markNotificationRead`, whose STATE_READ flag is the firmware's *dismissed*
 status bit), which takes it out of the watch's notification list.
 
+A `notify` with an optional `itemId` (a UUID of your own) is the same item when it is sent again, not a duplicate. It
+is **no update**: for an item it still has, PebbleOS takes the status only, keeps the old text and closes the popup.
+Wait for what belongs into a notification and send it once, as the Matrix extension does for a voice note's text.
+
 With the watch setting *Sync Notification Dismissals* on (`notifDismissalSync`, PebbleOS 4.46+) the firmware also
 remembers a dismissed item: a `notify` re-sent with the same stable `itemId` after the user dismissed it (on the
 wrist, or through `closeNotification`) is dropped, not shown again. That suits an id per message (the Matrix
@@ -735,7 +739,7 @@ A wrist Dismiss and a dismissal *elsewhere* (the desktop closed it, `closeNotifi
 status-only update to an item it has and ignores it for one it doesn't, so nothing bounces back. Whether a
 dismissed item also leaves the watch's history is the watch's `notifDismissalSync` pref; `markForDeletion` would
 delete it there outright (libpebble3 sends notification deletions asked for explicitly since `02e8cab9`). A messaging extension can
-pass a stable `replace_id` so re-sends replace the same item.
+pass a stable `replace_id` so a re-send is the same item (not an update of it: see above).
 
 Mid-session, a `notify()` issued before the BlobDB finishes negotiating is dropped
 (`onlyInsertAfter=true`); the `onWatchConnected` settle delay is the mitigation.

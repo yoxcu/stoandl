@@ -73,9 +73,10 @@ class Extension:
                  on_reply(item_id, text).
         on_item: optional callback(item_id) invoked with the watch item id once the watch accepts it
                  (None if the app was muted or no watch is connected). Use it to correlate replies.
-        replace_id: an optional stable string. Re-sending with the same replace_id REPLACES the same
-                 watch notification (across daemon restarts too) instead of piling up duplicates — use
-                 it for a persistent/standing notification like find-my-phone.
+        replace_id: an optional stable string. A re-send with it is the same watch notification
+                 (across daemon restarts too) instead of a duplicate — use it for a persistent/standing
+                 notification like find-my-phone. It can't change one the watch still has: the watch
+                 keeps the old text and only closes its popup.
         urgent: sent even while the host's notification.only_when_locked holds notifications back
                  (e.g. an answer to something the user just asked from the wrist).
         sender: what the watch's notification history groups by (PebbleOS 4.39+), typically the

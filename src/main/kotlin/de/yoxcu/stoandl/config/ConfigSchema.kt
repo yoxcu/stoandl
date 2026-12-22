@@ -498,13 +498,14 @@ val GUI_CONFIG_FIELDS: List<ConfigField> = listOf(
         "Callers that still ring the watch while Do Not Disturb is on",
         help = "Applies only while Respect Phone Do Not Disturb (Watch settings) or Respect Do Not Disturb (older " +
             "watches) is on and this device is in Do Not Disturb; other calls then stay off the watch. Numbers " +
-            "match on their last digits, names match your contacts. Missed calls still reach the timeline.",
+            "match on their last digits, names match your contacts or, for a NeoChat call, the name or Matrix ID " +
+            "NeoChat gives. Missed calls still reach the timeline.",
         placeholder = "+49 170 1234567,Alice") { it.callDndAllow },
     toggle("call.answer_on_speaker", S_CALLS, "Answer on speaker",
         "Calls answered on the watch switch to the loudspeaker",
         help = "Not while a headset or Bluetooth audio is in use, nor when stoandl can't tell (no pactl). Needs " +
-            "callaudiod, which GNOME Calls and Plasma Dialer use for call audio. Calls answered on the phone " +
-            "stay as they are.") { it.callAnswerOnSpeaker },
+            "callaudiod, which GNOME Calls and Plasma Dialer use for call audio; NeoChat switches its own calls. " +
+            "Calls answered on the phone stay as they are.") { it.callAnswerOnSpeaker },
     list("contacts.vcard_paths", S_CALLS, "Contacts for caller ID",
         "vCard files or folders used to name incoming callers",
         help = "Numbers are matched on their last digits, so +49… and 0… forms both work; folders are searched " +
@@ -707,9 +708,9 @@ val GUI_CONFIG_FIELDS: List<ConfigField> = listOf(
     // === Voice ===
     combo("voice.backend", S_STT, "Speech to text",
         "Turn what you say into the watch into text",
-        help = "Used for voice replies, dictation in watchapps and voice notes from extensions. Local model runs on " +
-            "this device (a few seconds of CPU per dictation); Custom command runs your own engine; HTTP service " +
-            "sends the recording to an OpenAI-compatible server.",
+        help = "Used for voice replies, dictation in watchapps and voice messages (NeoChat's, extensions'). Local " +
+            "model runs on this device (a few seconds of CPU per dictation); Custom command runs your own engine; " +
+            "HTTP service sends the recording to an OpenAI-compatible server, but never a NeoChat voice message.",
         egress = STT_EGRESS, choices = engineChoices("Off") { it.voiceBackend }),
     dynamicCombo("voice.local_model", S_STT, "Model",
         "The downloaded model Local model runs",

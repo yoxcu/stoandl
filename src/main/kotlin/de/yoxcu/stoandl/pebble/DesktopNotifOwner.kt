@@ -170,22 +170,21 @@ class DesktopNotifOwner(
     @Volatile private var conn: DBusConnection? = null
     @Volatile private var lastOwner: String? = null
     private val caps = ConcurrentHashMap<String, ServerCaps>()
-    private val dead: MutableSet<String> = java.util.Collections.newSetFromMap(
-        object : LinkedHashMap<String, Boolean>() {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?) = size > MAX_DEAD
-        },
-    )
+    /** The closed notifications, each with whether that clears the watch too ([closesOnWatch]). */
+    private val dead = object : LinkedHashMap<String, Boolean>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?) = size > MAX_DEAD
+    }
 
     /** Monitor events that aren't new notifications: owner changes, closes and withdrawals. */
     suspend fun onEvent(e: NotificationEvent) {
         when (e) {
             is NotificationEvent.OwnerChanged -> noteOwner(e.owner)
             is NotificationEvent.Closed -> {
-                synchronized(dead) { dead += deadKey(e.owner, e.id.toLong()) }
+                synchronized(dead) { dead.merge(deadKey(e.owner, e.id.toLong()), closesOnWatch(e.reason.toLong()), Boolean::or) }
                 if (closesOnWatch(e.reason.toLong())) retractMatching { it is DesktopNotifRef.Fdo && it.matches(e.owner, e.id.toLong()) }
             }
             is NotificationEvent.Removed -> {
-                synchronized(dead) { dead += removedKey(e.source, e.appId, e.portalId) }
+                synchronized(dead) { dead[removedKey(e.source, e.appId, e.portalId)] = true }
                 retractMatching { ref ->
                     when (ref) {
                         is DesktopNotifRef.Portal -> e.source == NotifSource.PORTAL && ref.appId == e.appId && ref.id == e.portalId
@@ -360,9 +359,16 @@ class DesktopNotifOwner(
     private fun isRemoved(source: NotifSource, appId: String, id: String) =
         synchronized(dead) { removedKey(source, appId, id) in dead }
 
-    private fun isDead(ref: DesktopNotifRef.Fdo): Boolean = synchronized(dead) {
-        deadKey(ref.owner, ref.id) in dead || (ref.owner != null && deadKey(null, ref.id) in dead)
+    private fun isDead(ref: DesktopNotifRef.Fdo): Boolean = deaths(ref).isNotEmpty()
+
+    private fun deaths(ref: DesktopNotifRef.Fdo): List<Boolean> = synchronized(dead) {
+        setOf(deadKey(ref.owner, ref.id), deadKey(null, ref.id)).mapNotNull { dead[it] }
     }
+
+    /** Whether [ref] was dealt with on the desktop before it reached the watch (a voice message waits for its
+     *  text): sending it then would show what a dismissal just cleared. A popup that merely expired still goes. */
+    internal fun droppedWhileHeld(ref: DesktopNotifRef): Boolean =
+        ref is DesktopNotifRef.Fdo && syncDismissals() && deaths(ref).any { it }
 
     /** Whether the server that assigned [ref]'s id still owns the name (checked live, so it holds even if
      *  the owner-change event was missed). An unknown owner on either side can't be checked: allow. */

@@ -114,7 +114,8 @@ alerts.scan_failed = true
 call.dialer_apps = calls
 # Callers that still ring the watch while this device is in Do Not Disturb, comma-separated: numbers
 # (matched on their last digits, so +49… and 0… both work) or contact names (from the vCard files
-# below, any case); a number under nine digits matches only itself. Applies only while the watch
+# below, any case); a number under nine digits matches only itself. A NeoChat caller matches by the
+# name or Matrix ID NeoChat gives. Applies only while the watch
 # respects Do Not Disturb: on a watch that takes settings its Respect Phone Do Not Disturb setting
 # (watch.notifRespectPhoneSilence, PebbleOS 4.44+; older firmware has none), on watches that take no
 # settings notification.respect_dnd. Other calls then stay off the watch; missed calls still reach the
@@ -123,7 +124,8 @@ call.dialer_apps = calls
 call.dnd_allow =
 # Move a call answered on the watch to the loudspeaker, unless a headset or Bluetooth audio is in use
 # (told by pactl; without it the call stays on the earpiece). Needs callaudiod, which GNOME Calls and
-# Plasma Dialer use for call audio. Calls answered on the phone stay as they are. Local only.
+# Plasma Dialer use for call audio; NeoChat switches its own calls. Calls answered on the phone stay
+# as they are. Local only.
 call.answer_on_speaker = false
 
 # The watch's Send Text app (PebbleOS): pick a favourite, dictate or pick a reply, and it goes out as a
@@ -570,7 +572,8 @@ notification.respect_dnd = false
 # transcript of {wav} (16 kHz mono WAV) in language {lang}. http = an OpenAI-compatible transcription
 # service (egress: the audio leaves this machine).
 # The watch's audio is decoded with libspeex (Alpine `speex`, Debian `libspeex1`); voice notes for a local
-# engine with libopus. See docs/voice.md for engines and models.
+# engine with libopus. A voice message in a NeoChat notification (a NeoChat that names it) becomes text too, by a
+# local engine only. See docs/voice.md for engines and models.
 voice.backend = off
 # A second engine (local, command or http; the same settings below) for when voice.backend isn't ready, fails,
 # hears nothing or is too slow: the first then gets 7 of the watch's 14 seconds, the fallback the rest (on

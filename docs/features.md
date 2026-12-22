@@ -898,9 +898,9 @@ call, off when it can't be read within half a second):
   watch's manual Quiet Time, is independent of both.
 - **Calls that ring:** with the watch's switch on, a call during Do Not Disturb stays off the watch unless
   `call.dnd_allow` (Settings → Notifications → Calls → *Ring during Do Not Disturb*) names its number or
-  contact (a number under nine digits only exactly); a missed call still becomes a timeline pin.
+  contact (a number under nine digits only exactly), or a NeoChat caller's name or Matrix ID; a missed call still becomes a timeline pin.
 - **Answer on speaker** (`call.answer_on_speaker`): a call answered on the watch moves to the loudspeaker
-  through callaudiod (GNOME Calls, Plasma Dialer), unless a headset or Bluetooth audio is in use.
+  through callaudiod (GNOME Calls, Plasma Dialer), or through NeoChat for its own calls, unless a headset or Bluetooth audio is in use.
 
 _Signed off by daily use (2026-12-16; [TESTING.md §5.83](../TESTING.md)); the Time Steel rows (`notification.respect_dnd`)
 are still open._
@@ -1119,10 +1119,25 @@ ModemManager (system bus) → `currentCall` → native Pebble call screen; watch
 Which calls ring during Do Not Disturb and answering on the loudspeaker: see
 [above](#do-not-disturb-on-the-watch-quiet-notifications-calls-that-ring-answer-on-speaker).
 
+The watch shows one call at a time: PebbleOS ignores an incoming call while another is in progress. A call that
+rang on the watch keeps it until it ends, and a second one (call waiting) rings after that. The watch has no
+screen for an outgoing call, nor for one answered on the phone that never rang on the watch, so a call coming in
+during one of those rings at once.
+
+**NeoChat calls.** _Implemented — to be tested ([TESTING.md §5.107](../TESTING.md)):_ a Matrix call in NeoChat
+rings the watch as a phone call does, with the caller's name; Answer, Decline and Hang up on the wrist drive
+NeoChat, and one NeoChat ends as missed also becomes a timeline pin. It needs a NeoChat that offers its call on the
+session bus (`org.kde.neochat.Call`, not in NeoChat's releases yet); with any other, the "incoming call"
+notification arrives with its Decline and Accept buttons, as before. While NeoChat isn't running its push process
+rings, and stoandl keeps the call on the watch while that hands it over to a starting NeoChat (20 s at most); it
+never starts NeoChat itself. The notification is held back while the watch has the call. A NeoChat call during a
+phone call that holds the watch arrives as that notification. As for phone calls, app mutes, filters and
+`notification.forward` don't apply; during Do Not Disturb `call.dnd_allow` decides. Local only.
+
 ### Missed-call sync
 
 Unanswered incoming calls become timeline pins via libpebble3's `MissedCallSyncer` (backed by an
-in-memory `SystemCallLog` fed by the call monitor). _Signed off by daily use (2026-12-16)._
+in-memory `SystemCallLog` fed by the call monitors). _Signed off by daily use (2026-12-16)._
 
 ### Caller-ID resolution
 
@@ -1242,7 +1257,8 @@ the machine), or an **OpenAI-compatible HTTP service** (a `whisper-server` on th
 an API key kept in the keyring). The text goes back to the watch within its 15 s window and from there to
 the reply path, like a canned reply (Plasma with InvokeReply, extensions' `onReply`). `stoandl voice test
 <file>` transcribes a file through the same backend. Extensions get `transcribe`: the Matrix extension
-puts the text of voice notes into their notification. Engines and models for old hardware:
+puts the text of voice notes into their notification (since 2026-12-22 held and sent once with it, to be tested,
+[TESTING.md §5.46k](../TESTING.md)). Engines and models for old hardware:
 [voice.md](voice.md). _Signed off by daily use (2026-12-16; [TESTING.md §5.46](../TESTING.md))._
 
 _Signed off by daily use (2026-12-16; [TESTING §5.46l](../TESTING.md)):_ a fallback engine (`voice.fallback_backend`,
@@ -1255,6 +1271,12 @@ no longer splits the time: when the first engine gives up, stoandl tells the wat
 (a model on this device, or a network service), the watch restarts its wait and shows that it is retrying, and
 each engine gets the full time. The Reminders app's voice sessions (a kind stoandl can't serve) are refused
 with "unavailable" instead of the watch waiting out its timeout.
+
+_Implemented — to be tested ([TESTING §5.108](../TESTING.md)):_ a voice message in NeoChat reaches the watch as
+text ("Anna: Voice message", then what it says), transcribed on this machine only, never through the HTTP service.
+The notification waits for the text (at most 25 s, else it goes out as before) and the first 30 s are transcribed.
+It needs a NeoChat that names the message's file in its notification (`x-neochat-voice-message`, not in NeoChat's
+releases yet). [voice.md](voice.md#voice-messages-in-notifications).
 
 _Signed off by daily use (2026-12-16; [TESTING §5.46m–o](../TESTING.md)):_ NVIDIA Canary 180M flash
 (`canary-180m`, run by transcribe.cpp's `transcribe-cli`) as a local model for English, German, Spanish and

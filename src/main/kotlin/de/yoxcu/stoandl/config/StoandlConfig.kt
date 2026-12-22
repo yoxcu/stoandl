@@ -235,7 +235,7 @@ data class StoandlConfig(
      *  collection URL of a `calendar.caldav` account, a local `.ics` file, or a vdir directory; empty = off.
      *  Read live. */
     val calendarTodos: String,
-    /** Speech-to-text for the watch's dictation and extensions' voice notes: off, a local command, or an
+    /** Speech-to-text for the watch's dictation, NeoChat's voice messages and extensions' voice notes: off, a local command, or an
      *  OpenAI-compatible HTTP endpoint (egress, opt-in). Read on every use. */
     val voiceBackend: VoiceBackend,
     /** `voice.fallback_backend`: tried when [voiceBackend] isn't ready, fails, hears nothing or runs out of its

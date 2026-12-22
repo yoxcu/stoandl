@@ -11,6 +11,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.time.Duration
 
 /** call.answer_on_speaker: only a call the watch answered moves to the loudspeaker, once it is ACTIVE, and
  *  never over a headset; and pactl's answers that say which. */
@@ -69,7 +70,7 @@ class CallSpeakerTest {
         val active = mutableListOf<String>()
         val state = ModemCallState(
             readState = { MMCallState.RINGING_IN }, readNumber = { "+4915123456789" }, resolveName = { null },
-            publish = {}, recordMissed = { _, _ -> }, accept = {}, hangup = {}, onActive = { active += it },
+            publish = { _, _ -> }, recordMissed = { _, _ -> }, accept = {}, hangup = {}, onActive = { active += it },
         )
         runBlocking {
             val consumer = launch(Dispatchers.IO) { state.run() }
@@ -79,6 +80,16 @@ class CallSpeakerTest {
             withTimeout(5_000) { consumer.join() }
         }
         assertEquals(listOf(CALL), active)
+    }
+
+    @Test
+    fun `NeoChat is asked once more when it has no route to switch yet`() = runBlocking {
+        val answers = ArrayDeque(listOf(false, true))
+        assertEquals(SpeakerSwitch("NeoChat", true), neoChatSpeaker({ answers.removeFirst() }, retry = Duration.ZERO))
+        assertEquals(0, answers.size)
+        var asked = 0
+        assertEquals(SpeakerSwitch("NeoChat", false), neoChatSpeaker({ asked++; false }, retry = Duration.ZERO))
+        assertEquals(2, asked)
     }
 
     // --- pactl ---

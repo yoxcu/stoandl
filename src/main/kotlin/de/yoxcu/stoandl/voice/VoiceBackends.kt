@@ -31,6 +31,32 @@ class VoiceBackends(
     }
 
     /**
+     * The one engine for a voice message in a notification ([VoiceNotes]), or null when none is ready: the first
+     * of the two configured ones that runs on this machine. Never the HTTP service, not even as the fallback:
+     * other people's voices don't leave the machine because dictation uses a server. `voice.language` is what
+     * the user speaks, not who writes to them, so in place of a model that must be told the language (Canary,
+     * which would translate) an installed Parakeet that detects it runs. In the background: nobody waits for it.
+     */
+    fun forNotes(): SpeechToText? {
+        val c = configStore.current()
+        if (c.voiceBackend == VoiceBackend.OFF) return null
+        return listOf(c.voiceBackend, c.voiceFallbackBackend).firstNotNullOfOrNull { kind ->
+            when (kind) {
+                VoiceBackend.LOCAL -> LocalModelStt(models, noteModel(c.voiceLocalModel), c.voiceLanguage, background = true)
+                VoiceBackend.COMMAND -> CommandStt(c.voiceCommand, background = true)
+                VoiceBackend.HTTP, VoiceBackend.OFF -> null
+            }?.takeIf { it.readiness() == null }
+        }
+    }
+
+    private fun noteModel(chosen: String): String {
+        if (models.model(chosen)?.engine?.needsLanguage != true) return chosen
+        return models.installed(ModelKind.STT).firstOrNull {
+            it.engine == SpeechEngine.PARAKEET && it.languages.isEmpty() && models.engineAvailable(it.engine)
+        }?.id ?: chosen
+    }
+
+    /**
      * `off:`, `ready:<backend>\t<detail>[\t<fallback note>]` or `unavailable:<reason>` (D-Bus `VoiceStatus`).
      * `<backend>` is the one that answers first: the fallback when the primary isn't ready.
      */
@@ -79,9 +105,11 @@ class LocalModelStt(
     private val models: VoiceModels,
     private val modelId: String,
     private val language: String = "auto",
+    private val background: Boolean = false,
 ) : SpeechToText {
     override val id = "local"
     private val model = models.model(modelId)?.takeIf { it.kind == ModelKind.STT }
+    override val label: String get() = "$id (${model?.name ?: modelId})"
 
     override fun readiness(): String? = when {
         model == null -> if (modelId.isEmpty()) "no model chosen (voice.local_model)" else "unknown model '$modelId'"
@@ -93,7 +121,9 @@ class LocalModelStt(
     override suspend fun transcribe(audio: SttAudio, language: String, timeoutMs: Long): SttOutcome {
         val m = model ?: return SttOutcome.Failed(readiness() ?: "no model")
         languageProblem(m, language)?.let { return SttOutcome.Failed(it) }
-        val outcome = CommandStt(models.command(m)).transcribe(audio, language, timeoutMs)
+        // A file's length isn't known here.
+        val longClip = audio !is SttAudio.Pcm16 || audio.samples.size * 1000L / audio.sampleRate > WHISPER_SHORT_MS
+        val outcome = CommandStt(models.command(m, longClip), background).transcribe(audio, language, timeoutMs)
         return if (m.engine == SpeechEngine.CANARY && outcome is SttOutcome.Text) SttOutcome.Text(tidyCanaryTranscript(outcome.text))
         else outcome
     }

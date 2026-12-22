@@ -132,6 +132,7 @@ val SPEECH_MODELS: List<SpeechModel> = listOf(
         "parakeet-v2-en", "Parakeet v2 (English only)", SpeechEngine.PARAKEET,
         listOf("https://huggingface.co/JoaoZaokk/parakeet-tdt-0.6b-v2-ggml/resolve/873e1ee9a7e4871e407c77b2f413d8a5e8c0af17/ggml-parakeet-tdt-0.6b-v2-q8_0.bin"), 659,
         "English only, so it never mistakes a short clip for another language; community conversion of NVIDIA's model",
+        languages = listOf("en"),
     ),
     SpeechModel(
         "whisper-small", "Whisper small", SpeechEngine.WHISPER,
@@ -166,6 +167,11 @@ const val ESPEAK_VOICE = "espeak-ng"
 
 /** [ESPEAK_VOICE]'s display name in the voice picker. */
 const val ESPEAK_VOICE_NAME = "espeak-ng (robotic, every language)"
+
+/** Whisper's audio context for a dictation (50 positions a second, 1500 by default): half the work. Speech
+ *  after [WHISPER_SHORT_MS] would be lost. */
+private const val WHISPER_SHORT_CTX = 768
+internal const val WHISPER_SHORT_MS = WHISPER_SHORT_CTX * 20L
 
 /**
  * The speech models and voices on this machine, under `$XDG_DATA_HOME/stoandl/<kind>`
@@ -310,14 +316,15 @@ class VoiceModels(
      *  Canary writes the transcript to `{txt}`, its stdout is a metadata block). CPU only (`-ng`, `--backend cpu`):
      *  distro builds enable Vulkan, which aborts loading the model on GPUs without 16-bit storage (the OnePlus 6's
      *  Adreno 630), and a short dictation gains little from a GPU (custom command backend to use one). Pinned to
-     *  the fast cores on a big.LITTLE CPU (a phone), where the slow cores would otherwise set the pace. */
-    fun command(m: SpeechModel): String {
+     *  the fast cores on a big.LITTLE CPU (a phone), where the slow cores would otherwise set the pace.
+     *  [longClip]: the audio may be longer than [WHISPER_SHORT_MS], so Whisper listens to its full 30 s. */
+    fun command(m: SpeechModel, longClip: Boolean = false): String {
         val threads = minOf(4, Runtime.getRuntime().availableProcessors()).coerceAtLeast(1)
         val path = shellQuote(path(m).absolutePath)
         val exe = programOf(m.engine)?.let { shellQuote(it.absolutePath) } ?: m.engine.program
         val run = when (m.engine) {
             SpeechEngine.PARAKEET -> "$exe -m $path -t $threads -ng --no-prints -f {wav}"
-            SpeechEngine.WHISPER -> "$exe -m $path -l {lang} -t $threads -ng -ac 768 -bs 1 -bo 1 -nf -mc 0 -nt -np -f {wav}"
+            SpeechEngine.WHISPER -> "$exe -m $path -l {lang} -t $threads -ng ${if (longClip) "" else "-ac $WHISPER_SHORT_CTX "}-bs 1 -bo 1 -nf -mc 0 -nt -np -f {wav}"
             SpeechEngine.CANARY -> "$exe -q -m $path -l {lang} --threads $threads --backend cpu -o {txt} {wav}"
             SpeechEngine.PIPER -> error("${m.id} is a text-to-speech voice")
         }

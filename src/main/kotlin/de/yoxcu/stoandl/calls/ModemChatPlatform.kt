@@ -9,7 +9,9 @@ import de.yoxcu.stoandl.dbus.ModemMessaging
 import de.yoxcu.stoandl.dbus.ModemSms
 import de.yoxcu.stoandl.power.NoWakeups
 import de.yoxcu.stoandl.power.delayUntilWallClock
+import de.yoxcu.stoandl.util.DbusCallError
 import de.yoxcu.stoandl.util.WatchedBus
+import de.yoxcu.stoandl.util.callWithReply
 import de.yoxcu.stoandl.util.openWatchedSystemBus
 import de.yoxcu.stoandl.util.unwrapVariant
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -26,18 +28,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
-import org.freedesktop.dbus.DBusAsyncReply
 import org.freedesktop.dbus.DBusPath
 import org.freedesktop.dbus.connections.impl.DBusConnection
-import org.freedesktop.dbus.exceptions.DBusExecutionException
-import org.freedesktop.dbus.interfaces.DBusInterface
 import org.freedesktop.dbus.interfaces.DBusSigHandler
 import org.freedesktop.dbus.interfaces.ObjectManager
 import org.freedesktop.dbus.matchrules.DBusMatchRuleBuilder
 import org.freedesktop.dbus.messages.DBusSignal
-import org.freedesktop.dbus.messages.Error as DBusError
 import org.freedesktop.dbus.types.Variant
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -166,8 +163,8 @@ internal class ModemChatPlatform(
             val messaging = c.getRemoteObject(MM_BUS_NAME, modem, ModemMessaging::class.java)
             val sms = try {
                 val props = mapOf("number" to Variant(ChatControl.smsNumber(number)), "text" to Variant(text))
-                call(c, messaging, "Create", CREATE_TIMEOUT, props)?.reply as? DBusPath
-            } catch (e: ModemError) {
+                callWithReply(c, messaging, "Create", CREATE_TIMEOUT, props)?.reply as? DBusPath
+            } catch (e: DbusCallError) {
                 failed("Create", e)
                 return@withContext false
             }
@@ -176,11 +173,11 @@ internal class ModemChatPlatform(
                 return@withContext false
             }
             try {
-                val sent = call(c, c.getRemoteObject(MM_BUS_NAME, sms.path, ModemSms::class.java), "Send", sendTimeout) != null
+                val sent = callWithReply(c, c.getRemoteObject(MM_BUS_NAME, sms.path, ModemSms::class.java), "Send", sendTimeout) != null
                 if (sent) log.info { "Send Text: SMS sent (${text.length} chars)" }
                 else log.warn { "Send Text: the modem didn't confirm the SMS within $sendTimeout" }
                 sent
-            } catch (e: ModemError) {
+            } catch (e: DbusCallError) {
                 failed("Send", e)
                 false
             } finally {
@@ -193,31 +190,7 @@ internal class ModemChatPlatform(
         }
     }
 
-    /** [method] on [obj], waiting up to [timeout]: its reply, or null without one in time; a D-Bus error throws
-     *  [ModemError]. Read from the reply message, not through a proxy: dbus-java keeps an error's name only for
-     *  the few it has a class for, never ModemManager's, so a proxy's exception can't tell a polkit refusal. */
-    private suspend fun call(c: DBusConnection, obj: DBusInterface, method: String, timeout: Duration, vararg args: Any): DBusAsyncReply<*>? {
-        val reply = try {
-            c.callMethodAsync(obj, method, *args)
-        } catch (e: DBusExecutionException) {
-            throw ModemError(e.javaClass.name, e.message)
-        }
-        val deadline = System.nanoTime() + timeout.inWholeNanoseconds
-        val answer = runInterruptible {
-            while (!reply.call.hasReply()) {
-                val left = (deadline - System.nanoTime()) / 1_000_000
-                if (left <= 0) return@runInterruptible null
-                // getReply swallows an interrupt (it re-sets the flag), so a cancellation is checked here.
-                if (Thread.interrupted()) throw InterruptedException()
-                reply.call.getReply(left)
-            }
-            reply.call.getReply()
-        } ?: return null
-        if (answer is DBusError) throw ModemError(answer.name.orEmpty(), answer.exception.message)
-        return reply
-    }
-
-    private fun failed(step: String, e: ModemError) {
+    private fun failed(step: String, e: DbusCallError) {
         log.warn { "Send Text: $step failed: ${e.name} ${e.message}" }
         if (isRefusal(e.name)) {
             val until = System.currentTimeMillis() + refusalHold.inWholeMilliseconds
@@ -230,9 +203,6 @@ internal class ModemChatPlatform(
             }
         }
     }
-
-    /** A D-Bus error a ModemManager call answered, by its [name]. */
-    private class ModemError(val name: String, message: String?) : Exception(message)
 
     internal companion object {
         /** The first modem, by path, that has the Messaging interface and is enabled ([MM_MODEM_STATE_ENABLED] or

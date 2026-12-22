@@ -289,6 +289,10 @@ a `Flow`. Rather than re-publicise upstream declarations on every bump, stoandl 
   `handleCacheMiss` is still the only pbw download (`prefetchStaleAppUpdates` and the watch's AppFetch go through
   `getPBWFileForApp`), that `asEntity` and `insertOrReplaceAndOrder` keep their shape, and run
   `PbwDownloadGateJvmTest` and `StoreInstallJvmTest`.
+- **Fork-only call hooks.** Two `// stoandl:` hooks in `PhoneControlManager.kt`, for hosts where one call can follow
+  another (the daemon's `CallArbiter`): the watch gets the last call's End before another one's IncomingCall, which
+  it ignores otherwise, and a wrist hang-up clears `currentCall` only if it still holds the call it ended. At a bump,
+  run `PhoneControlManagerJvmTest`.
 - **Fork-only protocol.** PebbleOS 4.47's dictation service retry (voice message `0x04`, setup flags bit 1)
   is the fork's alone: upstream had none at `de47e36f`. It lives in `ServiceRetryMessage` (`packets/Voice.kt`),
   `SessionSetupRequest.serviceRetry` and `voice/DictationServiceRetry.kt`, an internal context element
@@ -683,7 +687,9 @@ before 4.38.0. Still open: Nothing is not in the table, and `off` is still label
 - **Health on any Quick Launch.** It is a locker system app, so the GUI lists it.
 - **`.pbl` install flow.** Unchanged by the fw i18n rework (PutBytes FILE `lang`).
 - **Notification send/dismiss contract.** Unchanged upstream: `sendDeletions = false`, `insertOrReplace`,
-  action dispatch.
+  action dispatch. An insert for an item the watch still has is a status change, never an update: `notif_db_insert`
+  (`notif_db.c`) sets the status, drops the new body and takes the item off the screen, the same from v4.9.9 to
+  v4.48.3 (read from source, not seen on a watch). So a notification is sent once, complete.
 - **Watch capability flags.** Unchanged v4.36.2 → v4.38.2. Bits 17, 18 and 24, which the fork lacked then, came
   with the bump.
 

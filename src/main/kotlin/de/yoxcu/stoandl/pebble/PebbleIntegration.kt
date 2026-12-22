@@ -11,9 +11,15 @@ import de.yoxcu.stoandl.imaging.ImageSource
 import de.yoxcu.stoandl.calls.ChatControl
 import de.yoxcu.stoandl.calls.ModemChatPlatform
 import de.yoxcu.stoandl.dbus.ModemManagerCallMonitor
+import de.yoxcu.stoandl.dbus.NeoChatCallMonitor
 import de.yoxcu.stoandl.dbus.MprisMusicControl
 import de.yoxcu.stoandl.dbus.TimedateTimeChanged
+import de.yoxcu.stoandl.calls.CallArbiter
+import de.yoxcu.stoandl.calls.CallKey
+import de.yoxcu.stoandl.calls.CallSource
 import de.yoxcu.stoandl.calls.MissedCallLog
+import de.yoxcu.stoandl.calls.TEST_CALL
+import de.yoxcu.stoandl.calls.showsCallOf
 import de.yoxcu.stoandl.calls.DndCallFilter
 import de.yoxcu.stoandl.config.ConfigStore
 import de.yoxcu.stoandl.config.ConfigParse
@@ -34,6 +40,7 @@ import de.yoxcu.stoandl.notification.NotificationFilters
 import de.yoxcu.stoandl.notification.NotificationImageStore
 import de.yoxcu.stoandl.notification.bannerTitleFor
 import de.yoxcu.stoandl.notification.isNeoChat
+import de.yoxcu.stoandl.notification.isNeoChatRing
 import de.yoxcu.stoandl.notification.neoChatTitle
 import de.yoxcu.stoandl.power.DisplayState
 import de.yoxcu.stoandl.power.NoWakeups
@@ -69,6 +76,7 @@ import de.yoxcu.stoandl.voice.StoandlTranscriptionProvider
 import de.yoxcu.stoandl.voice.VoiceBackends
 import de.yoxcu.stoandl.voice.VoiceControl
 import de.yoxcu.stoandl.voice.VoiceModels
+import de.yoxcu.stoandl.voice.VoiceNotes
 import de.yoxcu.stoandl.voice.tts.ResidentPiper
 import de.yoxcu.stoandl.voice.tts.TtsBackends
 import de.yoxcu.stoandl.voice.tts.TtsService
@@ -533,6 +541,8 @@ class PebbleIntegration(
     private val hostDnd = HostDndReader(scope)
     private val dialerNameCache = DialerNameCache()
     private val missedCallLog = MissedCallLog()
+    // Which of the modem's, NeoChat's and the test calls the watch shows. Null until libPebble is built.
+    private val callArbiter = AtomicReference<CallArbiter?>(null)
     // Headless BlueZ pairing agent so MITM/Secure-Connections pairing (newer Pebble firmware,
     // e.g. Time 2) can complete without a desktop UI — the user just confirms the code on the watch.
     private val pairingAgent = BluezPairingAgent()
@@ -683,6 +693,9 @@ class PebbleIntegration(
                     watchNotifier = { this.watchNotifier },
                     desktopOwner = desktopOwner,
                     openActionOn = { configStore.current().notificationOpenAction },
+                    callShown = { callArbiter.get()?.shown ?: flowOf(null) },
+                    voiceNotes = VoiceNotes(voiceBackends, configStore),
+                    keepAwake = { why -> sleepGuard?.holdAwake(why) ?: AutoCloseable {} },
                 )
             },
             // Route every watch-side notification action to whoever sent it (desktop bridge or an
@@ -702,10 +715,13 @@ class PebbleIntegration(
             // on calendar.enabled live (no events while off → pins removed; refresh on re-enable) and
             // exposes nothing until a source is configured.
             calendar = { calendarSync },
-            // Backs MissedCallSyncer with our ModemManager-fed log so missed calls become timeline pins.
+            // Backs MissedCallSyncer with our own log so missed calls become timeline pins.
             callLog = { missedCallLog },
             // Which calls ring through Do Not Disturb (call.dnd_allow), asked only while the watch respects it.
-            callFilter = { DndCallFilter(hostDnd::isOn, { configStore.current().callDndAllow }, contactResolver, scope) },
+            callFilter = {
+                DndCallFilter(hostDnd::isOn, { configStore.current().callDndAllow }, contactResolver, scope,
+                    appCaller = { number -> callArbiter.get()?.appCaller(number) })
+            },
             // Serve notification pictures from our store (the watch pulls them over the imaging endpoint).
             notificationImages = { notificationImages },
             // GeoClue2 for watchapps' navigator.geolocation (PKJS) and location-aware sports/GPS apps. The
@@ -794,6 +810,7 @@ class PebbleIntegration(
 
         libPebble = StoandlLibPebble(jvm.libPebble)
         libPebbleRef.set(libPebble)
+        callArbiter.set(CallArbiter(libPebble.currentCall))
         healthSettingsDao = jvm.healthSettings
         firmwareControl = FirmwareControl(libPebbleRef, scope, { config }, notifyDesktop = { summary, body, action ->
             // Desktop-only (not bridged to the watch): the watch gets a direct notif too.
@@ -875,7 +892,7 @@ class PebbleIntegration(
         startChurnDetector()
         registerControlService()
         startSignalEmitters()
-        startCallMonitor()
+        startCallMonitors()
         applyWeather()
         startWatchPrefsSync()
         startConfigReload()
@@ -1717,14 +1734,17 @@ class PebbleIntegration(
             FreedesktopNotifications::class.java)?.CloseNotification(id)
     }
 
-    private fun startCallMonitor() {
+    private fun startCallMonitors() {
+        val arbiter = callArbiter.get() ?: return
+        val answerOnSpeaker = { configStore.current().callAnswerOnSpeaker }
         try {
-            ModemManagerCallMonitor(libPebble, scope, contactResolver, dialerNameCache, missedCallLog,
-                answerOnSpeaker = { configStore.current().callAnswerOnSpeaker }).start()
+            ModemManagerCallMonitor(arbiter, scope, contactResolver, dialerNameCache, missedCallLog, answerOnSpeaker).start()
             log.info { "ModemManager call monitor started" }
         } catch (e: Exception) {
             log.warn(e) { "Failed to start ModemManager call monitor (telephony notifications disabled)" }
         }
+        NeoChatCallMonitor(scope, arbiter, missedCallLog, answerOnSpeaker,
+            holdAwake = { why -> sleepGuard?.holdAwake(why) ?: AutoCloseable {} }).start()
     }
 
     /**
@@ -2682,7 +2702,7 @@ class PebbleIntegration(
     private fun registerControlService() {
         try {
             // Exported through timeSlowCalls, which logs any method that takes SLOW_DBUS_CALL_MS or longer.
-            val control = StoandlControlImpl(libPebbleRef, weatherSyncRef, watchPrefsControlRef, calendarSyncRef, firmwareControl, languageControl, screenshotControl, logsControl, watchTasks, debugControl, developerControl, notificationAppsControl, globalMute, healthExporterRef, batteryStoreRef, heartbeatStoreRef, extensionManager, scope, pairingGate, pairingState, pairingConfirmation, requireConfirm, pairingResult, bondCache, syncControl, notificationFilters, watchNotifier, { mprisMusicControl }, ::wakeups, voiceControl, ttsService, pluginControl, vibePatterns, manualDisconnect, { quietTimeLink?.held == true }, ::watchUpdateRunning, chatControl, storeService) { libPebble.bluetoothEnabled.value.enabled() }
+            val control = StoandlControlImpl(libPebbleRef, callArbiter, weatherSyncRef, watchPrefsControlRef, calendarSyncRef, firmwareControl, languageControl, screenshotControl, logsControl, watchTasks, debugControl, developerControl, notificationAppsControl, globalMute, healthExporterRef, batteryStoreRef, heartbeatStoreRef, extensionManager, scope, pairingGate, pairingState, pairingConfirmation, requireConfirm, pairingResult, bondCache, syncControl, notificationFilters, watchNotifier, { mprisMusicControl }, ::wakeups, voiceControl, ttsService, pluginControl, vibePatterns, manualDisconnect, { quietTimeLink?.held == true }, ::watchUpdateRunning, chatControl, storeService) { libPebble.bluetoothEnabled.value.enabled() }
             serviceConn.exportObject(STOANDL_OBJECT_PATH, timeSlowCalls(StoandlControl::class.java, control))
             log.info { "D-Bus control service registered at $STOANDL_OBJECT_PATH" }
         } catch (e: Exception) {
@@ -2939,7 +2959,7 @@ class PebbleIntegration(
     }
 }
 
-private class DbusNotificationListenerConnection(
+internal class DbusNotificationListenerConnection(
     private val notificationFlow: Flow<NotificationEvent>,
     private val scope: CoroutineScope,
     /** Read live off the config store, so a `call.dialer_apps` edit applies without a restart. */
@@ -2954,6 +2974,12 @@ private class DbusNotificationListenerConnection(
     private val desktopOwner: DesktopNotifOwner,
     /** `notification.open_action`, read per notification. */
     private val openActionOn: () -> Boolean,
+    /** The call the watch shows ([CallArbiter.shown]). */
+    private val callShown: () -> Flow<CallKey?>,
+    /** Voice messages as text (`voice.*`). */
+    private val voiceNotes: VoiceNotes,
+    /** A logind sleep block ([SleepGuard.holdAwake]) while one is transcribed. */
+    private val keepAwake: (why: String) -> AutoCloseable = { AutoCloseable {} },
 ) : NotificationListenerConnection {
     private val log = KotlinLogging.logger {}
 
@@ -2968,30 +2994,74 @@ private class DbusNotificationListenerConnection(
                 val notification = event.notification
                 if (isDialerApp(dialerApps(), notification.appName, notification.appId)) {
                     // Off the collector: waiting for the call must not hold up other notifications.
-                    scope.launch { onDialerNotification(libPebble, notification) }
+                    scope.launch { onDialerNotification(notification) }
                     return@collect
                 }
-                forward(notification)
+                if (isNeoChatRing(notification)) {
+                    scope.launch { onNeoChatRing(notification) }
+                    return@collect
+                }
+                // Read at once: the file goes with the notification.
+                val note = notification.voiceNote?.takeIf { voiceNotes.ready() }?.let(voiceNotes::read)
+                // Off the collector: a note takes seconds, which must not hold up other notifications.
+                if (note != null) scope.launch { forwardVoiceNote(notification, note) } else forward(notification)
             }
         }
     }
 
     /**
-     * A dialer's title is the caller-name fallback. Its notification is held back while a call is up (the
-     * watch's native call screen shows it) and forwarded otherwise, so Missed call still alerts. The
+     * A voice message goes to the watch once, with what it says under NeoChat's own text ("Anna: Voice message"),
+     * or as it is when that can't be told in time. One closed on the desktop meanwhile isn't sent at all.
+     */
+    private suspend fun forwardVoiceNote(notification: IncomingNotification, note: ByteArray) {
+        val ref = DesktopNotifRef.of(notification) ?: return
+        var awake: AutoCloseable? = null
+        try {
+            forward(notification) { body ->
+                awake = keepAwake("Voice message to text")
+                val text = voiceNotes.text(note)
+                when {
+                    desktopOwner.droppedWhileHeld(ref) -> {
+                        log.info { "Voice message from ${notification.appName} not forwarded: closed on the desktop meanwhile" }
+                        null
+                    }
+                    text == null -> body
+                    else -> "$body\n$text".trim()
+                }
+            }
+        } finally {
+            awake?.close()
+        }
+    }
+
+    /**
+     * A dialer's title is the caller-name fallback. Its notification is held back while the watch shows a
+     * modem call (on its native call screen) and forwarded otherwise, so Missed call still alerts. The
      * dialer and ModemManager see a call at about the same moment, so wait briefly for the call to show.
      */
-    private suspend fun onDialerNotification(libPebble: LibPebble, notification: IncomingNotification) {
+    private suspend fun onDialerNotification(notification: IncomingNotification) {
         dialerNameCache.record(notification.summary)
-        val call = withTimeoutOrNull(DIALER_CALL_WAIT_MS) { libPebble.currentCall.first { it != null } }
-        if (call != null) {
+        if (callShown().showsCallOf(CallSource.MODEM, CALL_WAIT_MS)) {
             log.info { "Suppressed dialer notification from ${notification.appName} during a call (name='${notification.summary}')" }
         } else {
             forward(notification)
         }
     }
 
-    private suspend fun forward(notification: IncomingNotification) {
+    /**
+     * NeoChat's "incoming call" notification is dropped when the watch has that call, also one Do Not Disturb keeps
+     * from ringing: this one is urgent and would get through. It is forwarded, with its buttons, from a NeoChat
+     * without the call interface and while another call has the watch.
+     */
+    private suspend fun onNeoChatRing(notification: IncomingNotification) {
+        if (callShown().showsCallOf(CallSource.NEOCHAT, CALL_WAIT_MS)) {
+            log.info { "Suppressed NeoChat's incoming-call notification: the watch has the call" }
+        } else {
+            forward(notification)
+        }
+    }
+
+    private suspend fun forward(notification: IncomingNotification, finishBody: (suspend (String) -> String?)? = null) {
         val ref = DesktopNotifRef.of(notification) ?: return
         // Reply and named actions go back through the server (Plasma's org.kde.NotificationManager),
         // so they're only offered when that server has the method; otherwise a button that always
@@ -3026,6 +3096,7 @@ private class DbusNotificationListenerConnection(
                 transient = notification.transient,
                 image = image,
                 urgent = notification.urgent,
+                finishBody = finishBody,
             ),
             ownerId = desktopOwner.id,
             ownerToken = ref.encode(),
@@ -3065,8 +3136,8 @@ private class LateNotificationActions : JvmNotificationActions {
 /** App actions offered on the wrist besides Reply, Open, Mute and Dismiss. */
 private const val MAX_WRIST_ACTIONS = 3
 
-/** How long a dialer notification waits for ModemManager to report the call it is about. */
-private const val DIALER_CALL_WAIT_MS = 1_500L
+/** How long a call's notification waits for the call itself to be reported. */
+private const val CALL_WAIT_MS = 1_500L
 
 /** Whether a notification comes from one of [dialerApps]: its app name or desktop-entry id, exact and
  *  case-insensitive. A substring match would take "Microphone" for "phone". */
@@ -3523,6 +3594,7 @@ internal interface SyncControl {
 
 private class StoandlControlImpl(
     private val libPebbleRef: AtomicReference<LibPebble?>,
+    private val callArbiter: AtomicReference<CallArbiter?>,
     private val weatherSyncRef: AtomicReference<WeatherSync?>,
     private val watchPrefsControlRef: AtomicReference<WatchPrefsControl?>,
     private val calendarSyncRef: AtomicReference<LinuxSystemCalendar?>,
@@ -4573,46 +4645,46 @@ private class StoandlControlImpl(
     }
 
     override fun FakeCallRing(name: String, number: String): Boolean {
-        val lp = libPebbleRef.get() ?: run {
+        val calls = callArbiter.get() ?: run {
             log.warn { "FakeCallRing: libPebble not ready" }
             return false
         }
         val cookie = Random.nextUInt()
         val contactName = name.ifEmpty { null }
         log.info { "[fakecall] ringing: name=$name number=$number cookie=$cookie" }
-        lp.currentCall.value = Call.RingingCall(
+        calls.update(TEST_CALL, Call.RingingCall(
             contactName = contactName,
             contactNumber = number,
             cookie = cookie,
             onCallEnd = {
                 log.info { "[fakecall] watch declined/ended ringing call (cookie=$cookie)" }
-                lp.currentCall.value = null
+                calls.update(TEST_CALL, null)
             },
             onCallAnswer = {
                 log.info { "[fakecall] watch answered (cookie=$cookie) → active call" }
-                lp.currentCall.value = Call.ActiveCall(
+                calls.update(TEST_CALL, Call.ActiveCall(
                     contactName = contactName,
                     contactNumber = number,
                     cookie = cookie,
                     onCallEnd = {
                         log.info { "[fakecall] watch ended active call (cookie=$cookie)" }
-                        lp.currentCall.value = null
+                        calls.update(TEST_CALL, null)
                     },
-                )
+                ))
             },
-        )
+        ))
         return true
     }
 
     override fun FakeCallEnd(): Boolean {
-        val lp = libPebbleRef.get() ?: return false
+        val calls = callArbiter.get() ?: return false
         log.info { "[fakecall] remote ended call" }
-        lp.currentCall.value = null
+        calls.update(TEST_CALL, null)
         return true
     }
 
     override fun FindWatch(): Boolean {
-        val lp = libPebbleRef.get() ?: run {
+        val calls = callArbiter.get() ?: run {
             log.warn { "FindWatch: libPebble not ready" }
             return false
         }
@@ -4621,19 +4693,19 @@ private class StoandlControlImpl(
         // Reuse the incoming-call path: the watch rings continuously like a real call until the
         // user presses a button on the call screen. There is no call to hold, so Answer and
         // Decline both just silence the ring.
-        lp.currentCall.value = Call.RingingCall(
+        calls.update(TEST_CALL, Call.RingingCall(
             contactName = "Find My Watch",
             contactNumber = "",
             cookie = cookie,
             onCallEnd = {
                 log.info { "[findwatch] watch declined — ring silenced (cookie=$cookie)" }
-                lp.currentCall.value = null
+                calls.update(TEST_CALL, null)
             },
             onCallAnswer = {
                 log.info { "[findwatch] watch answered — ring silenced (cookie=$cookie)" }
-                lp.currentCall.value = null
+                calls.update(TEST_CALL, null)
             },
-        )
+        ))
         return true
     }
 

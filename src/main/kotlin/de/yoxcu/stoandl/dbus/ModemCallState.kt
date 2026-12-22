@@ -9,19 +9,19 @@ import kotlinx.coroutines.channels.Channel
 import kotlin.random.Random
 import kotlin.random.nextUInt
 
-/** A ModemManager call signal, in the order the bus delivered it. */
+/** What ModemManager's signals said, in the order the bus delivered them. */
 internal sealed interface CallEvent {
-    val path: String
-
     /** `CallAdded`, or a call found already in progress: its state is read live when handled. */
-    data class Added(override val path: String) : CallEvent
-    data class StateChanged(override val path: String, val state: Int) : CallEvent
-    data class Deleted(override val path: String) : CallEvent
+    data class Added(val path: String) : CallEvent
+    data class StateChanged(val path: String, val state: Int) : CallEvent
+    data class Deleted(val path: String) : CallEvent
+    /** ModemManager, or the bus, went away: every call it had is over, and no signal will say so. */
+    data object Gone : CallEvent
 }
 
 /**
- * [ModemManagerCallMonitor]'s call bookkeeping, without a bus: turns [CallEvent]s into the [Call] the
- * watch shows, and incoming calls that end unanswered into missed calls.
+ * [ModemManagerCallMonitor]'s call bookkeeping, without a bus: turns [CallEvent]s into [Call]s
+ * for the watch, and incoming calls that end unanswered into missed calls.
  *
  * Events are handled one at a time, in the order they were [post]ed. Handling one can block (reading
  * the call's properties, the first contact-index load), and a call the network withdraws at once
@@ -35,8 +35,8 @@ internal class ModemCallState(
     private val readNumber: (path: String) -> String,
     /** Caller name for the number; null → the watch shows the number. */
     private val resolveName: (number: String) -> String?,
-    /** The call the watch shows (libPebble's `currentCall`); null ends the call screen. */
-    private val publish: (Call?) -> Unit,
+    /** The call at a path now, null once it is over ([de.yoxcu.stoandl.calls.CallArbiter]). */
+    private val publish: (path: String, call: Call?) -> Unit,
     private val recordMissed: (number: String, name: String?) -> Unit,
     private val accept: (path: String) -> Unit,
     private val hangup: (path: String) -> Unit,
@@ -49,7 +49,6 @@ internal class ModemCallState(
     // Only touched by [run]'s single consumer.
     // Stable per-call cookie for the PhoneControl protocol, keyed by call object path.
     private val cookies = HashMap<String, UInt>()
-    private var activePath: String? = null
     // Per-call bookkeeping for missed-call detection (incoming + never answered).
     private val tracks = HashMap<String, CallTrack>()
 
@@ -84,6 +83,10 @@ internal class ModemCallState(
         is CallEvent.Added -> handleState(event.path, readState(event.path))
         is CallEvent.StateChanged -> handleState(event.path, event.state)
         is CallEvent.Deleted -> endCall(event.path)
+        CallEvent.Gone -> {
+            tracks.clear() // a call cut off here wasn't necessarily missed
+            cookies.keys.toList().forEach(::endCall)
+        }
     }
 
     private fun handleState(callPath: String, state: Int) {
@@ -124,8 +127,7 @@ internal class ModemCallState(
             )
             else -> return // UNKNOWN — leave current state untouched
         }
-        activePath = callPath
-        publish(call)
+        publish(callPath, call)
         log.info { "Call ${callPath.substringAfterLast('/')}: state=$state name=${name ?: "?"} number=$number" }
         if (call is Call.ActiveCall) onActive(callPath)
     }
@@ -136,11 +138,6 @@ internal class ModemCallState(
         tracks.remove(callPath)?.let { t ->
             if (t.incoming && !t.answered) recordMissed(t.number, t.name)
         }
-        // Only clear if this is the call we're currently showing (a stale TERMINATED for an
-        // already-replaced call must not wipe a newer ringing call).
-        if (activePath == null || activePath == callPath) {
-            activePath = null
-            publish(null)
-        }
+        publish(callPath, null)
     }
 }

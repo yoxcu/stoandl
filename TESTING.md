@@ -50,6 +50,8 @@ Still open:
 | 5.104 | Send Text over ModemManager | a SIM, a second phone |
 | 5.105 | PebbleOS 4.48 update | a Time 2 on 4.47.3 |
 | 5.106 | App store (Pebble App Store, Rebble App Store) | the Time 2 and the Time Steel, both stores |
+| 5.107 | NeoChat calls on the call screen | a NeoChat with `org.kde.neochat.Call`, a second Matrix account |
+| 5.108, 5.46k | NeoChat's voice messages as text; the Matrix extension's sent once | a NeoChat with the `x-neochat-voice-message` hint, a local speech model, somebody to send voice messages |
 | 5.110 | libpebble3 `7c25578be` merge, Kotlin 2.5.0 | the OnePlus 6, the Time 2 and the Time Steel |
 
 ## 0. Setup & conventions
@@ -373,7 +375,7 @@ buttons drive the modem. Log lines: `ModemManager: CallAdded …`, `StateChanged
 | 5.8 | Answer from watch | press **Answer** | The **phone call actually connects**. Log: `[call] watch answered → ModemManager Accept(…)`, then `StateChanged … →4` (ACTIVE). |
 | 5.9 | Hang up from watch | during an active call, press the watch's end/Decline | The **phone call ends**. Log: `[call] hangup → ModemManager Hangup(…)`. |
 | 5.10 | Decline from watch | incoming call, press **Decline** | The call is rejected on the phone. |
-| 5.11 | Outgoing call | dial out from the phone's dialer | Watch reflects the dialing/active call (`StateChanged …→1/2` then `→4`); ending it on either side clears the watch. |
+| 5.11 | Outgoing call | dial out from the phone's dialer | The log follows the call (`StateChanged …→1/2` then `→4`), but the watch shows nothing: PebbleOS drops an outgoing call's packet and ignores the start of a call that never rang on it (4.48.3 source; an earlier version of this row expected a call screen). |
 | 5.12 | Restart mid-call | during an active call, `systemctl --user restart stoandl` | After restart the in-progress call is picked up (log: `ModemManager: existing call …`) and shown on the watch — confirms `scanExisting`. |
 | 5.13 | No modem | a device with no modem (`mmcli -L` → none), restart stoandl | Monitor still starts (`connected to system bus`); no calls ever surface; notifications/weather unaffected. Stopping the **system bus** instead yields repeated `ModemManager monitor error … reconnecting`, daemon still up. |
 
@@ -2071,7 +2073,7 @@ occurred" instead of "Missed that" for an empty result.
 | 5.46i | API key | `stoandl daemon set voice.api_key sk-…` (or the GUI's Voice section) against a hosted service | `stoandl daemon list` shows the key as `set`; `stoandl.conf` doesn't contain it; dictation works. Remove: the GUI's Remove button / `daemon set voice.api_key ""`. |
 | 5.46j | Watchapp dictation | a watchapp using `dictation_session_create` | It gets the transcript. |
 | 5.46l | Fallback (`voice.fallback_backend`) | `voice.backend local` with a model, `voice.fallback_backend http` + a `whisper-server`; `stoandl voice`; then 5.46d; then make the local engine fail (`voice.local_model` of a model you removed, or `voice.backend command` with `voice.command = false`) and dictate again | `stoandl voice` reads `ready — local Parakeet v3 then http http://…`. The first dictation logs `backend=local+http` and no fallback line. With the primary broken: `Voice: local …; trying http with N ms left` (or `local not ready (…), using http`) and the text still arrives. A primary that takes more than 7 s (a `sleep 9` command) is cut off at 7 s and the fallback answers inside the watch's 15 s. Off-device: `FallbackSttTest`. |
-| 5.46k | Matrix voice note | send a voice message to a room the extension watches | The notification first shows "🎤 Voice message", then its text (same notification, replaced). With voice off: stays as it was. |
+| 5.46k | Matrix voice note ⚠️ UNVERIFIED since 2026-12-22 | send a voice message to a room the extension watches | One notification, once its text is known (25 s at most): "🎤 <text>". With voice off: "🎤 Voice message" after the note's download. (Until 2026-12-22 the extension sent "🎤 Voice message" and then the text under the same id, which PebbleOS doesn't apply: by its source it keeps the old text and closes the popup.) |
 | 5.46m | Canary: install and status | build `packaging/transcribe-cpp/APKBUILD` on the builder, `apk add --allow-untrusted` it on the op6; `stoandl voice download canary-180m` with `voice.language` = auto; `stoandl voice`; then `stoandl daemon set voice.language en`; `stoandl voice`; `stoandl voice models` without the package | With auto: `unavailable: Canary 180M flash needs voice.language (en, de, es or fr)` (or the fallback named, with that reason); with en: `ready — local Canary 180M flash (en)`. `voice.language it` reads `…(en, de, es or fr), not it`. Without the package: `transcribe-cli not found (install transcribe-cpp, see docs/voice.md)` and the models list says `needs transcribe-cli (install transcribe-cpp, see docs/voice.md)`. GUI: the Canary row in Speech models, the dropdown lists it once downloaded, Ready shows `(en)`. |
 | 5.46n | Canary: dictation | `voice.language en`, then `de`; reply by voice (5.46d) with a short English question, then a German sentence; `stoandl voice test` on a saved dictation (`voice.save_audio`) | Log `backend=local`, about 1 s for a 3 s dictation (field test: 0.8 s; Parakeet v3 4 s). The text has no space before `,` `.` `?` and no `? ?`. A German sentence with `en` comes back translated into English (expected: the language must be right). **Record** times and transcripts next to Parakeet v3 on the same saved dictations. |
 | 5.46o | Canary + fallback | `voice.backend local` (Canary), `voice.fallback_backend` another engine, `voice.language auto`; dictate | The fallback answers (`local not ready (Canary 180M flash needs voice.language …), using …`); with `en` Canary answers and no fallback line. |
@@ -3291,6 +3293,71 @@ each store request logs `Store: GET <host><path>`, `Store: POST …` or `Store: 
 | 5.106k | Updates on demand | Install an older version of a store app first (sideload its old `.pbw`, then `stoandl store install <ref>` replaces it with the store's), or use an app updated since it was installed: `stoandl store updates --check`, then `--install` | `--check` lists it (`installed → latest`); `--install` updates it (`Updated <title> <old> → <new>`), and it doesn't open by itself on the watch. `stoandl status` shows `Store: on (…) · updates: n (checked …)`. |
 | 5.106l | Daily check and notice | `stoandl daemon set store.check_updates true` with an update pending (5.106k before `--install`); `systemctl --user restart stoandl`; wait ~10 minutes | One notice "App updates" on the watch and on the desktop (`Quartz 1.81 → 1.82, …`), each with Update; Update (either one) installs them all. A second check the next day with nothing new stays quiet. |
 | 5.106m | Live toggles | Toggle `store.enabled`, `store.sources` and `store.check_updates` from the GUI and with `stoandl daemon set` while the daemon runs | Each applies without a restart: off answers `disabled:` at once and the libpebble3 gate closes (`stoandl daemon get store.enabled`; 5.106i); a store removed from `store.sources` is no longer contacted; the check starts 10 minutes after `store.check_updates` is turned on. |
+
+## 5.107 NeoChat calls  ⚠️ UNVERIFIED (needs the Time 2 on 4.48.3, the OnePlus 6 with a NeoChat that has the `org.kde.neochat.Call` interface, a second Matrix account; 5.107k and r a SIM and a second phone)
+
+A call in NeoChat goes to the watch's native call screen (`dbus/NeoChatCallMonitor.kt`, `calls/NeoChatCalls.kt`), next
+to the modem's; `calls/CallArbiter.kt` picks the one the watch shows. NeoChat and its push process serve the interface in
+turn; `busctl --user introspect org.kde.neochat /org/kde/neochat/Call` tells whether this NeoChat has it (it starts
+NeoChat if it isn't running). Log lines: `NeoChat call …: incoming/active name=…`, `[call] watch answered → NeoChat …`,
+`NeoChat call …: over (…)`, `… its process went away while it was …, waiting for the next one`. Keep
+`STOANDL_LOG=DEBUG`. Off-device: `CallArbiterTest`, `NeoChatCallsTest`, `NeoChatCallMonitorTest`, `ModemCallStateTest`,
+`DndCallFilterTest`, `CallSpeakerTest`, the fork's `PhoneControlManagerJvmTest`.
+
+| # | Test | Steps | Expected |
+|---|------|-------|----------|
+| 5.107a | Ring | NeoChat open and the phone unlocked; call it from the second account | The watch rings on its call screen with the caller's name as NeoChat shows it. No NeoChat notification on the watch: INFO `Suppressed NeoChat's incoming-call notification`. |
+| 5.107b | Answer, talk, hang up | 5.107a, press Answer; talk; hang up on the wrist | The call connects on the phone and the watch counts its time; the hang-up ends it on both sides. |
+| 5.107c | Decline | 5.107a, press Decline | The caller sees it declined; the phone stops ringing; no pin. |
+| 5.107d | Caller hangs up | 5.107a, hang up on the other side while it rings | The watch stops with the phone. (With NeoChat not running, its push process doesn't notice and both ring on until the ring expires: a known limit.) |
+| 5.107e | Let it ring out | 5.107a, touch nothing | One missed-call pin in the timeline ("Missed call from <name>", no Matrix ID in it) and NeoChat's one missed-call notification. |
+| 5.107f | Answered on the phone | 5.107a, answer on the phone; hang up there | The watch leaves the ringing screen for the running call, then ends. No pin. |
+| 5.107g | Answered elsewhere | 5.107a, answer on another device of the account | The watch stops; no pin. |
+| 5.107h | NeoChat not running | Quit NeoChat, phone unlocked; call; press Answer on the watch | The watch rings once; NeoChat starts and connects. **Record** the time from `its process went away …` to the next `NeoChat call` line (the wait is 20 s at most). |
+| 5.107i | Locked and suspended | As h, with the phone locked and suspended | The watch rings before NeoChat's window is up; no second ring and no "ended" flash in between; Answer works without unlocking. **Record** the same time as in h. |
+| 5.107j | Decline during the hand-over | As i; press Decline right after it starts to ring | NeoChat declines the call as soon as it is up; the watch doesn't ring again. |
+| 5.107k | Two calls | A phone call while a NeoChat call answered on the watch goes on; then the reverse | The first keeps the watch, and its buttons act on it. In the reverse case NeoChat's notification reaches the watch, with its buttons. A second call still ringing when the first ends rings then. |
+| 5.107l | Do Not Disturb | Respect Phone Do Not Disturb on, DND on; call; then with the caller's name in `call.dnd_allow`; then with their Matrix ID | First: nothing on the watch (no notification either), INFO `Call from … doesn't ring the watch`. Then it rings, both times. |
+| 5.107m | Answer on speaker | `call.answer_on_speaker` on; answer on the watch, without a headset, then with one | Without: INFO `[call] answered on the watch → loudspeaker (NeoChat)`, and NeoChat's speaker button is on. With: `a headset is in use, keeping it`. |
+| 5.107n | Outgoing call | Call out from NeoChat | Nothing on the watch, no warning in the log. |
+| 5.107o | Restart while it rings | 5.107a, then `systemctl --user restart stoandl` | The watch rings again once stoandl is back and reconnected, and Answer works. |
+| 5.107p | NeoChat without the interface | An older NeoChat; call it | INFO `This NeoChat has no call interface; …` once; the call arrives as a notification with its Decline and Accept buttons. |
+| 5.107q | Idle | NeoChat not running and no call: `busctl --user monitor org.kde.neochat` for some minutes, and restart stoandl meanwhile | stoandl sends nothing and never starts NeoChat. |
+| 5.107r | Call waiting during an outgoing call | Call out from the phone's dialer; have a third phone call in | The second call rings the watch at once. |
+| 5.107s | Fake call and find my watch | `stoandl fakecall ring`, answer, hang up; `stoandl watch find`, silence it; `stoandl fakecall ring` and then a real call | As before (5.1–5.4, §5.10); the real call replaces the fake one, which doesn't come back. |
+
+## 5.108 NeoChat voice messages as text  ⚠️ UNVERIFIED (needs the Time 2, the OnePlus 6 with a NeoChat that sets `x-neochat-voice-message`, a local speech model, and somebody to send voice messages, best through the WhatsApp bridge)
+
+NeoChat saves a voice message for its notification and names the file in the Notify hint `x-neochat-voice-message`;
+stoandl reads it at once, holds the notification while a local engine transcribes the first 30 s (`voice/VoiceNotes.kt`),
+and sends it once ([voice.md](docs/voice.md#voice-messages-in-notifications)). Whether this NeoChat has it: with
+`busctl --user monitor org.freedesktop.Notifications` running, a voice message's `Notify` carries the hint, and
+`~/.cache/neochat/notification-images/` holds an `.ogg` while the notification is there. Log: `Voice message: N s audio,
+<engine> (<model>), N ms, N words`; `… not forwarded: closed on the desktop meanwhile`; at DEBUG `Voice message not read:
+…`. Unless a row says otherwise: `voice.backend local`, `voice.language en`, `canary-180m` and `parakeet-v3` downloaded,
+the phone locked. Off-device: `VoiceNotesTest`, `VoiceNoteForwardTest`, `VoiceTest`, `NotificationParsingTest`; the two
+that encode a real Opus note need libopus and are skipped without it.
+
+| # | Test | Steps | Expected |
+|---|------|-------|----------|
+| 5.108a | Direct chat, NeoChat open | somebody sends a voice message of about 5 s | One buzz, one card: "Voice message" and what was said under it, in the language spoken. **Record** the time from the phone's notification to the buzz and the log line (it names Parakeet v3). |
+| 5.108b | Group, encrypted | the same in an encrypted group room | "Anna: Voice message", then the text; Reply and the other actions work. |
+| 5.108c | NeoChat not running, phone suspended | quit NeoChat, let the phone suspend; a voice message | As a, through NeoChat's push process. DEBUG: `sleep block taken: Voice message to text` until after the notification is queued; the phone suspends again afterwards. |
+| 5.108d | Longer than 30 s | a voice message of a minute | The start of it, ending in "…" where the card has room. **Record** the time in the log for 30 s of audio, with Parakeet v3 and, with it removed, with Canary: they are only extrapolated so far (16 s and 7 s). |
+| 5.108e | German with `voice.language en` | a German voice message; then `stoandl voice remove parakeet-v3` and again | German text; without Parakeet v3 Canary answers, in English (it translates: known). |
+| 5.108f | Another message meanwhile | a voice message in one chat, a text in another right after | The text arrives at once, the voice message when it is ready. |
+| 5.108g | A newer message in the same chat | a voice message, and a text in the same chat within 5 s | Only the newer one reaches the watch (NeoChat closes the older notification); INFO `… not forwarded: closed on the desktop meanwhile`. |
+| 5.108h | Dismissed while held; expired | dismiss it on the phone within 3 s; then let one's popup run out | First: nothing on the watch. Then: it arrives with its text. |
+| 5.108i | Voice off | `voice.backend off`, `voice.fallback_backend off`; a voice message | "Voice message" on the watch, at most 3 s later than a text would be. The `.ogg` appears and goes away with the notification. |
+| 5.108j | stoandl stopped | `systemctl --user stop stoandl`; a voice message | No `.ogg` at all; the phone's notification as ever. |
+| 5.108k | HTTP only | `voice.backend http` with a `whisper-server`, no fallback; a voice message | "Voice message" on the watch; the server's log shows no request. |
+| 5.108l | Muted | mute NeoChat from the wrist; a voice message | Nothing on the watch and no `Voice message:` line in the log. |
+| 5.108m | Dictation at the same time | during a held 30 s message, reply by voice to another notification | The dictation arrives in its usual time (5.46n). |
+| 5.108n | Two at once | two voice messages in two chats within a second | Both arrive with text, the second after the first; or the second as "Voice message" when 25 s passed. |
+| 5.108o | A plain audio file | somebody sends an MP3 | As before: no transcription. |
+| 5.108p | WhatsApp's format | a voice message through the WhatsApp bridge | As a. **Record** the event's `info.mimetype` and size (NeoChat → View source): expected `audio/ogg; codecs=opus`. |
+| 5.108q | A long file by hand | `voice.local_model whisper-small`; `stoandl voice test` on a recording of 25 s | The whole of it, not only the first 15 s. |
+| 5.108r | Dictation as before | 5.46d | Works; nothing new in `~/.cache/stoandl/voice` (the WAV is in `$XDG_RUNTIME_DIR/stoandl/voice` now, and gone afterwards). |
 
 ## 5.110 libpebble3 7c25578be merge, Kotlin 2.5.0  ⚠️ UNVERIFIED (needs the OnePlus 6, the Time 2 and the Time Steel; 5.110f a SIM)
 
