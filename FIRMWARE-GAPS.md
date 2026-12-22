@@ -672,7 +672,9 @@ before 4.38.0. Still open: Nothing is not in the table, and `off` is still label
 - **Health on any Quick Launch.** It is a locker system app, so the GUI lists it.
 - **`.pbl` install flow.** Unchanged by the fw i18n rework (PutBytes FILE `lang`).
 - **Notification send/dismiss contract.** Unchanged upstream: `sendDeletions = false`, `insertOrReplace`,
-  action dispatch.
+  action dispatch. An insert for an item the watch still has is a status change, never an update: `notif_db_insert`
+  (`notif_db.c`) sets the status, drops the new body and takes the item off the screen, the same from v4.9.9 to
+  v4.48.3 (read from source, not seen on a watch). So a notification is sent once, complete.
 - **Watch capability flags.** Unchanged v4.36.2 → v4.38.2. Bits 17, 18 and 24, which the fork lacked then, came
   with the bump.
 

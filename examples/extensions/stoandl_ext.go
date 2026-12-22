@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-// Namespace for turning a human-friendly ReplaceID string into a stable UUID (so re-sends replace the
+// Namespace for turning a human-friendly ReplaceID string into a stable UUID (so a re-send is the
 // same watch notification across daemon restarts). Arbitrary but fixed.
 var replaceIDNamespace = [16]byte{0x9e, 0x4f, 0x21, 0xb7, 0x1c, 0x3a, 0x4d, 0x8e, 0xa6, 0x10, 0x77, 0x2b, 0xc3, 0x55, 0xd9, 0x01}
 
@@ -53,8 +53,8 @@ type Notification struct {
 	// answer to something the user just asked from the wrist).
 	Urgent bool
 
-	// ReplaceID: a stable string. Re-sending with the same ReplaceID REPLACES the same watch
-	// notification instead of piling up duplicates — use it for a per-conversation notification.
+	// ReplaceID: a stable string that makes a re-send the same watch notification instead of a duplicate.
+	// It can't change one: the watch keeps the text it has and only closes its popup. Send it once, complete.
 	ReplaceID string
 
 	// OnItem, if set, is called with the daemon-issued watch item id once the watch accepts the
