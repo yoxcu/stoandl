@@ -238,15 +238,17 @@ The remaining `settings_*` (`motion_sensitivity`, `backlight_intensity_pct`, `ba
 
 `cpu_sleep0_pct` / `cpu_sleep1_pct` / `cpu_sleep2_pct` (we decode only `cpu_running_pct`),
 `task_cpu_idle_pct`, `task_cpu_new_timers_pct`, `task_cpu_pulse_pct` (before 4.46.0 only), plus
-`low_power_time_ms` and `stationary_time_ms`. The power pie's "System" floor is currently inferred;
-these measure it. `touch_driver_wake_cnt` counts wake-causing touch IRQs — a real phantom-drain source.
+`low_power_time_ms` and `stationary_time_ms`. The power pie's "System" floor is an estimate; these say how
+long the watch slept, not what it drew. `touch_driver_wake_cnt` counts wake-causing touch IRQs — a real
+phantom-drain source.
 Calibrate per board and per fuel-gauge backend: the Round 2 (getafix) moved to the open fuel gauge in
 4.47.0, so don't pool its records from before and after 4.47. From 4.48.0 (fw `35251233b`) the nRF
 fuel gauge of the Time 2 (obelix) and the Pebble 2 Duo (asterix) is told the board's measured idle
 current (130 µA and 84 µA) whenever the measured current is below 10 mA, so its low-load state of
 charge, the number the pie is anchored to, is modelled from that value: don't pool obelix or asterix
-records across 4.47 and 4.48 either. The pie's `System` floor is that idle current on those two boards
-(`HeartbeatStore.idleFloorMa`), 1 mA on every other.
+records across 4.47 and 4.48 either. That idle current is not the pie's `System` floor, which is 1 mA on
+every board (`HeartbeatStore.MA_SYSTEM`): used as the floor it fitted a Time 2's hourly drops worse on every
+generation from 4.38 to 4.48 (numbers in [battery-insights.md](battery-insights.md)).
 
 ### Device health / diagnostics
 
@@ -286,7 +288,7 @@ hex. The Battery page's per-watchface drain rests on that, so it reads only reco
 | ------ | --- |
 | `battery_temp_c` | Battery temperature, °C (the wire is milli-°C with scale 1000; 0 on platforms without a sensor). Explains cold-weather drain and voltage sag. |
 | `battery_soc_pct_min` | Lowest state of charge within the hour. The hourly `battery_soc_pct` snapshot misses brief deep dips (brownout depth). |
-| `ble_conn_slave_lat0_time_ms` | Time connected at slave latency 0. The interval buckets cannot tell latency 0 from latency 3, which is ~4× the radio duty; this is the missing input for the power model's Bluetooth slice. |
+| `ble_conn_slave_lat0_time_ms` | Time connected at slave latency 0. The interval buckets cannot tell latency 0 from latency 3, which is ~4× the radio duty; at a phone that never relaxes the link it equals the connected time (see [deep-sleep.md](deep-sleep.md#connection-parameters-the-watch-chooses-them)). |
 | `ble_conn_param_update_count` | Connection-parameter update churn — the host renegotiating the link. |
 | `ble_conn_itvl_other_time_ms` | Time at an interval outside the watch's table (e.g. a central-imposed 7.5 ms). Before 4.33 it was counted in `ble_conn_itvl_max_time_ms`, so that bucket overstates on older firmware; from 4.48.0 `_max_` is never set and slow intervals count in `_mid_`. |
 | `unexpected_reboot_count` | 1 on the first heartbeat after a reboot whose reason is in the error family (watchdog and above). A direct crash counter. |
@@ -297,14 +299,14 @@ hex. The Battery page's per-watchface drain rests on that, so it reads only reco
 
 | metric | why |
 | ------ | --- |
-| `display_update_count`, `display_flush_time_ms` | Frames flushed to the display and the time spent flushing them (update kickoff to completion) this hour. The display's share of drain, which the power model currently folds into `System`. |
-| `touch_driver_awake_time_ms` | Time the touch controller spent in active scan, estimated from the wake window after each interrupt. The touch share of drain on touch watches. |
+| `display_update_count`, `display_flush_time_ms` | Frames flushed to the display and the time spent flushing them (update kickoff to completion) this hour. Tried as a power-model input 2026-12-22: not identifiable (it mostly follows the CPU, and its fitted current ranged from 0 to 62 mA between firmware generations), so the display's own share stays in `System`. |
+| `touch_driver_awake_time_ms` | Time the touch controller spent in active scan, estimated from the wake window after each interrupt. Tried as a power-model input 2026-12-22: not identifiable (almost no correlation with the drain). |
 
 ### New in 573 B / v3 (fw ≥ 4.48)
 
 | metric | why |
 | ------ | --- |
-| `ram_used_ms` | Time some driver held the external RAM powered this hour (`drivers/ram/ram.c`: the timer runs while the RAM device has a user). On the Time 2 it counts only the kernel scratch heap's PSRAM, since obelix has no framebuffer memory region. A candidate power-model input once a board's PSRAM current is measured; until then only in the debug dump. |
+| `ram_used_ms` | Time some driver held the external RAM powered this hour (`drivers/ram/ram.c`: the timer runs while the RAM device has a user). On the Time 2 it counts only the kernel scratch heap's PSRAM, since obelix has no framebuffer memory region. It was 0 in every one of a Time 2's 147 records on 4.48.3, so there is nothing to attribute; only in the debug dump. |
 
 ### Gotchas when adding any of these
 

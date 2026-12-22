@@ -521,8 +521,8 @@ Classic** and backfills across disconnects.
 
 _**Hardware-verified.** [TESTING.md §5.29](../TESTING.md)._ The fw ≥ 4.33 layouts (567 B / v3, and 579, 575,
 569 and 573 B / v3 of fw 4.39, 4.45, 4.46 and 4.48), without which the three views were empty on that firmware, are
-_implemented — to be tested_ (§5.29M), and so is the power pie's per-board `System` floor (the idle current
-PebbleOS 4.48 gives the Time 2's and the Pebble 2 Duo's fuel gauge, §5.29L-g). Whether stoandl's link workarounds still pay off on fw 4.42–4.46, and
+_implemented — to be tested_ (§5.29M). The power pie's `System` floor is 1 mA on every board again: the idle current
+PebbleOS 4.48 gives the Time 2's fuel gauge fitted that watch's own records worse (§5.29L-g). Whether stoandl's link workarounds still pay off on fw 4.42–4.46, and
 what MTU 247 brings, is measured in §5.78 (nothing changed for it). See
 [battery-insights.md](battery-insights.md).
 
