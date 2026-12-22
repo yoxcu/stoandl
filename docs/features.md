@@ -1557,11 +1557,27 @@ shared update check, `pending:`), `StoreInstallTest`,
 `LibPebbleConfigProjectionTest`; the fork's `StoreInstallJvmTest` and `PbwDownloadGateJvmTest`; the GUI's mock
 smoke turns the store on, searches, opens an app and installs it.
 
+### Install a .pbw by opening it
+
+_Implemented — to be tested ([TESTING.md §5.114](../TESTING.md)):_ tapping a downloaded `.pbw` in the file manager or
+the browser opens stoandl's GUI, which asks "Install <name>?" with the version, the developer and the file name, and
+installs it (the same sideload task as *Install .pbw*) only on Install. A GUI already open takes the file over and comes to the
+front. Several files are one question; while the daemon is down the question waits for it. Only `.pbw` apps:
+firmware and language packs keep their own screens. The packages install the file type (`application/x-pebble-app`); the
+app's name is read from the file, so nothing is contacted.
+
+### App pages in the GUI
+
+_Implemented — to be tested ([TESTING.md §5.115](../TESTING.md)):_ a tap on an app or watchface in Apps & Faces opens its
+page: what it is, whether it is on the watch, where it came from, and everything that can be done with it (launch,
+settings, permissions, data usage, the store page with an update, *Show in watch launcher*, its place in the watch's
+list, remove). The row keeps one button, which launches the app or shows the face; its states are chips under the name.
+
 ### Hide a watchapp from the watch launcher
 
 _Implemented — to be tested ([TESTING.md §5.101](../TESTING.md)):_ as in the official app (libpebble3 `54497071`,
 the locker's launcher-visibility flag; no firmware gate), a third-party watchapp can be left out of the watch's
-launcher: `stoandl apps hide <name|uuid>` and `apps show`, or in the GUI the eye button on its row (*Show in watch
+launcher: `stoandl apps hide <name|uuid>` and `apps show`, or in the GUI the switch on its page (*Show in watch
 launcher*, once the app is on the watch). It stays installed, `stoandl apps launch` and the GUI still open it,
 and a Quick Launch slot set to it earlier still works; the watch also leaves it out of the Quick Launch picker and
 Settings → Background App. System apps and watchfaces are refused (a hidden face would leave the face list), and
