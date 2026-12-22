@@ -81,6 +81,7 @@ internal class NeoChatCallMonitor(
         startGrace = { n -> scope.launch { delay(grace); graceOver(n) } },
         holdAwake = { holdAwake("a NeoChat call is being handed over") },
         onAnsweredOnWatch = { speaker.answeredOnWatch(it.id) },
+        onAnsweredHere = { speaker.forget(it.id) },
         onActive = { speaker.active(it.id) },
         onOver = { speaker.forget(it.id) },
     )

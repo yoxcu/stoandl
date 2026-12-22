@@ -71,6 +71,8 @@ internal class NeoChatCalls(
     /** Keep this device awake during a hand-over: neither process of NeoChat does. */
     private val holdAwake: () -> AutoCloseable = { AutoCloseable {} },
     private val onAnsweredOnWatch: (CallKey) -> Unit = {},
+    /** After all it was this device that answered, at the same moment. */
+    private val onAnsweredHere: (CallKey) -> Unit = {},
     private val onActive: (CallKey) -> Unit = {},
     private val onOver: (CallKey) -> Unit = {},
 ) {
@@ -110,6 +112,8 @@ internal class NeoChatCalls(
     private var call: Tracked? = null
     /** A call that can't be answered any more, which NeoChat may still report as ringing. */
     private var deadId: String? = null
+    /** A call declined on the wrist during a hand-over that took too long: its next owner is still to be told. */
+    private var declinedId: String? = null
     private var hold: AutoCloseable? = null
     private var grace = 0
     private var ask = 0
@@ -137,6 +141,7 @@ internal class NeoChatCalls(
             is NeoChatEvent.Snapshot -> onSnapshot(event)
             is NeoChatEvent.GraceOver -> if (hold != null && event.grace == grace) {
                 log.info { "NeoChat call: no one took the call over, ending it on the watch" }
+                call?.let { if (it.wanted == NeoChatRequest.HANGUP) declinedId = it.id }
                 end()
             }
             is NeoChatEvent.Wrist -> onWrist(event)
@@ -194,6 +199,12 @@ internal class NeoChatCalls(
                 if (missed) recordMissed(number, name.ifEmpty { null })
             }
             info.state !in LIVE -> log.info { "NeoChat call: unknown state '${info.state}', keeping the last one" }
+            info.state == INCOMING && info.id == declinedId -> {
+                log.info { "NeoChat call ${info.id}: declined on the watch before NeoChat was up" }
+                declinedId = null
+                deadId = info.id
+                request(++ask, event.sender, info.id, NeoChatRequest.HANGUP)
+            }
             info.state == INCOMING && info.id == deadId -> {}
             else -> update(event.sender, info)
         }
@@ -260,6 +271,7 @@ internal class NeoChatCalls(
         if (c.asking != null || c.owner != owner || c.owner == c.askedOwner) return
         if (wanted == NeoChatRequest.ACCEPT && c.state != INCOMING) {
             c.wanted = null // answered already
+            onAnsweredHere(c.key)
             return
         }
         c.askedOwner = c.owner
@@ -282,7 +294,8 @@ internal class NeoChatCalls(
                 val accept = c.wanted == NeoChatRequest.ACCEPT
                 c.wanted = null
                 // Answered on this device at the same moment: nothing went wrong.
-                if (accept && c.state == INCOMING) {
+                if (accept && c.state != INCOMING) onAnsweredHere(c.key)
+                else if (accept) {
                     // The watch is on its call screen, and can't go back to ringing.
                     log.warn { "NeoChat call ${c.id}: couldn't be answered, ending it on the watch" }
                     deadId = c.id

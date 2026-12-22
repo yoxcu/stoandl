@@ -157,7 +157,7 @@ tab-separated payloads. "CLI" is the `stoandl` subcommand that calls each method
 | `ConfirmPairing` | `(b) → s` | Accept/decline the `confirm:<code>` numeric comparison (verify it matches the watch first). `ok:accepted`/`ok:declined`, or `error:No pairing confirmation pending`. Gates client-initiated `Pair`/`Repair` only; the notification re-pair path auto-accepts. A declined or timed-out pairing ends the window and isn't retried: the daemon drops libpebble3's connection request for that watch, and its pairing agent refuses every pairing request outside a pairing window (and any from a device that isn't a Pebble). | (CLI y/N prompt during `watch pair`/`repair`; skipped with `--yes` or when stdin is neither a terminal nor holds an answer) |
 | `Repair` | `(s) → s` | Forget one known watch (bond + Trusted intent) and reopen the pairing window; multi-watch-safe. Poll `PairStatus`. | `watch repair <name> [--yes]` |
 | `Unpair` | `(s) → s` | Forget watch(es): empty = blanket (all), name = single (exact-then-substring). libpebble `forget()` + BlueZ `RemoveDevice`. | `watch unpair [name]` |
-| `FindWatch` | `() → b` | Ring the watch continuously (a "Find My Watch" call screen) until a button is pressed. `false` = not ready. | `watch find` |
+| `FindWatch` | `() → b` | Ring the watch continuously (a "Find My Watch" call screen) until a button is pressed. `false` = not ready, or a call on the watch keeps the ring off it (nothing rings later either). | `watch find` |
 | `WatchDetails` | `() → s` | Structured details for the connected watch: `ok:name\tcode\tmodel\tplatform\ttransport\tfirmware\tserial\tbattery\tlastSync`, or `notready:`. | *(GUI; no standalone verb — see `support`/`watch list`)* |
 | `SetWatchNickname` | `(s,s) → s` | Rename a known watch `(query, nickname)` (exact-then-unique-substring; nickname non-empty). `ok:`/`notfound:`/`error:`/`notready:`. | `watch rename <name> <new name>` |
 
@@ -689,7 +689,7 @@ per-service masters (notifications, weather, calendar, music, health, dnd) are o
 
 | Method | In → Out | Purpose | CLI |
 |---|---|---|---|
-| `FakeCallRing` | `(s,s) → b` | Inject a synthetic incoming (ringing) call `(name, number)` so the watch shows the native call screen. `false` = not ready. | `fakecall ring [name] [number]` |
+| `FakeCallRing` | `(s,s) → b` | Inject a synthetic incoming (ringing) call `(name, number)` so the watch shows the native call screen. `false` = not ready, or another call has the watch. | `fakecall ring [name] [number]` |
 | `FakeCallEnd` | `() → b` | Clear the current synthetic call. | `fakecall end` |
 
 ## Tab-separated record formats (the `as` returns)

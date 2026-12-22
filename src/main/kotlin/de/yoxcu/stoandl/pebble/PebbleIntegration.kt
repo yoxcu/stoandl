@@ -810,7 +810,7 @@ class PebbleIntegration(
 
         libPebble = StoandlLibPebble(jvm.libPebble)
         libPebbleRef.set(libPebble)
-        callArbiter.set(CallArbiter(libPebble.currentCall))
+        callArbiter.set(CallArbiter(libPebble.currentCall, onWatch = jvm.callScreen::has))
         healthSettingsDao = jvm.healthSettings
         firmwareControl = FirmwareControl(libPebbleRef, scope, { config }, pendingInstalls = jvm.pendingFirmwareInstalls, notifyDesktop = { summary, body, action ->
             // Desktop-only (not bridged to the watch): the watch gets a direct notif too.
@@ -4649,7 +4649,7 @@ private class StoandlControlImpl(
         val cookie = Random.nextUInt()
         val contactName = name.ifEmpty { null }
         log.info { "[fakecall] ringing: name=$name number=$number cookie=$cookie" }
-        calls.update(TEST_CALL, Call.RingingCall(
+        return calls.update(TEST_CALL, Call.RingingCall(
             contactName = contactName,
             contactNumber = number,
             cookie = cookie,
@@ -4670,7 +4670,6 @@ private class StoandlControlImpl(
                 ))
             },
         ))
-        return true
     }
 
     override fun FakeCallEnd(): Boolean {
@@ -4690,7 +4689,7 @@ private class StoandlControlImpl(
         // Reuse the incoming-call path: the watch rings continuously like a real call until the
         // user presses a button on the call screen. There is no call to hold, so Answer and
         // Decline both just silence the ring.
-        calls.update(TEST_CALL, Call.RingingCall(
+        return calls.update(TEST_CALL, Call.RingingCall(
             contactName = "Find My Watch",
             contactNumber = "",
             cookie = cookie,
@@ -4703,7 +4702,6 @@ private class StoandlControlImpl(
                 calls.update(TEST_CALL, null)
             },
         ))
-        return true
     }
 
     private fun findPkjsApp(query: String): PKJSApp? {

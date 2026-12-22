@@ -30,6 +30,7 @@ class NeoChatCallsTest {
         startGrace = { graces += it },
         holdAwake = { holds++; AutoCloseable { holds-- } },
         onAnsweredOnWatch = { speaker += "answered" },
+        onAnsweredHere = { speaker += "here" },
         onActive = { speaker += "active" },
         onOver = { speaker += "over" },
     )
@@ -190,6 +191,7 @@ class NeoChatCallsTest {
         owner(MAIN)
         report("connecting", from = MAIN)
         assertEquals(emptyList(), asked)
+        assertEquals(listOf("answered", "here"), speaker, "answered on this device")
 
         report("disconnected", from = MAIN)
         report("incoming", from = MAIN, id = "\$2")
@@ -324,10 +326,44 @@ class NeoChatCallsTest {
         answer(NeoChatAnswer.REFUSED)
         assertEquals(listOf("RingingCall", "ActiveCall"), kinds())
         assertTrue(calls.target != null)
+        report("active", from = MAIN)
+        assertEquals(listOf("answered", "here", "active"), speaker, "held to the ear: not on the loudspeaker")
     }
 
     private companion object {
         const val HELPER = ":1.10"
         const val MAIN = ":1.20"
+    }
+
+    @Test
+    fun `a decline outlives a hand-over that takes too long`() {
+        owner(HELPER)
+        report("incoming")
+        owner(null)
+        wrist(NeoChatRequest.HANGUP)
+        calls.handle(NeoChatEvent.GraceOver(graces.last()))
+        assertEquals("over", kinds().last())
+        assertEquals(emptyList(), asked)
+        owner(MAIN)
+        report("incoming", from = MAIN)
+        report("incoming", from = MAIN, name = "Alice B")
+        assertEquals(Asked(1, MAIN, "\$ring", NeoChatRequest.HANGUP), asked.single())
+        assertEquals(listOf("RingingCall", "over"), kinds(), "it doesn't ring again")
+        // Another call does.
+        report("incoming", from = MAIN, id = "\$2")
+        assertEquals("RingingCall", kinds().last())
+        assertEquals(1, asked.size)
+    }
+
+    /** NeoChat couldn't fetch the ring its push process handed over, and then got it with a sync. */
+    @Test
+    fun `a call reported over can ring again under its id`() {
+        owner(MAIN)
+        report("incoming", from = MAIN)
+        report("disconnected", from = MAIN, reason = "missed")
+        report("incoming", from = MAIN)
+        wrist(NeoChatRequest.ACCEPT)
+        assertEquals(NeoChatRequest.ACCEPT, asked.single().request)
+        assertEquals(listOf("RingingCall", "over", "RingingCall", "ActiveCall"), kinds())
     }
 }

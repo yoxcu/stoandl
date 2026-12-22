@@ -1129,7 +1129,8 @@ Which calls ring during Do Not Disturb and answering on the loudspeaker: see
 [above](#do-not-disturb-on-the-watch-quiet-notifications-calls-that-ring-answer-on-speaker).
 
 The watch shows one call at a time: PebbleOS ignores an incoming call while another is in progress. A call that
-rang on the watch keeps it until it ends, and a second one (call waiting) rings after that. The watch has no
+rang on the watch keeps it until it ends, and a second one (call waiting) rings after that. One the watch never got
+(Do Not Disturb, or no watch connected while it rang) keeps nothing off it. The watch has no
 screen for an outgoing call, nor for one answered on the phone that never rang on the watch, so a call coming in
 during one of those rings at once.
 

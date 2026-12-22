@@ -298,7 +298,7 @@ private fun ctl(args: Array<String>) {
                         val name = args.getOrNull(2) ?: "Test Caller"
                         val number = args.getOrNull(3) ?: "+15551234567"
                         if (control.FakeCallRing(name, number)) println("Ringing watch: $name <$number>")
-                        else { System.err.println("Daemon not ready (no watch connected?)"); System.exit(1) }
+                        else { System.err.println("Not ringing: no watch connected, or it has a call"); System.exit(1) }
                     }
                     "end" -> {
                         control.FakeCallEnd()
@@ -1915,7 +1915,7 @@ private fun formatEpoch(epochSeconds: Long): String =
 
 private fun watchFind() = withControl { control ->
     if (control.FindWatch()) println("Ringing watch — press a button on the watch to silence it")
-    else { System.err.println("Daemon not ready (no watch connected?)"); System.exit(1) }
+    else { System.err.println("Not ringing: no watch connected, or it has a call"); System.exit(1) }
 }
 
 // ---- settings group (list/set) ------------------------------------------------------------------

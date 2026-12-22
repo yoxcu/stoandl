@@ -134,7 +134,7 @@ interface StoandlControl : DBusInterface {
     /** Debug: inject a synthetic incoming (ringing) call so the watch shows the native call
      *  screen. The watch's Answer button transitions it to an active call; Decline/Hangup ends
      *  it. Lets the call path be exercised end-to-end without a real telephony source.
-     *  Returns false if libPebble is not ready. */
+     *  Returns false if libPebble is not ready, or another call has the watch. */
     fun FakeCallRing(name: String, number: String): Boolean
 
     /** Debug: clear the current synthetic call (simulates the remote party hanging up). */
@@ -143,7 +143,7 @@ interface StoandlControl : DBusInterface {
     /** "Find my watch": make the connected watch ring continuously (like an incoming call named
      *  "Find My Watch") so a misplaced watch can be located. The ring stops when either button on
      *  the watch's call screen is pressed (Answer or Decline both just silence it — there is no
-     *  real call to hold). Returns false if libPebble is not ready (no watch connected). */
+     *  real call to hold). Returns false if libPebble is not ready, or a call on the watch keeps the ring off it. */
     fun FindWatch(): Boolean
 
     /** Debug: send a synthetic notification ([title] + [body]) to the watch through the normal send

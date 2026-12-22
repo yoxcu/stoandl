@@ -15,7 +15,9 @@ import kotlin.test.assertTrue
  *  leaves one call on its screen and another behind its buttons. */
 class CallArbiterTest {
     private val currentCall = MutableStateFlow<Call?>(null)
-    private val arbiter = CallArbiter(currentCall)
+    /** Whether a ringing call gets through to the watch. */
+    private var onWatch = true
+    private val arbiter = CallArbiter(currentCall, onWatch = { onWatch })
 
     private val modem = CallKey(CallSource.MODEM, "/Call/0")
     private val waiting = CallKey(CallSource.MODEM, "/Call/1")
@@ -144,5 +146,34 @@ class CallArbiterTest {
         val late = launch { arbiter.update(neochat, ringing()) }
         assertTrue(arbiter.shown.showsCallOf(CallSource.NEOCHAT, 5_000))
         late.join()
+    }
+
+    /** Do Not Disturb kept it off the watch, or no watch was connected: the watch would never ring for the other. */
+    @Test
+    fun `a call the watch never got doesn't keep another one off it`() {
+        for (answered in listOf(false, true)) {
+            onWatch = false
+            arbiter.update(neochat, ringing())
+            if (answered) arbiter.update(neochat, active())
+            val ring = ringing()
+            assertTrue(arbiter.update(modem, ring))
+            assertSame(ring, currentCall.value)
+            arbiter.update(modem, null)
+            assertEquals(neochat, arbiter.shown.value, "still going on")
+            arbiter.update(neochat, null)
+            assertNull(currentCall.value)
+        }
+    }
+
+    @Test
+    fun `a test ring during a call says so, and doesn't ring when that call ends`() {
+        assertTrue(arbiter.update(modem, ringing()))
+        val talk = active()
+        arbiter.update(modem, talk)
+        assertFalse(arbiter.update(TEST_CALL, ringing()))
+        assertSame(talk, currentCall.value)
+        arbiter.update(modem, null)
+        assertNull(currentCall.value)
+        assertTrue(arbiter.update(TEST_CALL, ringing()))
     }
 }
