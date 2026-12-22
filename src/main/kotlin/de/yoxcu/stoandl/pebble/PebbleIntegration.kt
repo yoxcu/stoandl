@@ -2,6 +2,9 @@
 
 package de.yoxcu.stoandl.pebble
 
+import de.yoxcu.stoandl.dbus.KClockMonitor
+import de.yoxcu.stoandl.dbus.kclockCountdown
+import de.yoxcu.stoandl.dbus.kclockRing
 import de.yoxcu.stoandl.dbus.FreedesktopNotifications
 import de.yoxcu.stoandl.dbus.NotificationEvent
 import de.yoxcu.stoandl.dbus.IncomingNotification
@@ -99,6 +102,8 @@ import de.yoxcu.stoandl.icons.launcherIconSize
 import de.yoxcu.stoandl.icons.oversizedIconNote
 import de.yoxcu.stoandl.screenshot.ScreenshotControl
 import de.yoxcu.stoandl.support.LogsControl
+import de.yoxcu.stoandl.alarms.AlarmPin
+import de.yoxcu.stoandl.alarms.ClockKind
 import de.yoxcu.stoandl.appearance.AppearanceSync
 import de.yoxcu.stoandl.appearance.PortalDesktopAppearance
 import de.yoxcu.stoandl.battery.BatteryFullAlert
@@ -443,6 +448,8 @@ class PebbleIntegration(
     // Held for the daemon lifetime so its host-DND backend (bus connection / gsettings monitor) and
     // sync coroutines aren't dropped; null when dnd.sync=off or no host backend was detected.
     private var dndSync: DndSync? = null
+    // KClock's alarms and timers on the watch (alarms.*).
+    private lateinit var kclock: KClockMonitor
     // The desktop light/dark follower; null when appearance.follow_desktop is off.
     private var appearanceSync: AppearanceSync? = null
     // The extension supervisor (companion apps). Constructed in init() before the control service so
@@ -700,6 +707,7 @@ class PebbleIntegration(
                     callShown = { callArbiter.get()?.shown ?: flowOf(null) },
                     voiceNotes = VoiceNotes(voiceBackends, configStore),
                     keepAwake = { why -> sleepGuard?.holdAwake(why) ?: AutoCloseable {} },
+                    clockRings = { kind -> kclock.rings(kind) },
                 )
             },
             // Route every watch-side notification action to whoever sent it (desktop bridge or an
@@ -814,6 +822,14 @@ class PebbleIntegration(
 
         libPebble = StoandlLibPebble(jvm.libPebble)
         libPebbleRef.set(libPebble)
+        kclock = KClockMonitor(
+            scope, routeTable,
+            push = { req, owner, token -> watchNotifier.push(req, owner, token) },
+            retract = { watchNotifier.retract(it) },
+            pin = AlarmPin(libPebble::insertOrReplace, libPebble::delete),
+            holdAwake = { why -> sleepGuard?.holdAwake(why) ?: AutoCloseable {} },
+            wakeups = ::wakeups,
+        ).also(notifOwners::register)
         callArbiter.set(CallArbiter(libPebble.currentCall, onWatch = jvm.callScreen::has))
         healthSettingsDao = jvm.healthSettings
         firmwareControl = FirmwareControl(libPebbleRef, scope, { config }, pendingInstalls = jvm.pendingFirmwareInstalls, notifyDesktop = { summary, body, action ->
@@ -904,6 +920,7 @@ class PebbleIntegration(
         startWakeOnWatch()
         applyDnd()
         applyAppearance()
+        applyAlarms()
         // User extensions (companion apps): host-side child processes that drive watch notifications
         // (and reply/actions / watchapp AppMessages) over stdio JSON-RPC. They push through the same
         // watchNotifier choke point as desktop notifications, so per-app mute/style applies to them too.
@@ -2201,6 +2218,13 @@ class PebbleIntegration(
         appearanceSync = AppearanceSync(libPebble, scope, PortalDesktopAppearance(), ::connectedFirmware).also { it.start() }
     }
 
+    /** (Re)start or stop following KClock ([KClockMonitor]) for `alarms.alerts` and `alarms.pin`; what is off is
+     *  cleared from the watch. Called at boot and when either changes. */
+    private fun applyAlarms() {
+        log.info { "KClock: alarm and timer alerts ${if (config.alarmsAlerts) "on" else "off"}, next-alarm pin ${if (config.alarmsPin) "on" else "off"}" }
+        kclock.apply(config.alarmsAlerts, config.alarmsPin)
+    }
+
     /** Proactively check for newer firmware on each watch connect (throttled to once a day) and, when
      *  found, push a watch notification with an "Update" button, or with firmware.auto_update install it
      *  ([FirmwareControl.autoUpdateOrNotify]). The source is picked per watch (GitHub for Core devices,
@@ -2451,6 +2475,7 @@ class PebbleIntegration(
             "battery" -> applyBattery()
             "dnd" -> applyDnd()
             "appearance" -> applyAppearance()
+            "alarms" -> applyAlarms()
             "notifications" -> log.info { "Notification forwarding ${if (config.notificationForward) "on" else "paused"}" }
             // Only the pinned libpebble3 config changed (re-projected above), which libpebble3 reads live;
             // reloadConfig has logged the key.
@@ -2984,6 +3009,8 @@ internal class DbusNotificationListenerConnection(
     private val voiceNotes: VoiceNotes,
     /** A logind sleep block ([SleepGuard.holdAwake]) while one is transcribed. */
     private val keepAwake: (why: String) -> AutoCloseable = { AutoCloseable {} },
+    /** Whether the watch gets a KClock ring from [KClockMonitor]; waits a moment for one about to be reported. */
+    private val clockRings: suspend (ClockKind) -> Boolean = { false },
 ) : NotificationListenerConnection {
     private val log = KotlinLogging.logger {}
 
@@ -3003,6 +3030,11 @@ internal class DbusNotificationListenerConnection(
                 }
                 if (isNeoChatRing(notification)) {
                     scope.launch { onNeoChatRing(notification) }
+                    return@collect
+                }
+                if (kclockCountdown(notification)) return@collect
+                kclockRing(notification)?.let { kind ->
+                    scope.launch { onKClockRing(notification, kind) }
                     return@collect
                 }
                 // Read at once: the file goes with the notification.
@@ -3073,6 +3105,18 @@ internal class DbusNotificationListenerConnection(
         if (callShown().showsCallOf(CallSource.NEOCHAT, CALL_WAIT_MS)) {
             log.info { "Suppressed NeoChat's incoming-call notification: the watch has the call" }
         } else {
+            forward(notification)
+        }
+    }
+
+    /**
+     * KClock's own notification for a ring, which it posts only while the session is unlocked: dropped when the watch
+     * has that ring from [KClockMonitor], forwarded with `alarms.alerts` off or from a KClock that doesn't report it.
+     */
+    private suspend fun onKClockRing(notification: IncomingNotification, kind: ClockKind) {
+        if (clockRings(kind)) {
+            log.info { "Suppressed KClock's notification '${notification.summary}': the watch has the ${kind.fallbackName.lowercase()}" }
+        } else if (DesktopNotifRef.of(notification)?.let(desktopOwner::droppedWhileHeld) != true) {
             forward(notification)
         }
     }
@@ -5152,6 +5196,7 @@ internal fun serviceForConfigKey(key: String): String? = when {
     key.startsWith("battery.") -> "battery"
     key == "dnd.sync" -> "dnd"
     key == "appearance.follow_desktop" -> "appearance"
+    key.startsWith("alarms.") -> "alarms"
     key == "calendar.todos" -> null
     key in LIBPEBBLE_CALENDAR_KEYS -> "libpebble"
     key.startsWith("calendar.") -> "calendar"

@@ -87,6 +87,13 @@ data class IncomingNotification(
     /** What kind of event it is, by the notification spec's `category` hint (or the portal's key), e.g.
      *  `call.incoming`. */
     val category: String? = null,
+    /** FDO: which of its events a KDE app's notification is for, `component/event` from KNotification's
+     *  `x-kde-appname` and `x-kde-eventId` hints, e.g. `kclockd/alarm`. */
+    val kdeEvent: String? = null,
+    /** FDO: it takes the place of an earlier one (`replaces_id`). */
+    val replaces: Boolean = false,
+    /** PORTAL/GTK: the priority it asks for (`low`, `normal`, `high`, `urgent`), if any. */
+    val priority: String? = null,
 )
 
 /** What the passive monitor reports. */
@@ -114,6 +121,8 @@ private data class PendingNotify(
     val voiceNote: String?,
     val urgent: Boolean,
     val category: String?,
+    val kdeEvent: String?,
+    val replaces: Boolean,
     val atMs: Long,
 )
 
@@ -166,6 +175,10 @@ internal fun dictBool(dict: Any?, key: String): Boolean =
         is Number -> v.toLong() != 0L
         else -> false
     }
+
+/** A KNotification's `component/event` ([IncomingNotification.kdeEvent]), or null. */
+internal fun kdeEvent(hints: Any?): String? =
+    dictString(hints, "x-kde-appname")?.let { app -> dictString(hints, "x-kde-eventId")?.let { "$app/$it" } }
 
 /** A Notify's `urgency` hint (a byte) is 2, critical. */
 internal fun criticalUrgency(hints: Any?): Boolean =
@@ -285,6 +298,8 @@ internal class NotificationMonitorState(
             voiceNote = voiceNoteFile(params.getOrNull(6)),
             urgent = criticalUrgency(params.getOrNull(6)),
             category = dictString(params.getOrNull(6), "category"),
+            kdeEvent = kdeEvent(params.getOrNull(6)),
+            replaces = ((params[1] as? Number)?.toLong() ?: 0L) != 0L,
             atMs = now,
         )
     }
@@ -314,7 +329,7 @@ internal class NotificationMonitorState(
                 id, p.appName, p.summary, p.body,
                 source = NotifSource.FDO, owner = server, appId = p.desktopEntry, actions = p.actions,
                 transient = p.transient, attachment = p.attachment, voiceNote = p.voiceNote,
-                urgent = p.urgent, category = p.category,
+                urgent = p.urgent, category = p.category, kdeEvent = p.kdeEvent, replaces = p.replaces,
             )))
         }
     }
@@ -333,6 +348,7 @@ internal class NotificationMonitorState(
             backend = if (source == NotifSource.PORTAL) backend else null,
             urgent = urgentPriority(dict),
             category = dictString(dict, "category"),
+            priority = dictString(dict, "priority"),
         )))
     }
 
