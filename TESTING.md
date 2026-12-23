@@ -3554,5 +3554,5 @@ the real shell, real touch, the on-screen keyboard and the real daemon.
 | 5.120e | Typing with the on-screen keyboard | Settings → Voice or Weather: type into a text field, Enter, type on at once; Settings → Health profile: change two fields quickly | Nothing typed is lost or scrambled; the values are stored (reopen the page). |
 | 5.120f | Refused values | Enter a value the daemon refuses (a bad time or address) | A message, and the field shows the stored value again. |
 | 5.120g | Health | Look at the heart-rate chart, leave the tab, come back; Weekly and Monthly, scroll to the workouts | The chart is drawn each time (never black); the list doesn't jump. |
-| 5.120h | Memory | The app open for a day: `ps -o rss= -C stoandl-gui` | **Record**; no steady growth (mimalloc is new). |
+| 5.120h | Memory | The app open for a day: `ps -o rss= -C stoandl-gui` | **Record**; no steady growth. |
 | 5.120i | Desktop | Wide window: app and settings pages beside their list, resize, keyboard, the (?) help on hover | As before. |
