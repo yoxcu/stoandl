@@ -3542,7 +3542,7 @@ lock screen, the app's launch, and what it costs a phone that sleeps. Warnings: 
 ## 5.120 The GUI after the speed work  ⚠️ UNVERIFIED (needs the OnePlus 6 with stoandl-gui from the `.apk`, a connected watch, and a desktop)
 
 Off-device: the GUI's mock smoke and scripts, and timing runs on a OnePlus 6 in a virtual Plasma session with the mock
-daemon (first picture 1.75 → 1.05 s, back to Watch 0.22 → 0.07 s, Watch preferences' visible rows 2.7 → 0.4 s). Open are
+daemon (first picture 1.55 → 1.15 s, back to Watch 0.26 → 0.08 s, Watch preferences filled 2.0 → 1.3 s). Open are
 the real shell, real touch, the on-screen keyboard and the real daemon.
 
 | # | Test | Steps | Expected |
