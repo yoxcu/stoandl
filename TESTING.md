@@ -59,8 +59,8 @@ Still open:
 | 5.113 | Reply to an SMS | the OnePlus 6 with a SIM, the patched Plasma and Spacebar, a second phone |
 | 5.114 | Open a .pbw from the file manager or browser | the OnePlus 6, a desktop; 5.114h the Flatpak |
 | 5.115 | App pages in the GUI | the OnePlus 6, a desktop, a third-party app with settings |
-
 | 5.116 | Quick settings tiles on Plasma Mobile | the OnePlus 6 with stoandl-gui installed as a package |
+| 5.120 | The GUI after the speed work | the OnePlus 6 with stoandl-gui installed as a package, a desktop |
 | 5.5s, 5.5s2 | Quick Launch Nothing and Unassigned | a watch on fw ≥ 4.38, one below |
 
 ## 0. Setup & conventions
@@ -3538,3 +3538,21 @@ lock screen, the app's launch, and what it costs a phone that sleeps. Warnings: 
 | 5.116j | Locked | On the lock screen: drawer, tap and long press *Watch* | The tap pauses and resumes. A long press does the same and doesn't open the app. |
 | 5.116k | Reordered while out of range | Watch out of range; move a quick setting in System Settings; come back | **Record** whether *Find my watch* shows twice: Plasma Mobile 6.8 keeps a hidden tile's old copy when it reloads them (fixed on its master). A Plasma restart clears it. |
 | 5.116l | A night | Drawer closed, the phone asleep, watch connected | No more wakeups than before (`stoandl` and plasmashell in `powertop` or the wakeup sources); no warnings in the journal. |
+
+## 5.120 The GUI after the speed work  ⚠️ UNVERIFIED (needs the OnePlus 6 with stoandl-gui from the `.apk`, a connected watch, and a desktop)
+
+Off-device: the GUI's mock smoke and scripts, and timing runs on a OnePlus 6 in a virtual Plasma session with the mock
+daemon (first picture 1.75 → 1.05 s, back to Watch 0.22 → 0.07 s, Watch preferences' visible rows 2.7 → 0.4 s). Open are
+the real shell, real touch, the on-screen keyboard and the real daemon.
+
+| # | Test | Steps | Expected |
+|---|------|-------|----------|
+| 5.120a | Start | After a reboot, then again after closing it: open stoandl | The window opens maximised with its icon in the task switcher; the watch is there with the first picture or right after it, no "No watch connected" in between. |
+| 5.120b | Quick taps | As soon as the window shows, tap through all tabs, open Battery, go back, a few times | No crash, no empty page, every Back counts. |
+| 5.120c | Tabs keep their place | Scroll Health and Alerts down, switch away and back; mute everything for an hour, tap *Muted until* on Watch | Each tab is where it was left; the chip opens Alerts at its top. |
+| 5.120d | Back | Open and leave Watch preferences, Notifications, Battery and an app's page, with the button and by swiping (also a swipe let go halfway) | The slide is smooth, the page behind is complete and where it was. |
+| 5.120e | Typing with the on-screen keyboard | Settings → Voice or Weather: type into a text field, Enter, type on at once; Settings → Health profile: change two fields quickly | Nothing typed is lost or scrambled; the values are stored (reopen the page). |
+| 5.120f | Refused values | Enter a value the daemon refuses (a bad time or address) | A message, and the field shows the stored value again. |
+| 5.120g | Health | Look at the heart-rate chart, leave the tab, come back; Weekly and Monthly, scroll to the workouts | The chart is drawn each time (never black); the list doesn't jump. |
+| 5.120h | Memory | The app open for a day: `ps -o rss= -C stoandl-gui` | **Record**; no steady growth (mimalloc is new). |
+| 5.120i | Desktop | Wide window: app and settings pages beside their list, resize, keyboard, the (?) help on hover | As before. |
